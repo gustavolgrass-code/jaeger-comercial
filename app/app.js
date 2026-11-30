@@ -3592,7 +3592,7 @@ async function telaFinPainel() {
   const aberto = x => [1, 3].includes(+x.situacao), recA = rec.filter(aberto), pagA = pag.filter(aberto), atraso = x => Math.floor((new Date(hojeS) - new Date(x.vencimento)) / DIA);
   const venc = recA.filter(x => x.vencimento < hojeS), fx = [['Até 15 dias', 1, 15], ['16 a 30 dias', 16, 30], ['Mais de 30 dias', 31, 99999]].map(([n, a, b]) => { const ls = venc.filter(x => atraso(x) >= a && atraso(x) <= b); return { n, v: ls.reduce((s, x) => s + val(x.valor), 0), q: ls.length }; });
   const totRec = recA.reduce((s, x) => s + val(x.valor), 0), totVenc = venc.reduce((s, x) => s + val(x.valor), 0);
-  const prev = peds.filter(o => o.bling_id && /em aberto/i.test(o.bling_situacao || '') && !rec.some(x => String(x.origem?.id) === String(o.bling_id)));
+  const prev = peds.filter(o => o.bling_id && !pedFin(o.id).caixa && /em aberto/i.test(o.bling_situacao || '') && !rec.some(x => String(x.origem?.id) === String(o.bling_id)));
   const janela = (a, b) => { const de = isoDe(new Date(+h0 + a * DIA)), ate = isoDe(new Date(+h0 + b * DIA)); const dentro = v => a === 0 ? v <= ate : v > de && v <= ate;
     const ent = recA.filter(x => dentro(x.vencimento)).reduce((s, x) => s + val(x.valor), 0) + prev.filter(o => dentro(o.vencimento || hojeS)).reduce((s, o) => s + (+o.valor || 0), 0);
     const sai = pagA.filter(x => dentro(x.vencimento)).reduce((s, x) => s + val(x.valor), 0); return { ent, sai, saldo: ent - sai }; };
@@ -3724,7 +3724,7 @@ async function telaContas(tipo) { // tipo: 'receber' | 'pagar'
   let ls; try { ls = await finLer(`/contas/${tipo}?dataVencimentoInicial=${F.de}&dataVencimentoFinal=${F.ate}`, 20); await resolverNomes(ls); } catch (e) { return $('#main .dash').innerHTML = erroFin(e); }
   FIN['ls_' + tipo] = ls;
   // no Bling a conta a receber só nasce quando o pedido é atendido/lançado; os pedidos em aberto aparecem aqui como "previsto"
-  let prev = []; if (rec) { try { prev = (await db.listarPedidos(new Date(Date.now() - 180 * DIA).toISOString(), new Date(Date.now() + DIA).toISOString())).filter(o => o.bling_id && /em aberto/i.test(o.bling_situacao || '') && !ls.some(x => String(x.origem?.id) === String(o.bling_id))); } catch (e) { } }
+  let prev = []; if (rec) { try { prev = (await db.listarPedidos(new Date(Date.now() - 180 * DIA).toISOString(), new Date(Date.now() + DIA).toISOString())).filter(o => o.bling_id && !pedFin(o.id).caixa && /em aberto/i.test(o.bling_situacao || '') && !ls.some(x => String(x.origem?.id) === String(o.bling_id))); } catch (e) { } }
   const hoje0 = hojeISO(), aberto = x => [1, 3].includes(+x.situacao), em7 = isoDe(new Date(Date.now() + 7 * DIA));
   const desenha = () => {
     const q = (FIN['q_' + tipo] || '').toLowerCase();
@@ -3759,7 +3759,11 @@ async function telaContas(tipo) { // tipo: 'receber' | 'pagar'
       try { await marcarClasse(x, sel.value, todas); toast(todas ? 'Classe aplicada ao fornecedor' : 'Classe salva'); desenha(); } catch (e) { erro(e); } }; });
     document.querySelectorAll('[data-baixa]').forEach(b => b.onclick = () => baixarConta(tipo, b.dataset.baixa));
     document.querySelectorAll('[data-lanc]').forEach(b => b.onclick = async e => { e.stopPropagation(); b.disabled = true; b.textContent = 'Lançando…';
-      try { const r = await db.bling('contas_pedido', { pedido_id: b.dataset.lanc }); await salvarPedFin(b.dataset.lanc, { contas: r.contas, conta_erro: null }); toast(r.contas?.length ? 'Conta lançada no Bling' : 'O Bling diz que a conta já foi lançada (talvez direto no caixa)'); telaContas(tipo); }
+      try { const r = await db.bling('contas_pedido', { pedido_id: b.dataset.lanc }); if (r.contas?.length) { await salvarPedFin(b.dataset.lanc, { contas: r.contas, conta_erro: null }); toast('Conta lançada no Bling'); }
+        else { // já entrou direto no caixa do Bling: sai da lista de previstos e o pedido vira Atendido
+          await salvarPedFin(b.dataset.lanc, { contas: [], conta_erro: null, caixa: true, pago: true, pago_em: hojeISO(), pago_hora: new Date().toISOString() });
+          toast('Já estava no caixa do Bling: saiu da lista'); db.bling('atender_recebidos').catch(() => { }); }
+        telaContas(tipo); }
       catch (er) { toast('Conta não lançada: ' + msgBling(er)); b.disabled = false; b.textContent = 'Lançar conta'; } });
     document.querySelectorAll('[data-pprev]').forEach(tr => tr.onclick = () => verPedido(tr.dataset.pprev, S.pdvs.find(x => x.id === tr.dataset.pdv) || { id: tr.dataset.pdv, nome: 'Cliente' }));
   };
