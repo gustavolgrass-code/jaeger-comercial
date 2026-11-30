@@ -3836,23 +3836,31 @@ async function novaConta(tipo) {
 async function telaCaixas() {
   const F = FIN.cx = FIN.cx || aplicarPer({ per: 'mes', conta: '' });
   $('#main').innerHTML = `<section class="view on"><div class="dash pnl"><div class="loading">Lendo caixas e bancos no Bling…</div></div></section>`;
-  let ls; try { await finCadastros(); ls = await finLer(`/caixas?dataInicial=${F.de}&dataFinal=${F.ate}${F.conta ? '&idContaFinanceira=' + F.conta : ''}`, 20); } catch (e) { return $('#main .dash').innerHTML = erroFin(e); }
+  const chaveCx = `${F.de}|${F.ate}|${F.conta}`; let ls;
+  if (FIN.cxCache?.k === chaveCx && !telaCaixas._forca) ls = FIN.cxCache.ls;
+  else { try { await finCadastros(); ls = await finLer(`/caixas?dataInicial=${F.de}&dataFinal=${F.ate}${F.conta ? '&idContaFinanceira=' + F.conta : ''}`, 20); FIN.cxCache = { k: chaveCx, ls }; } catch (e) { return $('#main .dash').innerHTML = erroFin(e); } }
+  telaCaixas._forca = false; F.mov = F.mov || ''; F.q = F.q || '';
   // o Bling manda debCred (C = entrada, D = saída) e o valor já com sinal
   const sinal = x => { const t = String(x.debCred ?? x.debitoCredito ?? x.tipo ?? '').toUpperCase(); return t.startsWith('D') || t === '2' || t === 'S' || (!t && val(x.valor) < 0) ? -1 : 1; }, absV = x => Math.abs(val(x.valor));
   const contaDe = x => x.contaFinanceira?.id ?? x.contaContabil?.id ?? x.portador?.id;
-  const f = ls.filter(x => !F.conta || String(contaDe(x)) === String(F.conta)).sort((a, b) => String(b.data).localeCompare(String(a.data)));
+  const nmC0 = id => (FIN.contas || []).find(c => String(c.id) === String(id))?.descricao || '';
+  const qn = norm(F.q).trim(), bate = x => !qn || norm([x.observacoes, x.historico, x.descricao, x.contaFinanceira?.descricao, nmC0(contaDe(x)), x.categoria?.descricao, brl(absV(x)), String(absV(x)).replace('.', ',')].filter(Boolean).join(' ')).includes(qn);
+  const f = ls.filter(x => (!F.conta || String(contaDe(x)) === String(F.conta)) && (!F.mov || (F.mov === 'C' ? sinal(x) > 0 : sinal(x) < 0)) && bate(x)).sort((a, b) => String(b.data).localeCompare(String(a.data)));
   const ent = f.filter(x => sinal(x) > 0).reduce((s, x) => s + absV(x), 0), sai = f.filter(x => sinal(x) < 0).reduce((s, x) => s + absV(x), 0);
   const porConta = {}; f.forEach(x => { const k = contaDe(x) || '-'; porConta[k] = (porConta[k] || 0) + sinal(x) * absV(x); });
   const nmC = id => (FIN.contas || []).find(c => String(c.id) === String(id))?.descricao || (id === '-' ? 'Sem conta' : '#' + id);
   $('#main').innerHTML = `<section class="view on"><div class="dash pnl">
    <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">${perHtml('cxPer', F)}
-    <div><label class="lb">Conta</label><select id="cxConta">${opcoes(FIN.contas || [], F.conta, 'Todas as contas')}</select></div><button class="btn" id="cxRec">↻</button><button class="btn pri" id="cxNovo" style="margin-left:auto">+ Lançamento</button></div>
+    <div><label class="lb">Conta</label><select id="cxConta">${opcoes(FIN.contas || [], F.conta, 'Todas as contas')}</select></div><div><label class="lb">Movimento</label><select id="cxMov">${[['', 'Entradas e saídas'], ['C', 'Só entradas'], ['D', 'Só saídas']].map(([k, n]) => `<option value="${k}" ${F.mov === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+    <div style="flex:1;min-width:200px;max-width:360px"><label class="lb">Pesquisar</label><input id="cxQ" placeholder="Histórico, conta, tipo ou valor" value="${esc(F.q)}" style="width:100%"></div><button class="btn" id="cxRec" title="Ler de novo no Bling">↻</button><button class="btn pri" id="cxNovo" style="margin-left:auto">+ Lançamento</button></div>
    <div class="kpis"><div class="kpi"><small>Entradas</small><b style="color:var(--t-ok)">${brl(ent)}</b></div><div class="kpi"><small>Saídas</small><b style="color:var(--t-bad)">${brl(sai)}</b></div><div class="kpi"><small>Resultado do período</small><b>${brl(ent - sai)}</b></div><div class="kpi"><small>Lançamentos</small><b>${f.length}</b></div></div>
    ${Object.keys(porConta).length > 1 ? `<div class="panel"><h3>Movimento por conta</h3>${Object.entries(porConta).map(([k, v]) => `<div class="row" style="justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line)"><span>${esc(nmC(k))}</span><b style="color:${v >= 0 ? 'var(--t-ok)' : 'var(--t-bad)'}">${v >= 0 ? '+ ' : '− '}${brl(Math.abs(v))}</b></div>`).join('') + '<small style="color:var(--mute)">Movimento (entradas − saídas) no período escolhido. O saldo atual de cada conta está no Bling.</small>'}</div>` : ''}
-   <div class="panel" style="overflow-x:auto">${f.length ? `<table class="dped"><tr><th>Data</th><th>Histórico</th><th>Conta</th><th>Tipo</th><th style="text-align:right">Valor</th></tr>${f.map(x => `<tr><td>${x.data ? dstr(String(x.data).slice(0, 10) + 'T12:00') : '—'}</td><td>${esc(x.observacoes || x.historico || x.descricao || '')}</td><td>${esc(x.contaFinanceira?.descricao || nmC(contaDe(x) || '-'))}</td><td>${esc((FIN.cats || []).find(c => String(c.id) === String(x.categoria?.id))?.descricao || x.descricao || '')}</td><td style="text-align:right;font-weight:600;color:${sinal(x) > 0 ? 'var(--t-ok)' : 'var(--t-bad)'}">${sinal(x) > 0 ? '+' : '−'} ${brl(absV(x))}</td></tr>`).join('')}</table>` : '<p class="empty">Nenhum lançamento no período.</p>'}</div>
+   <div class="panel" style="overflow-x:auto">${f.length ? `<table class="dped"><tr><th>Data</th><th>Histórico</th><th>Conta</th><th>Tipo</th><th style="text-align:right">Valor</th></tr>${f.map(x => `<tr><td>${x.data ? dstr(String(x.data).slice(0, 10) + 'T12:00') : '—'}</td><td>${esc(x.observacoes || x.historico || x.descricao || '')}</td><td>${esc(x.contaFinanceira?.descricao || nmC(contaDe(x) || '-'))}</td><td>${esc((FIN.cats || []).find(c => String(c.id) === String(x.categoria?.id))?.descricao || x.descricao || '')}</td><td style="text-align:right;font-weight:600;color:${sinal(x) > 0 ? 'var(--t-ok)' : 'var(--t-bad)'}">${sinal(x) > 0 ? '+' : '−'} ${brl(absV(x))}</td></tr>`).join('')}</table>` : `<p class="empty">${F.q || F.mov ? 'Nenhum lançamento com esses filtros.' : 'Nenhum lançamento no período.'}</p>`}</div>
    <small style="color:var(--mute)">Lido do Bling agora (Financeiro → Caixas e bancos).</small></div></section>`;
   ligarPer('cxPer', F, () => telaCaixas()); $('#cxConta').onchange = e => { F.conta = e.target.value; telaCaixas(); };
-  $('#cxRec').onclick = () => telaCaixas();
+  $('#cxRec').onclick = () => { telaCaixas._forca = true; telaCaixas(); };
+  $('#cxMov').onchange = e => { F.mov = e.target.value; telaCaixas(); };
+  let tq; $('#cxQ').oninput = e => { F.q = e.target.value; clearTimeout(tq); tq = setTimeout(async () => { await telaCaixas(); const i = $('#cxQ'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 250); };
   $('#cxNovo').onclick = () => { modal(`<h3 style="margin-top:0">Novo lançamento no caixa</h3><div class="nbol" id="lxT"><button type="button" data-t="C" class="on">Entrada</button><button type="button" data-t="D">Saída</button></div>
     <div class="row" style="gap:10px;flex-wrap:wrap"><div><label>Data</label><input type="date" id="lxD" value="${hojeISO()}"></div><div><label>Valor</label><input type="number" step="0.01" min="0" id="lxV" style="width:120px"></div><div style="flex:1;min-width:180px"><label>Conta</label><select id="lxC">${opcoes(FIN.contas || [], F.conta, '— escolha —')}</select></div></div>
     <label>Categoria</label><select id="lxCat">${opcoes(FIN.cats || [], '', '— sem categoria —')}</select><label>Histórico</label><input id="lxH" style="width:100%">
@@ -3861,7 +3869,7 @@ async function telaCaixas() {
     $('#lxOk').onclick = async () => { const v = +$('#lxV').value; if (!(v > 0)) return toast('Coloque o valor'); if (!$('#lxC').value) return toast('Escolha a conta'); if (!$('#lxH').value.trim()) return toast('Escreva o histórico');
       const t = document.querySelector('#lxT .on').dataset.t; $('#lxOk').disabled = true;
       try { await finEsc('POST', '/caixas', { data: $('#lxD').value, valor: v, debitoCredito: t, debCred: t, contaFinanceira: { id: +$('#lxC').value }, contaContabil: { id: +$('#lxC').value }, historico: $('#lxH').value.trim(), ...($('#lxCat').value ? { categoria: { id: +$('#lxCat').value } } : {}) });
-        fecharModal(); toast('Lançamento feito no Bling'); telaCaixas(); } catch (e) { $('#lxOk').disabled = false; toast('O Bling recusou: ' + e.message.slice(0, 160)); } }; };
+        fecharModal(); toast('Lançamento feito no Bling'); telaCaixas._forca = true; telaCaixas(); } catch (e) { $('#lxOk').disabled = false; toast('O Bling recusou: ' + e.message.slice(0, 160)); } }; };
 }
 
 /* =================== estoque =================== */
