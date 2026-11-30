@@ -3898,6 +3898,7 @@ async function telaCaixas() {
   $('#cxCtTodas').onclick = () => { F.sel.clear(); F.catQ = ''; telaCaixas(); };
   if (!S.msFecha) { S.msFecha = true; document.addEventListener('click', () => document.querySelectorAll('.msmenu').forEach(m => { if (!m.closest('.mfpanel')) m.hidden = true; })); }
   desenhaCt();
+  buscarCxCat(ls, () => { if (S.aba === 'fcaixa' && !document.querySelector('.msmenu:not([hidden])') && !document.querySelector('.cxcatb:focus, .cxtipo:focus, #cxQ:focus')) telaCaixas(); });
   const salvaApp = async (chave, id, v) => { const o = { ...(S.base.regras[chave] || {}) }; if (v) o[id] = v; else delete o[id]; await db.salvarRegra(chave, o); S.base.regras[chave] = o; };
   document.querySelectorAll('.cxcatb').forEach(sel => sel.onchange = async () => { const x = f[+sel.dataset.ix], v = sel.value === '-' ? '' : sel.value; sel.disabled = true;
     try { if (/^\d+$/.test(String(x.id))) { const r = await db.bling('caixa_categoria', { caminho: String(x.id), numero: v ? +v : 0 }); CXCAT[String(x.id)] = (r?.data ?? r)?.categoria || null; salvaCxCat(); if (CA[x.id]) await salvaApp('cx_cat_app', x.id, ''); toast('Categoria alterada no Bling'); }
