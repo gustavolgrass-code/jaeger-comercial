@@ -3855,15 +3855,18 @@ async function telaCaixas() {
   const contaDe = x => x.contaFinanceira?.id ?? x.contaContabil?.id ?? x.portador?.id;
   const nmC0 = id => (FIN.contas || []).find(c => String(c.id) === String(id))?.descricao || '';
   const qn = norm(F.q).trim(), bate = x => !qn || norm([x.observacoes, x.historico, x.descricao, x.contaFinanceira?.descricao, nmC0(contaDe(x)), x.categoria?.descricao, brl(absV(x)), String(absV(x)).replace('.', ',')].filter(Boolean).join(' ')).includes(qn);
-  F.cat = F.cat || ''; const catDe = x => catCx(x, sinal(x)).k;
-  const f = ls.filter(x => (!F.conta || String(contaDe(x)) === String(F.conta)) && (!F.mov || (F.mov === 'C' ? sinal(x) > 0 : sinal(x) < 0)) && (!F.cat || (F.cat === '-' ? !catDe(x) : catDe(x) === F.cat)) && (bate(x) || (qn && norm(CAT_CX[catDe(x)] || '').includes(qn)))).sort((a, b) => String(b.data).localeCompare(String(a.data)));
+  if (!(F.cats instanceof Set)) F.cats = new Set(); if (!(F.tipos instanceof Set)) F.tipos = new Set();
+  const catDe = x => catCx(x, sinal(x)).k || '-', tipoDe = x => (x.descricao || '').trim() || '-';
+  const tiposL = [...new Set(ls.map(tipoDe))].sort((a, b) => a === '-' ? 1 : b === '-' ? -1 : a.localeCompare(b));
+  const f = ls.filter(x => (!F.conta || String(contaDe(x)) === String(F.conta)) && (!F.mov || (F.mov === 'C' ? sinal(x) > 0 : sinal(x) < 0)) && (!F.cats.size || F.cats.has(catDe(x))) && (!F.tipos.size || F.tipos.has(tipoDe(x))) && (bate(x) || (qn && norm(CAT_CX[catDe(x)] || '').includes(qn)))).sort((a, b) => String(b.data).localeCompare(String(a.data)));
   const ent = f.filter(x => sinal(x) > 0).reduce((s, x) => s + absV(x), 0), sai = f.filter(x => sinal(x) < 0).reduce((s, x) => s + absV(x), 0);
   const porConta = {}; f.forEach(x => { const k = contaDe(x) || '-'; porConta[k] = (porConta[k] || 0) + sinal(x) * absV(x); });
   const nmC = id => (FIN.contas || []).find(c => String(c.id) === String(id))?.descricao || (id === '-' ? 'Sem conta' : '#' + id);
   $('#main').innerHTML = `<section class="view on"><div class="dash pnl">
    <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">${perHtml('cxPer', F)}
     <div><label class="lb">Conta</label><select id="cxConta">${opcoes(FIN.contas || [], F.conta, 'Todas as contas')}</select></div><div><label class="lb">Movimento</label><select id="cxMov">${[['', 'Entradas e saídas'], ['C', 'Só entradas'], ['D', 'Só saídas']].map(([k, n]) => `<option value="${k}" ${F.mov === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
-    <div><label class="lb">Categoria</label><select id="cxCat"><option value="">Todas</option>${Object.entries(CAT_CX).map(([k, n]) => `<option value="${k}" ${F.cat === k ? 'selected' : ''}>${n}</option>`).join('')}<option value="-" ${F.cat === '-' ? 'selected' : ''}>Sem categoria</option></select></div>
+    <div><label class="lb">Categoria</label>${msHtml('cxCat', [...Object.entries(CAT_CX).map(([k, n]) => ({ k, n })), { k: '-', n: 'Sem categoria' }], [['todas', 'Todas'], ['ent', 'Só de entrada'], ['sai', 'Só de saída']])}</div>
+    <div><label class="lb">Tipo (Bling)</label>${msHtml('cxTipo', tiposL.map(t => ({ k: t, n: t === '-' ? '(sem tipo)' : t })), [['todas', 'Todos']])}</div>
     <div style="flex:1;min-width:200px;max-width:360px"><label class="lb">Pesquisar</label><input id="cxQ" placeholder="Histórico, conta, tipo ou valor" value="${esc(F.q)}" style="width:100%"></div><button class="btn" id="cxRec" title="Ler de novo no Bling">↻</button><button class="btn pri" id="cxNovo" style="margin-left:auto">+ Lançamento</button></div>
    <div class="kpis"><div class="kpi"><small>Entradas</small><b style="color:var(--t-ok)">${brl(ent)}</b></div><div class="kpi"><small>Saídas</small><b style="color:var(--t-bad)">${brl(sai)}</b></div><div class="kpi"><small>Resultado do período</small><b>${brl(ent - sai)}</b></div><div class="kpi"><small>Lançamentos</small><b>${f.length}</b></div></div>
    ${Object.keys(porConta).length > 1 ? `<div class="panel"><h3>Movimento por conta</h3>${Object.entries(porConta).map(([k, v]) => `<div class="row" style="justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line)"><span>${esc(nmC(k))}</span><b style="color:${v >= 0 ? 'var(--t-ok)' : 'var(--t-bad)'}">${v >= 0 ? '+ ' : '− '}${brl(Math.abs(v))}</b></div>`).join('') + '<small style="color:var(--mute)">Movimento (entradas − saídas) no período escolhido. O saldo atual de cada conta está no Bling.</small>'}</div>` : ''}
@@ -3872,7 +3875,9 @@ async function telaCaixas() {
   ligarPer('cxPer', F, () => telaCaixas()); $('#cxConta').onchange = e => { F.conta = e.target.value; telaCaixas(); };
   $('#cxRec').onclick = () => { telaCaixas._forca = true; telaCaixas(); };
   $('#cxMov').onchange = e => { F.mov = e.target.value; telaCaixas(); };
-  $('#cxCat').onchange = e => { F.cat = e.target.value; telaCaixas(); };
+  const reabre = id => async () => { await telaCaixas(); const m = $('#' + id + 'Menu'); if (m) m.hidden = false; };
+  msLigar('cxCat', F.cats, 'Todas', 'categorias', k => k === '-' ? 'Sem categoria' : CAT_CX[k], reabre('cxCat'), { todas: [], ent: ['vendas', 'transf', 'aporte'], sai: ['taxas', 'insumo', 'revenda', 'logistica', 'fixo', 'imposto', 'prolabore', 'invest', 'outros'] });
+  msLigar('cxTipo', F.tipos, 'Todos', 'tipos', k => k === '-' ? '(sem tipo)' : k, reabre('cxTipo'), { todas: [] });
   document.querySelectorAll('.cxcat').forEach(sel => sel.onchange = async () => { const x = f[+sel.dataset.ix], k = sel.value, ch = chaveHist(x);
     const iguais = ch ? ls.filter(y => y.id !== x.id && sinal(y) === sinal(x) && chaveHist(y) === ch).length : 0;
     const todos = iguais > 0 && confirm(`Usar "${CAT_CX[k] || 'sem categoria'}" também nos outros ${iguais} lançamento${iguais > 1 ? 's' : ''} com o mesmo histórico (e nos próximos)?`);
