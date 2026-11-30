@@ -192,8 +192,21 @@ const LEITURA_OK = /^\/(pedidos\/vendas(\/\d+)?|produtos(\/\d+)?|formas-pagament
 async function caixasCategorias(ids: string[]) {
   const token = await tokenValido(), out: Record<string, any> = {};
   for (const id of (ids || []).slice(0, 40)) { const k = String(id).replace(/\W/g, ''); if (!k) continue;
+    if (!/^\d+$/.test(k)) { out[k] = null; continue; } // lançamento do extrato do Bling Conta: a API não abre (404)
     try { const d: any = (await chamar(`/caixas/${k}`, token))?.data ?? {}; out[k] = d.categoria?.id ? { id: d.categoria.id, nome: d.categoria.descricao ?? d.categoria.nome ?? null } : null; } catch { out[k] = null; } }
   return out;
+}
+// muda a categoria de um lançamento de caixa no Bling (só lançamentos com id numérico; o extrato do Bling Conta a API não edita)
+async function caixaCategoria(id: string, categoriaId: number) {
+  const k = String(id || ''); if (!/^\d+$/.test(k)) throw new Error('Este lançamento veio do extrato do Bling Conta: a API do Bling não deixa editar. Mude a categoria direto no Bling.');
+  const token = await tokenValido(), d: any = (await chamar(`/caixas/${k}`, token))?.data ?? {};
+  const conta = d.contaFinanceira?.id ?? d.idContaContabil;
+  const corpo: any = { id: Number(k), data: d.data, competencia: d.competencia || d.data, valor: Math.abs(Number(d.valor) || 0), debCred: d.debCred, observacoes: d.observacoes || d.descricao || 'Lançamento',
+    ...(conta ? { contaFinanceira: { id: Number(conta) }, idContaContabil: Number(conta) } : {}), ...(categoriaId ? { categoria: { id: Number(categoriaId) } } : {}), ...(d.contato?.id ? { contato: { id: d.contato.id } } : {}) };
+  const r = await enviarBling('PUT', `/caixas/${k}`, corpo, token);
+  if (!r.ok) throw new Error(`O Bling não aceitou (${r.status}): ${r.txt}`);
+  const v: any = (await chamar(`/caixas/${k}`, token))?.data ?? {};
+  return { ok: true, categoria: v.categoria?.id ? { id: v.categoria.id, nome: v.categoria.descricao ?? null } : null };
 }
 async function ler(caminho: string) {
   if (!LEITURA_OK.test(caminho)) throw new Error('caminho de leitura não permitido');
@@ -204,7 +217,10 @@ async function ler(caminho: string) {
 async function listarTudo(caminho: string, maxPaginas = 20) {
   if (!LEITURA_OK.test(caminho)) throw new Error('caminho de leitura não permitido');
   const token = await tokenValido(), out: unknown[] = [], sep = caminho.includes('?') ? '&' : '?';
-  for (let p = 1; p <= maxPaginas; p++) { const r = await chamar(`${caminho}${sep}pagina=${p}&limite=100`, token); const d = (r as { data?: unknown[] }).data ?? []; out.push(...d); if (d.length < 100) break; }
+  // o Bling às vezes devolve páginas com menos de 100 itens e ainda tem a próxima (ex.: caixas): só para na página vazia
+  const vistos = new Set<string>();
+  for (let p = 1; p <= maxPaginas; p++) { const r = await chamar(`${caminho}${sep}pagina=${p}&limite=100`, token); const d = (r as { data?: any[] }).data ?? []; if (!d.length) break;
+    let novos = 0; d.forEach((x: any) => { const k = x?.id != null ? String(x.id) : JSON.stringify(x); if (!vistos.has(k)) { vistos.add(k); out.push(x); novos++; } }); if (!novos) break; }
   return { data: out };
 }
 const ESCRITA_OK: [string, RegExp][] = [['POST', /^\/contas\/(receber|pagar)$/], ['POST', /^\/contas\/(receber|pagar)\/\d+\/baixar$/], ['DELETE', /^\/contas\/(receber|pagar)\/\d+$/], ['POST', /^\/caixas$/]];
@@ -634,6 +650,7 @@ Deno.serve(async (req) => {
     }
     if (acao === 'sincronizar') return json(await sincronizar());
     if (acao === 'contatos') return json(await puxarContatos(Number(inicio) || 0));
+    if (acao === 'caixa_categoria') return json(await caixaCategoria(String(caminho || ''), Number(numero) || 0));
     if (acao === 'caixas_categorias') return json(await caixasCategorias(itens));
     if (acao === 'ler') return json(await ler(String(caminho || '')));
     if (acao === 'fin_listar') return json(await listarTudo(String(caminho || ''), Math.min(50, Number(paginas) || 20)));

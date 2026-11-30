@@ -736,3 +736,5 @@ section:fullscreen #mapa{height:100vh}
 .cxct .ctcat label .ctseta{padding:0 4px;color:var(--soft);text-decoration:none;font-size:14px}
 .cxct .cttipos{margin:0 0 4px 22px;border-left:2px solid var(--line);padding-left:4px}
 .cxct .cttipos label{font-size:13px;padding:4px 8px}
+
+.cxapp{margin-left:4px;font-size:10px;padding:1px 5px;border-radius:6px;background:var(--sand);color:var(--soft);vertical-align:middle}
