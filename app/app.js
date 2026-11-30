@@ -3703,7 +3703,7 @@ async function resolverNomes(ls) {
 }
 async function finCadastros() {
   if (!FIN.contas) FIN.contas = await finLer('/contas-contabeis', 3).catch(() => []);
-  if (!FIN.cats) FIN.cats = await finLer('/categorias/receitas-despesas', 5).catch(() => []);
+  if (!FIN.cats?.length) FIN.cats = await finLer('/categorias/receitas-despesas', 5).catch(() => null) || []; // vazio não fica guardado: tenta de novo na próxima
   if (!FIN.formas) FIN.formas = await finLer('/formas-pagamentos', 3).catch(() => []);
 }
 const erroFin = e => { const m = String(e.message || e);
@@ -3837,15 +3837,22 @@ async function novaConta(tipo) {
 const CXCAT = (() => { try { return JSON.parse(localStorage.getItem('jg-cxcat') || '{}'); } catch { return {}; } })();
 const salvaCxCat = () => { try { localStorage.setItem('jg-cxcat', JSON.stringify(CXCAT)); } catch { } };
 const nomeCatBling = id => { const c = (FIN.cats || []).find(x => String(x.id) === String(id)); if (!c) return null; const pai = c.idCategoriaPai || c.categoriaPai?.id; const pc = pai && (FIN.cats || []).find(x => String(x.id) === String(pai)); return (pc ? pc.descricao + ' › ' : '') + c.descricao; };
-async function buscarCxCat(ls, depois) { if (buscarCxCat.rodando) return; const faltam = ls.map(x => String(x.id)).filter(id => !(id in CXCAT)); if (!faltam.length) return;
-  buscarCxCat.rodando = true; try { for (let i = 0; i < faltam.length; i += 40) { const r = await db.bling('caixas_categorias', { itens: faltam.slice(i, i + 40) }); Object.assign(CXCAT, r?.data ?? r ?? {}); salvaCxCat(); depois(); } }
-  catch (e) { buscarCxCat.erro = e.message; } finally { buscarCxCat.rodando = false; } }
+const TENT_CX = {};
+async function buscarCxCat(ls, depois) { if (buscarCxCat.rodando) return;
+  if (!(FIN.cats || []).length && !buscarCxCat.catsTent) { buscarCxCat.catsTent = 1; FIN.cats = await finLer('/categorias/receitas-despesas', 5).catch(() => null) || []; if (FIN.cats.length) { buscarCxCat.catsTent = 0; return depois(); } }
+  const faltam = ls.map(x => String(x.id)).filter(id => !(id in CXCAT) && (TENT_CX[id] || 0) < 3); if (!faltam.length) return;
+  buscarCxCat.rodando = true; try { for (let i = 0; i < faltam.length; i += 40) { const lote = faltam.slice(i, i + 40); lote.forEach(id => TENT_CX[id] = (TENT_CX[id] || 0) + 1);
+      const r = await db.bling('caixas_categorias', { itens: lote }); Object.assign(CXCAT, r?.data ?? r ?? {}); salvaCxCat(); if (i + 40 < faltam.length) depois(); } }
+  catch (e) { buscarCxCat.erro = e.message; } finally { buscarCxCat.rodando = false; }
+  // o que o Bling não respondeu (limite de chamadas) tenta de novo até 3 vezes; depois disso aparece sem categoria
+  ls.forEach(x => { const id = String(x.id); if (!(id in CXCAT) && (TENT_CX[id] || 0) >= 3) CXCAT[id] = null; });
+  setTimeout(depois, ls.some(x => !(String(x.id) in CXCAT)) ? 3000 : 0); }
 async function telaCaixas() {
   const F = FIN.cx = FIN.cx || aplicarPer({ per: 'mes', conta: '' });
   $('#main').innerHTML = `<section class="view on"><div class="dash pnl"><div class="loading">Lendo caixas e bancos no Bling…</div></div></section>`;
   const chaveCx = `${F.de}|${F.ate}|${F.conta}`; let ls;
   if (FIN.cxCache?.k === chaveCx && !telaCaixas._forca) ls = FIN.cxCache.ls;
-  else { try { FIN.cats = null; await finCadastros(); ls = await finLer(`/caixas?dataInicial=${F.de}&dataFinal=${F.ate}${F.conta ? '&idContaFinanceira=' + F.conta : ''}`, 20); FIN.cxCache = { k: chaveCx, ls }; } catch (e) { return $('#main .dash').innerHTML = erroFin(e); } }
+  else { try { FIN.cats = null; buscarCxCat.catsTent = 0; await finCadastros(); ls = await finLer(`/caixas?dataInicial=${F.de}&dataFinal=${F.ate}${F.conta ? '&idContaFinanceira=' + F.conta : ''}`, 20); FIN.cxCache = { k: chaveCx, ls }; } catch (e) { return $('#main .dash').innerHTML = erroFin(e); } }
   telaCaixas._forca = false; F.mov = F.mov || ''; F.q = F.q || '';
   // o Bling manda debCred (C = entrada, D = saída) e o valor já com sinal
   const sinal = x => { const t = String(x.debCred ?? x.debitoCredito ?? x.tipo ?? '').toUpperCase(); return t.startsWith('D') || t === '2' || t === 'S' || (!t && val(x.valor) < 0) ? -1 : 1; }, absV = x => Math.abs(val(x.valor));
@@ -3908,7 +3915,8 @@ async function telaCaixas() {
   if (!S.msFecha) { S.msFecha = true; document.addEventListener('click', () => document.querySelectorAll('.msmenu').forEach(m => { if (!m.closest('.mfpanel')) m.hidden = true; })); }
   document.querySelectorAll('th[data-ordc]').forEach(t => t.onclick = () => { const k = t.dataset.ordc; if (F.ord === k) F.dir = -F.dir; else { F.ord = k; F.dir = ['data', 'valor'].includes(k) ? -1 : 1; } telaCaixas(); });
   desenhaCt();
-  buscarCxCat(ls, () => { if (S.aba === 'fcaixa' && !document.querySelector('.msmenu:not([hidden])') && !document.querySelector('.cxcatb:focus, .cxtipo:focus, #cxQ:focus')) telaCaixas(); });
+  const redes = () => { if (S.aba !== 'fcaixa') return; if (document.querySelector('.msmenu:not([hidden])') || document.querySelector('.cxcatb:focus, .cxtipo:focus, #cxQ:focus')) return setTimeout(redes, 1500); telaCaixas(); };
+  buscarCxCat(ls, redes);
   const salvaApp = async (chave, id, v) => { const o = { ...(S.base.regras[chave] || {}) }; if (v) o[id] = v; else delete o[id]; await db.salvarRegra(chave, o); S.base.regras[chave] = o; };
   document.querySelectorAll('.cxcatb').forEach(sel => sel.onchange = async () => { const x = f[+sel.dataset.ix], v = sel.value === '-' ? '' : sel.value; sel.disabled = true;
     try { if (/^\d+$/.test(String(x.id))) { const r = await db.bling('caixa_categoria', { caminho: String(x.id), numero: v ? +v : 0 }); CXCAT[String(x.id)] = (r?.data ?? r)?.categoria || null; salvaCxCat(); if (CA[x.id]) await salvaApp('cx_cat_app', x.id, ''); toast('Categoria alterada no Bling'); }

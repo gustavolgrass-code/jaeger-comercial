@@ -193,7 +193,7 @@ async function caixasCategorias(ids: string[]) {
   const token = await tokenValido(), out: Record<string, any> = {};
   for (const id of (ids || []).slice(0, 40)) { const k = String(id).replace(/\W/g, ''); if (!k) continue;
     if (!/^\d+$/.test(k)) { out[k] = null; continue; } // lançamento do extrato do Bling Conta: a API não abre (404)
-    try { const d: any = (await chamar(`/caixas/${k}`, token))?.data ?? {}; out[k] = d.categoria?.id ? { id: d.categoria.id, nome: d.categoria.descricao ?? d.categoria.nome ?? null } : null; } catch { out[k] = null; } }
+    try { const d: any = (await chamar(`/caixas/${k}`, token))?.data ?? {}; out[k] = d.categoria?.id ? { id: d.categoria.id, nome: d.categoria.descricao ?? d.categoria.nome ?? null } : null; } catch (e) { if (/\(404\)/.test((e as Error).message)) out[k] = null; /* outro erro (limite do Bling): não guarda, o app tenta de novo */ } }
   return out;
 }
 // muda a categoria de um lançamento de caixa no Bling (só lançamentos com id numérico; o extrato do Bling Conta a API não edita)
