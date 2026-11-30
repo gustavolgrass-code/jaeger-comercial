@@ -2612,7 +2612,8 @@ function ligarRota(k, todas) {
   document.querySelectorAll('[data-entv]').forEach(b => b.onclick = async () => { if (!R.paradas?.length) await salvarRotaDia({ paradas: fixar() }); S.abPdv = b.dataset.entv; S.vendaVolta = { aba: 'rota' }; irPara('abertura'); });
   document.querySelectorAll('[data-aus]').forEach(b => b.onclick = async () => { const id = b.dataset.aus, p = S.pdvs.find(x => x.id === id);
     const ps = (R.paradas?.length ? R.paradas : fixar()).map(x => x.id === id ? { ...x, status: 'ausente' } : x);
-    await salvarRotaDia({ paradas: ps }); toast(`${p.nome}: não estava. Próximo dia na janela: ${proximoDiaJanela(p, R.data)}`); desenharRota(); });
+    await salvarRotaDia({ paradas: ps }); db.criarNota(id, `🗓️ Reposição postergada: cliente não estava (rota de ${dstr(R.data + 'T12:00')}) · próximo dia na janela: ${proximoDiaJanela(p, R.data)}`, S.eu.id).catch(() => { });
+    toast(`${p.nome}: não estava. Próximo dia na janela: ${proximoDiaJanela(p, R.data)}`); desenharRota(); });
   document.querySelectorAll('[data-pv]').forEach(b => b.onclick = async () => { const p = S.pdvs.find(x => x.id === b.dataset.pv);
     try { await db.registrarVisita(p.id, 'prospeccao', null, S.eu.id); if (p.etapa === 'mapeado') await db.atualizarPdv(p.id, { etapa: 'visitado' }); } catch (e) { return erro(e); }
     await salvarRotaDia({ paradas: (R.paradas?.length ? R.paradas : fixar()).map(x => x.id === p.id ? { ...x, status: 'feito' } : x) }, 'Visita registrada'); completarCadastro(p, () => telaRota()); });
@@ -3111,7 +3112,8 @@ async function telaPerfil() {
     const t = v.tipo === 'prospeccao' ? 'Visita de prospecção' : v.tipo === 'abertura' ? `Abertura: pedido #${o?.numero ?? '—'} · ${o?.unidades ?? 0} un. · ${brl(o?.valor)} · ${esc(o?.condicao || '')}`
       : `Reposição: sell-out <b>${s?.sellout ?? 0} un.</b> (${brl(s?.valor_sellout)})${s?.trocas ? ` · ${s.trocas} trocas` : ''} · pedido #${o?.numero ?? '—'} ${brl(o?.valor)} · ${esc(o?.condicao || '')}`;
     ev.push({ em: v.em, cor: v.tipo === 'prospeccao' ? '#3F6FA8' : '#D08A3C', t, quem: v.perfis?.nome, obs: v.observacao }); });
-  notas.forEach(n => ev.push({ em: n.em, cor: '#7B4FC0', t: `📝 <b>Observação</b>`, quem: n.perfis?.nome, obs: n.texto, nota: n.id }));
+  const ehPost = n => /postergad|negou a reposi|n[aã]o estava|Ainda tem bastante/i.test(n.texto || ''), posts = notas.filter(ehPost);
+  notas.forEach(n => ev.push({ em: n.em, cor: ehPost(n) ? '#D08A3C' : '#7B4FC0', t: ehPost(n) ? `🗓️ <b>Reposição postergada</b>` : `📝 <b>Observação</b>`, quem: n.perfis?.nome, obs: n.texto, nota: n.id }));
   ev.sort((a, b) => new Date(b.em) - new Date(a.em));
   const podeComprar = p.etapa !== 'perdido' && !repoe(p);
   $('#main').innerHTML = `<section class="view on"><div class="dash" style="">
@@ -3136,6 +3138,7 @@ async function telaPerfil() {
     <div class="panel" style="padding:12px 14px"><label style="margin:0 0 8px;display:block;font-weight:700">🕘 Melhor horário para visita</label>${campoJanela('pj', p)}<div class="row" style="gap:8px;margin-top:8px"><input id="pHor" value="${esc(p.melhor_horario || '')}" placeholder="Observação (opcional): ex. depois das 10h, falar com a Carla" style="flex:1"><button class="btn" id="pHorOk">Salvar</button></div></div>
     ${caixaEsteira(p) ? `<div class="panel" style="padding:4px 14px 14px">${caixaEsteira(p)}</div>` : ''}
     ${ultimos6(p) ? `<div class="panel">${ultimos6(p)}</div>` : ''}
+    ${posts.length ? `<div class="panel"><h3>🗓️ Reposições postergadas (${posts.length})</h3><p class="psub">Toda vez que a reposição foi adiada, tirada da rota ou o cliente não estava</p>${posts.slice().sort((a, b) => new Date(b.em) - new Date(a.em)).map(n => `<div style="padding:8px 0;border-bottom:1px solid var(--sand)"><small style="color:var(--mute)">${new Date(n.em).toLocaleDateString('pt-BR')} ${new Date(n.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}${n.perfis?.nome ? ' · ' + esc(n.perfis.nome) : ''}</small><div style="font-size:14px">${esc(n.texto)}</div></div>`).join('')}</div>` : ''}
     <div class="panel"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Histórico</h3><button class="btn pri" id="pNota" style="padding:5px 10px">+ Observação</button></div>
      <div id="pNotaBox" hidden style="margin-top:10px"><textarea id="pNotaTxt" rows="3" style="width:100%" placeholder="Ex.: dono pediu para voltar depois do dia 10; reclamou da validade do palha…"></textarea><div class="row" style="justify-content:flex-end;margin-top:6px"><button class="btn" id="pNotaX">Cancelar</button><button class="btn pri" id="pNotaOk">Salvar no histórico</button></div></div>
      ${semNotas ? '<small style="display:block;color:var(--mute);margin-top:6px">Rode o 022_observacoes.sql para guardar observações no histórico.</small>' : ''}<div style="margin-top:6px"></div>${ev.map(e => `<div style="display:flex;gap:12px;padding:10px 0;border-bottom:1px solid var(--sand)"><i style="width:12px;height:12px;border-radius:50%;background:${e.cor};flex:none;margin-top:4px"></i><div style="flex:1"><div>${e.t}</div>${e.obs ? `<div style="color:var(--soft);margin-top:2px">“${esc(e.obs)}”</div>` : ''}<small style="color:var(--mute)">${quando(e.em)}${e.quem ? ' · ' + esc(e.quem) : ''}${e.nota ? ` · <a href="#" data-delnota="${e.nota}" style="color:var(--mute)">excluir</a>` : ''}</small></div></div>`).join('') || '<p class="empty">Sem histórico ainda.</p>'}</div>
