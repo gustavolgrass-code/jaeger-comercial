@@ -3852,18 +3852,18 @@ async function telaCaixas() {
   const contaDe = x => x.contaFinanceira?.id ?? x.contaContabil?.id ?? x.portador?.id;
   const nmC0 = id => (FIN.contas || []).find(c => String(c.id) === String(id))?.descricao || '';
   const qn = norm(F.q).trim(), bate = x => !qn || norm([x.observacoes, x.historico, x.descricao, x.contaFinanceira?.descricao, nmC0(contaDe(x)), x.categoria?.descricao, brl(absV(x)), String(absV(x)).replace('.', ',')].filter(Boolean).join(' ')).includes(qn);
-  if (!(F.cats instanceof Set)) F.cats = new Set(); if (!(F.tipos instanceof Set)) F.tipos = new Set();
-  const catDe = x => { const c = x.categoria?.id ? x.categoria : CXCAT[String(x.id)]; return c?.id ? String(c.id) : (String(x.id) in CXCAT ? '-' : '?'); }, nomeCat = k => k === '-' ? 'Sem categoria' : k === '?' ? 'lendo…' : (nomeCatBling(k) || Object.values(CXCAT).find(c => c && String(c.id) === k)?.nome || 'Categoria ' + k), tipoDe = x => (x.descricao || '').trim() || '-';
-  const tiposL = [...new Set(ls.map(tipoDe))].sort((a, b) => a === '-' ? 1 : b === '-' ? -1 : a.localeCompare(b));
-  const f = ls.filter(x => (!F.conta || String(contaDe(x)) === String(F.conta)) && (!F.mov || (F.mov === 'C' ? sinal(x) > 0 : sinal(x) < 0)) && (!F.cats.size || F.cats.has(catDe(x))) && (!F.tipos.size || F.tipos.has(tipoDe(x))) && (bate(x) || (qn && norm(nomeCat(catDe(x))).includes(qn)))).sort((a, b) => String(b.data).localeCompare(String(a.data)));
+  if (!(F.sel instanceof Set)) F.sel = new Set(); if (!(F.abertas instanceof Set)) F.abertas = new Set(); F.catQ = F.catQ || '';
+  const catDe = x => { const c = x.categoria?.id ? x.categoria : CXCAT[String(x.id)]; return c?.id ? String(c.id) : (String(x.id) in CXCAT || buscarCxCat.erro ? '-' : '?'); }, nomeCat = k => k === '-' ? 'Sem categoria' : k === '?' ? 'lendo…' : (nomeCatBling(k) || Object.values(CXCAT).find(c => c && String(c.id) === k)?.nome || 'Categoria ' + k), tipoDe = x => (x.descricao || '').trim() || '-';
+  const f = ls.filter(x => (!F.conta || String(contaDe(x)) === String(F.conta)) && (!F.mov || (F.mov === 'C' ? sinal(x) > 0 : sinal(x) < 0)) && (!F.sel.size || F.sel.has(catDe(x) + '|' + tipoDe(x))) && (bate(x) || (qn && norm(nomeCat(catDe(x))).includes(qn)))).sort((a, b) => String(b.data).localeCompare(String(a.data)));
+  const arv = new Map(); ls.forEach(x => { const c = catDe(x); if (c === '?') return; const t = tipoDe(x); if (!arv.has(c)) arv.set(c, new Map()); const m = arv.get(c); m.set(t, (m.get(t) || 0) + 1); });
   const ent = f.filter(x => sinal(x) > 0).reduce((s, x) => s + absV(x), 0), sai = f.filter(x => sinal(x) < 0).reduce((s, x) => s + absV(x), 0);
   const porConta = {}; f.forEach(x => { const k = contaDe(x) || '-'; porConta[k] = (porConta[k] || 0) + sinal(x) * absV(x); });
   const nmC = id => (FIN.contas || []).find(c => String(c.id) === String(id))?.descricao || (id === '-' ? 'Sem conta' : '#' + id);
   $('#main').innerHTML = `<section class="view on"><div class="dash pnl">
    <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">${perHtml('cxPer', F)}
     <div><label class="lb">Conta</label><select id="cxConta">${opcoes(FIN.contas || [], F.conta, 'Todas as contas')}</select></div><div><label class="lb">Movimento</label><select id="cxMov">${[['', 'Entradas e saídas'], ['C', 'Só entradas'], ['D', 'Só saídas']].map(([k, n]) => `<option value="${k}" ${F.mov === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
-    <div><label class="lb">Categoria (Bling)</label>${msHtml('cxCat', [...new Set([...(FIN.cats || []).map(c => String(c.id)), ...ls.map(catDe).filter(k => k !== '?')])].map(k => ({ k, n: nomeCat(k) })).sort((a, b) => a.k === '-' ? 1 : b.k === '-' ? -1 : a.n.localeCompare(b.n)), [['todas', 'Todas']])}</div>
-    <div><label class="lb">Tipo (Bling)</label>${msHtml('cxTipo', tiposL.map(t => ({ k: t, n: t === '-' ? '(sem tipo)' : t })), [['todas', 'Todos']])}</div>
+    <div><label class="lb">Categoria e tipo (Bling)</label><div class="msel" id="cxCt"><button type="button" class="msbtn ${F.sel.size ? 'on' : ''}" id="cxCtBtn">${!F.sel.size ? 'Todas' : (() => { const cs = [...new Set([...F.sel].map(x => x.split('|')[0]))]; return cs.length === 1 ? nomeCat(cs[0]) + (F.sel.size < (arv.get(cs[0])?.size || 0) ? ` · ${F.sel.size} tipo${F.sel.size > 1 ? 's' : ''}` : '') : `${cs.length} categorias`; })()}</button>
+     <div class="msmenu cxct" id="cxCtMenu" hidden><input id="cxCtQ" placeholder="Pesquisar categoria ou tipo" value="${esc(F.catQ)}" style="width:100%;margin-bottom:6px"><div class="msatalhos"><button type="button" id="cxCtTodas">Limpar</button></div><div id="cxCtLista"></div></div></div></div>
     <div style="flex:1;min-width:200px;max-width:360px"><label class="lb">Pesquisar</label><input id="cxQ" placeholder="Histórico, conta, tipo ou valor" value="${esc(F.q)}" style="width:100%"></div><button class="btn" id="cxRec" title="Ler de novo no Bling">↻</button><button class="btn pri" id="cxNovo" style="margin-left:auto">+ Lançamento</button></div>
    <div class="kpis"><div class="kpi"><small>Entradas</small><b style="color:var(--t-ok)">${brl(ent)}</b></div><div class="kpi"><small>Saídas</small><b style="color:var(--t-bad)">${brl(sai)}</b></div><div class="kpi"><small>Resultado do período</small><b>${brl(ent - sai)}</b></div><div class="kpi"><small>Lançamentos</small><b>${f.length}</b></div></div>
    ${Object.keys(porConta).length > 1 ? `<div class="panel"><h3>Movimento por conta</h3>${Object.entries(porConta).map(([k, v]) => `<div class="row" style="justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line)"><span>${esc(nmC(k))}</span><b style="color:${v >= 0 ? 'var(--t-ok)' : 'var(--t-bad)'}">${v >= 0 ? '+ ' : '− '}${brl(Math.abs(v))}</b></div>`).join('') + '<small style="color:var(--mute)">Movimento (entradas − saídas) no período escolhido. O saldo atual de cada conta está no Bling.</small>'}</div>` : ''}
@@ -3873,10 +3873,25 @@ async function telaCaixas() {
   ligarPer('cxPer', F, () => telaCaixas()); $('#cxConta').onchange = e => { F.conta = e.target.value; telaCaixas(); };
   $('#cxRec').onclick = () => { telaCaixas._forca = true; buscarCxCat.erro = null; ls.forEach(x => delete CXCAT[String(x.id)]); salvaCxCat(); FIN.cats = null; telaCaixas(); };
   $('#cxMov').onchange = e => { F.mov = e.target.value; telaCaixas(); };
-  const reabre = id => async () => { await telaCaixas(); const m = $('#' + id + 'Menu'); if (m) m.hidden = false; };
-  msLigar('cxCat', F.cats, 'Todas', 'categorias', nomeCat, reabre('cxCat'), { todas: [] });
-  buscarCxCat(ls, () => { if (S.aba === 'fcaixa' && !document.querySelector('.msmenu:not([hidden])')) telaCaixas(); });
-  msLigar('cxTipo', F.tipos, 'Todos', 'tipos', k => k === '-' ? '(sem tipo)' : k, reabre('cxTipo'), { todas: [] });
+  // filtro em cascata: categoria → tipos daquela categoria (marcar a categoria marca todos os tipos dela)
+  const nomeT = t => t === '-' ? '(sem tipo)' : t;
+  const desenhaCt = () => { const q = norm(F.catQ), el = $('#cxCtLista'); if (!el) return;
+    const cats = [...arv.keys()].sort((a, b) => a === '-' ? 1 : b === '-' ? -1 : nomeCat(a).localeCompare(nomeCat(b)));
+    el.innerHTML = cats.map(c => { const ts = [...arv.get(c).entries()].sort((a, b) => b[1] - a[1]), bateC = !q || norm(nomeCat(c)).includes(q), tsV = ts.filter(([t]) => bateC || norm(nomeT(t)).includes(q)); if (!tsV.length) return '';
+      const n = ts.filter(([t]) => F.sel.has(c + '|' + t)).length, aberta = F.abertas.has(c) || (q && !bateC);
+      return `<div class="ctcat"><label><input type="checkbox" data-ctc="${esc(c)}" ${n === ts.length ? 'checked' : ''} ${n && n < ts.length ? 'data-meio="1"' : ''}><span style="flex:1">${esc(nomeCat(c))}</span><small style="color:var(--mute)">${ts.reduce((a, x) => a + x[1], 0)}</small><a href="#" class="ctseta" data-ctab="${esc(c)}">${aberta ? '▾' : '▸'}</a></label>
+        ${aberta ? `<div class="cttipos">${tsV.map(([t, k]) => `<label><input type="checkbox" data-ctt="${esc(c + '|' + t)}" ${F.sel.has(c + '|' + t) ? 'checked' : ''}><span style="flex:1">${esc(nomeT(t))}</span><small style="color:var(--mute)">${k}</small></label>`).join('')}</div>` : ''}</div>`; }).join('') || '<small style="color:var(--mute);padding:6px">Nada encontrado</small>';
+    el.querySelectorAll('[data-meio]').forEach(i => i.indeterminate = true);
+    const aplica = () => { const ab = [...F.abertas], q0 = F.catQ; telaCaixas().then(() => { const m = $('#cxCtMenu'); if (m) { m.hidden = false; const i = $('#cxCtQ'); if (q0) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } } }); };
+    el.querySelectorAll('[data-ctc]').forEach(i => i.onchange = () => { const c = i.dataset.ctc, ts = [...arv.get(c).keys()]; ts.forEach(t => i.checked ? F.sel.add(c + '|' + t) : F.sel.delete(c + '|' + t)); if (i.checked) F.abertas.add(c); aplica(); });
+    el.querySelectorAll('[data-ctt]').forEach(i => i.onchange = () => { i.checked ? F.sel.add(i.dataset.ctt) : F.sel.delete(i.dataset.ctt); aplica(); });
+    el.querySelectorAll('[data-ctab]').forEach(a => a.onclick = e => { e.preventDefault(); e.stopPropagation(); const c = a.dataset.ctab; F.abertas.has(c) ? F.abertas.delete(c) : F.abertas.add(c); desenhaCt(); }); };
+  $('#cxCtBtn').onclick = e => { e.stopPropagation(); document.querySelectorAll('.msmenu').forEach(m => { if (m.id !== 'cxCtMenu') m.hidden = true; }); const m = $('#cxCtMenu'); m.hidden = !m.hidden; if (!m.hidden) $('#cxCtQ').focus(); };
+  $('#cxCtMenu').onclick = e => e.stopPropagation();
+  $('#cxCtQ').oninput = e => { F.catQ = e.target.value; desenhaCt(); };
+  $('#cxCtTodas').onclick = () => { F.sel.clear(); F.catQ = ''; telaCaixas(); };
+  if (!S.msFecha) { S.msFecha = true; document.addEventListener('click', () => document.querySelectorAll('.msmenu').forEach(m => { if (!m.closest('.mfpanel')) m.hidden = true; })); }
+  desenhaCt();
   let tq; $('#cxQ').oninput = e => { F.q = e.target.value; clearTimeout(tq); tq = setTimeout(async () => { await telaCaixas(); const i = $('#cxQ'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 250); };
   $('#cxNovo').onclick = () => { modal(`<h3 style="margin-top:0">Novo lançamento no caixa</h3><div class="nbol" id="lxT"><button type="button" data-t="C" class="on">Entrada</button><button type="button" data-t="D">Saída</button></div>
     <div class="row" style="gap:10px;flex-wrap:wrap"><div><label>Data</label><input type="date" id="lxD" value="${hojeISO()}"></div><div><label>Valor</label><input type="number" step="0.01" min="0" id="lxV" style="width:120px"></div><div style="flex:1;min-width:180px"><label>Conta</label><select id="lxC">${opcoes(FIN.contas || [], F.conta, '— escolha —')}</select></div></div>

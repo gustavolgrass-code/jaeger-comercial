@@ -731,3 +731,8 @@ section:fullscreen #mapa{height:100vh}
 .pay.pgf label,.pay label{font-size:15px;padding:10px 14px}
 .pay input[type=radio]{width:20px;height:20px;accent-color:var(--choc)}
 .dash>*{flex-shrink:0} /* painéis não encolhem: a página rola, não a lista */
+
+.cxct{min-width:300px}
+.cxct .ctcat label .ctseta{padding:0 4px;color:var(--soft);text-decoration:none;font-size:14px}
+.cxct .cttipos{margin:0 0 4px 22px;border-left:2px solid var(--line);padding-left:4px}
+.cxct .cttipos label{font-size:13px;padding:4px 8px}
