@@ -51,10 +51,16 @@ async function renovarToken() {
   try { return await pedirToken({ grant_type: 'refresh_token', refresh_token: data?.refresh_token }); }
   catch { throw new Error('O acesso ao Bling expirou ou mudou de permissões: clique em "Reconectar" em Regras e metas → Integração com o Bling e autorize de novo.'); }
 }
+// fetch no Bling que espera e tenta de novo quando bate o limite de 3 chamadas por segundo (429)
+async function fetchB(url: string, init?: RequestInit) {
+  let r = await fetch(url, init);
+  for (let t = 0; t < 4 && r.status === 429; t++) { await esperar(1200 * (t + 1)); r = await fetch(url, init); }
+  return r;
+}
 async function chamar(caminho: string, token: string) {
   let renovou = false;
   for (let tentativa = 0; tentativa < 4; tentativa++) {
-    const r = await fetch(`${API}${caminho}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'enable-jwt': '1' } });
+    const r = await fetchB(`${API}${caminho}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'enable-jwt': '1' } });
     if (r.status === 429) { await esperar(1500 * (tentativa + 1)); continue; }
     if (r.status === 401 && !renovou) { renovou = true; token = await renovarToken(); continue; }
     const corpo = await r.json().catch(() => ({}));
@@ -155,7 +161,10 @@ async function sincronizar() {
   let removidos = 0;
   if (idsBling.length) { const { data: rm, error: e3 } = await db.rpc('bling_remover_ausentes', { ids: idsBling, desde }); if (e3) throw e3; removidos = rm ?? 0; }
   let ctt: Record<string, unknown> = {}; try { ctt = await contatosDoBling(token, cx?.ultima_sync ?? null); } catch (e) { ctt = { contatos_erro: (e as Error).message }; }
-  const resultado = { ...res, lidos: lista.length, removidos, ...ctt };
+  // pedido editado no app cuja edição não chegou ao Bling: tenta mandar de novo; se ainda falhar, o valor volta a ser o dos itens do app (a importação acima tinha posto o total antigo do Bling)
+  let reenviados = 0; try { const { data: pend } = await db.from('pedidos').select('id, pedido_itens(quantidade, preco_unit)').like('bling_erro', 'Edição não foi para o Bling%').limit(5);
+    for (const o of pend ?? []) { try { await enviarPedido(o.id, true); reenviados++; } catch { const its = (o as any).pedido_itens ?? []; if (its.length) await db.from('pedidos').update({ valor: Math.round(its.reduce((a: number, i: any) => a + Number(i.quantidade) * Number(i.preco_unit), 0) * 100) / 100 }).eq('id', o.id); } } } catch { /* segue */ }
+  const resultado = { ...res, lidos: lista.length, removidos, reenviados, ...ctt };
   await db.from('bling_conexao').update({ ultima_sync: new Date().toISOString(), ultimo_resultado: resultado, ultimo_erro: null }).eq('id', 1);
   return resultado;
 }
@@ -227,7 +236,7 @@ const ESCRITA_OK: [string, RegExp][] = [['POST', /^\/contas\/(receber|pagar)$/],
 async function escreverFin(metodo: string, caminho: string, corpo: unknown) {
   if (!ESCRITA_OK.some(([m, re]) => m === metodo && re.test(caminho))) throw new Error('escrita não permitida');
   const token = await tokenValido();
-  const r = await fetch(`${API}${caminho}`, { method: metodo, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json', 'enable-jwt': '1' }, ...(metodo === 'DELETE' ? {} : { body: JSON.stringify(corpo ?? {}) }) });
+  const r = await fetchB(`${API}${caminho}`, { method: metodo, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json', 'enable-jwt': '1' }, ...(metodo === 'DELETE' ? {} : { body: JSON.stringify(corpo ?? {}) }) });
   const txt = await r.text(); let j: unknown = {}; try { j = txt ? JSON.parse(txt) : {}; } catch { j = { texto: txt }; }
   if (!r.ok) throw new Error(`Bling ${caminho} (${r.status}): ${JSON.stringify(j).slice(0, 600)}`);
   return j;
@@ -236,7 +245,7 @@ async function escreverFin(metodo: string, caminho: string, corpo: unknown) {
 // custo dos produtos: grava o preço de custo de cada produto e confere lendo de volta.
 // O Bling guarda o custo no vínculo produto-fornecedor; tenta, nesta ordem: PATCH do produto, PUT do vínculo /produtos/fornecedores, PUT do produto inteiro (só produto simples)
 async function enviarBling(metodo: string, caminho: string, corpo: unknown, token: string) {
-  const r = await fetch(`${API}${caminho}`, { method: metodo, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json', 'enable-jwt': '1' }, body: JSON.stringify(corpo) });
+  const r = await fetchB(`${API}${caminho}`, { method: metodo, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json', 'enable-jwt': '1' }, body: JSON.stringify(corpo) });
   let txt = await r.text(); try { const j = JSON.parse(txt); const e = j?.error; txt = e ? [e.message, e.description, ...(e.fields || []).map((f: any) => f.msg)].filter(Boolean).join(' · ') : JSON.stringify(j); } catch { /* texto puro */ } return { ok: r.ok, status: r.status, txt: txt.slice(0, 900) };
 }
 async function atualizarCustos(itens: { id: string | number; custo: number }[]) {
@@ -400,7 +409,7 @@ async function gerarNfe(pedidoId: string, nfeId?: string, numero?: number) {
   const token = await tokenValido(); let id = nfeId ? Number(nfeId) : 0;
   if (id) { try { await chamar(`/nfe/${id}`, token); } catch { id = 0; } } // a nota rejeitada foi excluída no Bling: gera outra
   if (!id) { const ped = await pedidoBling(pedidoId);
-    const r = await fetch(`${API}/pedidos/vendas/${ped.bling_id}/gerar-nfe`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'enable-jwt': '1' } });
+    const r = await fetchB(`${API}/pedidos/vendas/${ped.bling_id}/gerar-nfe`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'enable-jwt': '1' } });
     const j: any = await r.json().catch(() => ({})); if (!r.ok) throw new Error(`O Bling não gerou a nota (${r.status}): ${JSON.stringify(j?.error ?? j).slice(0, 600)}`);
     id = Number(j?.data?.idNotaFiscal ?? j?.idNotaFiscal); if (!id) throw new Error('O Bling não devolveu o número da nota'); }
   // numeração: usa o número informado (ou o próximo da série) antes de transmitir
@@ -445,7 +454,7 @@ async function criarContatoBling(p: any, doc: string, token: string): Promise<nu
     ...(doc ? { numeroDocumento: doc } : {}), ...(cel ? { celular: cel } : {}), ...(fixo ? { telefone: fixo } : {}), ...(p.contatos?.email ? { email: p.contatos.email } : {}),
     endereco: { geral: { endereco: rua || undefined, numero: p.numero || (String(p.endereco || '').match(/,\s*(\d+)/)?.[1]) || 'S/N', bairro: p.bairro || undefined, municipio: p.cidade || undefined, uf: p.uf || 'RS', cep: String(p.cep || '').replace(/\D/g, '') || undefined } },
   };
-  const postar = (c: unknown) => fetch(`${API}/contatos`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json', 'enable-jwt': '1' }, body: JSON.stringify(c) });
+  const postar = (c: unknown) => fetchB(`${API}/contatos`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json', 'enable-jwt': '1' }, body: JSON.stringify(c) });
   let r = await postar(corpo), res: any = await r.json().catch(() => ({}));
   // cidade escrita diferente da do Bling ou telefone inválido: cria o cadastro mesmo assim, sem o campo recusado (dá para completar depois no Bling)
   if (!r.ok) { const campos = (res?.error?.fields ?? []).map((f: any) => String(f.element || '')).join(' ');
@@ -532,13 +541,13 @@ async function enviarPedido(pedidoId: string, atualizar = false) { // atualizar:
   try {
     if (atualizar) { const dOrig = new Date(new Date(ped.criado_em).getTime() - 3 * 3600e3).toISOString().slice(0, 10); corpo.data = dOrig; corpo.dataSaida = dOrig; corpo.dataPrevista = dOrig; if (ped.bling_pedido_id) corpo.numero = Number(ped.bling_pedido_id) || undefined;
       corpo.observacoesInternas = String(corpo.observacoesInternas) + ' · editado no app';
-      const r = await fetch(`${API}/pedidos/vendas/${ped.bling_id}`, { method: 'PUT', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json', 'enable-jwt': '1' }, body: JSON.stringify(corpo) });
+      const r = await fetchB(`${API}/pedidos/vendas/${ped.bling_id}`, { method: 'PUT', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json', 'enable-jwt': '1' }, body: JSON.stringify(corpo) });
       const res = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(`Bling recusou a edição (${r.status}): ${JSON.stringify(res?.error ?? res).slice(0, 600)}`);
       await db.from('pedidos').update({ bling_status: 'enviado', bling_erro: null }).eq('id', pedidoId);
       return { ok: true, atualizado: true, bling_id: ped.bling_id, numero: ped.bling_pedido_id };
     }
-    const r = await fetch(`${API}/pedidos/vendas`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json', 'enable-jwt': '1' }, body: JSON.stringify(corpo) });
+    const r = await fetchB(`${API}/pedidos/vendas`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json', 'enable-jwt': '1' }, body: JSON.stringify(corpo) });
     const res = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(`Bling recusou o pedido (${r.status}): ${JSON.stringify(res?.error ?? res).slice(0, 600)}`);
     const id = res?.data?.id;
@@ -575,7 +584,7 @@ async function atualizarContatoBling(contatoId: string) {
       const pessoas = Array.isArray(atual.pessoasContato) ? atual.pessoasContato : [];
       corpo.pessoasContato = [{ ...(pessoas[0]?.id ? { id: pessoas[0].id } : {}), descricao: c.nome }, ...pessoas.slice(1)];
       if (c.cargo) corpo.informacoesContato = c.cargo;
-      const r = await fetch(`${API}/contatos/${p.bling_contato_id}`, { method: 'PUT', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json', 'enable-jwt': '1' }, body: JSON.stringify(corpo) });
+      const r = await fetchB(`${API}/contatos/${p.bling_contato_id}`, { method: 'PUT', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json', 'enable-jwt': '1' }, body: JSON.stringify(corpo) });
       if (!r.ok) { const res = await r.json().catch(() => ({})); throw new Error(`(${r.status}) ${JSON.stringify(res?.error ?? res).slice(0, 300)}`); }
       feitos.push(p.nome); await esperar(350);
     } catch (e) { erros.push(`${p.nome}: ${(e as Error).message}`); }
@@ -588,7 +597,7 @@ async function excluirPedido(pedidoId: string) {
   const { data: ped } = await db.from('pedidos').select('id, bling_id').eq('id', pedidoId).maybeSingle();
   if (!ped?.bling_id) return { ok: true, sem_bling: true };
   const token = await tokenValido();
-  const r = await fetch(`${API}/pedidos/vendas/${ped.bling_id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'enable-jwt': '1' } });
+  const r = await fetchB(`${API}/pedidos/vendas/${ped.bling_id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'enable-jwt': '1' } });
   if (!r.ok && r.status !== 404) { const res = await r.json().catch(() => ({})); throw new Error(`O Bling não excluiu o pedido (${r.status}): ${JSON.stringify(res?.error ?? res).slice(0, 400)}`); }
   await db.from('pedidos').update({ bling_id: null, bling_pedido_id: null, bling_status: 'pendente', bling_situacao: null }).eq('id', pedidoId);
   return { ok: true, excluido: ped.bling_id };
