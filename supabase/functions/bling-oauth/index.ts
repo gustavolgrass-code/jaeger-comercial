@@ -187,7 +187,14 @@ async function puxarContatos(inicio: number) {
 }
 
 // leitura de consulta (só GET, só estes caminhos) para analisar os cadastros do Bling
-const LEITURA_OK = /^\/(pedidos\/vendas(\/\d+)?|produtos(\/\d+)?|formas-pagamentos(\/\d+)?|naturezas-operacoes|vendedores(\/\d+)?|contatos\/\d+|situacoes\/modulos(\/\d+)?|situacoes\/\d+|categorias\/receitas-despesas(\/\d+)?|lojas?|canais-venda|depositos|empresas\/me\/dados-basicos|contas\/(receber|pagar)(\/\d+)?|contas-contabeis(\/\d+)?|caixas(\/\d+)?|nfe(\/\d+)?|produtos\/fornecedores(\/\d+)?|borderos(\/\d+)?|contatos|estoques\/saldos)(\?.*)?$/;
+const LEITURA_OK = /^\/(pedidos\/vendas(\/\d+)?|produtos(\/\d+)?|formas-pagamentos(\/\d+)?|naturezas-operacoes|vendedores(\/\d+)?|contatos\/\d+|situacoes\/modulos(\/\d+)?|situacoes\/\d+|categorias\/receitas-despesas(\/\d+)?|lojas?|canais-venda|depositos|empresas\/me\/dados-basicos|contas\/(receber|pagar)(\/\d+)?|contas-contabeis(\/\d+)?|caixas(\/\w+)?|nfe(\/\d+)?|produtos\/fornecedores(\/\d+)?|borderos(\/\d+)?|contatos|estoques\/saldos)(\?.*)?$/;
+// categoria de cada lançamento de caixa: a lista do Bling não traz, só o detalhe (até 40 por vez)
+async function caixasCategorias(ids: string[]) {
+  const token = await tokenValido(), out: Record<string, any> = {};
+  for (const id of (ids || []).slice(0, 40)) { const k = String(id).replace(/\W/g, ''); if (!k) continue;
+    try { const d: any = (await chamar(`/caixas/${k}`, token))?.data ?? {}; out[k] = d.categoria?.id ? { id: d.categoria.id, nome: d.categoria.descricao ?? d.categoria.nome ?? null } : null; } catch { out[k] = null; } }
+  return out;
+}
 async function ler(caminho: string) {
   if (!LEITURA_OK.test(caminho)) throw new Error('caminho de leitura não permitido');
   return chamar(caminho, await tokenValido());
@@ -627,6 +634,7 @@ Deno.serve(async (req) => {
     }
     if (acao === 'sincronizar') return json(await sincronizar());
     if (acao === 'contatos') return json(await puxarContatos(Number(inicio) || 0));
+    if (acao === 'caixas_categorias') return json(await caixasCategorias(itens));
     if (acao === 'ler') return json(await ler(String(caminho || '')));
     if (acao === 'fin_listar') return json(await listarTudo(String(caminho || ''), Math.min(50, Number(paginas) || 20)));
     if (acao === 'fin_escrever') return json(await escreverFin(String(metodo || ''), String(caminho || ''), corpo));
