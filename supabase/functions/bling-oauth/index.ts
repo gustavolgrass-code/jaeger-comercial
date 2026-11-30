@@ -541,9 +541,17 @@ async function enviarPedido(pedidoId: string, atualizar = false) { // atualizar:
   try {
     if (atualizar) { const dOrig = new Date(new Date(ped.criado_em).getTime() - 3 * 3600e3).toISOString().slice(0, 10); corpo.data = dOrig; corpo.dataSaida = dOrig; corpo.dataPrevista = dOrig; if (ped.bling_pedido_id) corpo.numero = Number(ped.bling_pedido_id) || undefined;
       corpo.observacoesInternas = String(corpo.observacoesInternas) + ' · editado no app';
+      // itens que já existem no Bling vão com o id deles (o Bling atualiza esses e tira os que não vierem)
+      const atual: any = (await chamar(`/pedidos/vendas/${ped.bling_id}`, token))?.data ?? {};
+      const exist: any[] = atual.itens ?? [], usados = new Set<number>();
+      (corpo.itens as any[]).forEach((it: any) => { const e = exist.find((x: any) => !usados.has(x.id) && ((it.produto?.id && Number(x.produto?.id) === Number(it.produto.id)) || (it.codigo && x.codigo === it.codigo))); if (e) { usados.add(e.id); it.id = e.id; } });
       const r = await fetchB(`${API}/pedidos/vendas/${ped.bling_id}`, { method: 'PUT', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json', 'enable-jwt': '1' }, body: JSON.stringify(corpo) });
       const res = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(`Bling recusou a edição (${r.status}): ${JSON.stringify(res?.error ?? res).slice(0, 600)}`);
+      // confere: o Bling às vezes mantém itens antigos
+      const depois: any = (await chamar(`/pedidos/vendas/${ped.bling_id}`, token))?.data ?? {}, quer = Math.round(((corpo.itens as any[]).reduce((a, i: any) => a + i.quantidade * i.valor, 0) - descontoReais + (freteCobrado ? frete : 0)) * 100) / 100;
+      if (Math.abs(Number(depois.total) - quer) > 0.05) { const sobras = (depois.itens ?? []).filter((x: any) => !(corpo.itens as any[]).some((i: any) => i.id === x.id)).map((x: any) => `${x.descricao || x.codigo} (${x.quantidade})`);
+        throw new Error(`O Bling ficou com R$ ${Number(depois.total).toFixed(2)} em vez de R$ ${quer.toFixed(2)}${sobras.length ? ` · manteve itens que você tirou: ${sobras.join(', ')}` : ''}. Tire esses itens direto no Bling.`); }
       await db.from('pedidos').update({ bling_status: 'enviado', bling_erro: null }).eq('id', pedidoId);
       return { ok: true, atualizado: true, bling_id: ped.bling_id, numero: ped.bling_pedido_id };
     }
