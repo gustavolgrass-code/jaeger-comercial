@@ -3836,7 +3836,7 @@ async function novaConta(tipo) {
 // categoria dos lançamentos de caixa: o Bling não manda a categoria na lista; o app sugere pelo tipo e você ajusta (fica em regras.cx_categorias)
 const CAT_CX = { vendas: 'Recebimento de vendas', transf: 'Transferência entre contas', aporte: 'Aporte / outras entradas', taxas: 'Taxas bancárias', insumo: 'Insumos (produção)', revenda: 'Mercadoria p/ revenda', logistica: 'Logística / combustível', fixo: 'Custo fixo', imposto: 'Impostos', prolabore: 'Pró-labore / retirada', invest: 'Investimento', outros: 'Outras saídas' };
 const chaveHist = x => norm(x.observacoes || x.historico || '').replace(/\d{4,}/g, '').trim();
-function catCx(x, sinal) { const c = S.base.regras.cx_categorias || {}, m = (c.lanc || {})[x.id] || (c.hist || {})[chaveHist(x)]; if (m) return { k: m, auto: false };
+function catCx(x, sinal) { const c = S.base.regras.cx_categorias || {}, m = (c.lanc || {})[x.id] || (c.hist || {})[(sinal > 0 ? 'C|' : 'D|') + chaveHist(x)]; if (m) return { k: m, auto: false };
   const t = norm(x.descricao || ''), h = norm(x.observacoes || '');
   const k = /taxa|tarifa/.test(t) || /taxas pagas/.test(h) ? 'taxas' : sinal > 0 && (/transferencias recebidas|recebimento|pedido de venda/.test(t + ' ' + h)) ? 'vendas' : /imposto|das |simples/.test(t + ' ' + h) ? 'imposto' : /combust|posto/.test(t) ? 'logistica' : '';
   return { k, auto: true }; }
