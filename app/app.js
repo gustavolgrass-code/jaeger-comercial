@@ -419,9 +419,13 @@ function desenhar() {
   $('#bPend').classList.toggle('car', !!S.modoPend);
   // Pendentes: quem precisa de reposição fica roxo e maior; o resto segue o filtro de status e região, nas cores de sempre
   const pendIds = new Set(pend.map(p => p.id)), ROXO = '#7E22CE';
-  S.pdvs.filter(p => p.lat && p.etapa !== 'fechado' && (S.etapasMapa.has(p.etapa) || (S.modoPend && pendIds.has(p.id))) && (!fr || p.regiao === fr)).forEach(p => {
+  const visiveis = S.pdvs.filter(p => p.lat && p.etapa !== 'fechado' && (S.etapasMapa.has(p.etapa) || (S.modoPend && pendIds.has(p.id))) && (!fr || p.regiao === fr));
+  // pontos no mesmo lugar (mesmo prédio/galeria): abre em leque para nenhum pino ficar escondido embaixo do outro
+  const pos = {}, grupos = []; visiveis.forEach(p => { const g = grupos.find(g => Math.abs(g[0].lat - p.lat) < 0.00025 && Math.abs(g[0].lng - p.lng) < 0.00025); g ? g.push(p) : grupos.push([p]); });
+  grupos.forEach(g => g.forEach((p, i) => { if (g.length < 2) return pos[p.id] = [p.lat, p.lng]; const ang = 2 * Math.PI * i / g.length, r = 0.00018; pos[p.id] = [p.lat + r * Math.sin(ang), p.lng + r * Math.cos(ang) / Math.cos(p.lat * Math.PI / 180)]; }));
+  visiveis.forEach(p => {
     const ehP = S.modoPend && pendIds.has(p.id), cor = ehP ? ROXO : etapa(p.etapa).c;
-    const m = L.marker([p.lat, p.lng], { icon: pino(cor, S.sel === p.id ? 1.35 : ehP ? 1.2 : S.modoPend ? 0.85 : p.classe === 'A' ? 1.15 : 1), zIndexOffset: S.sel === p.id ? 1000 : ehP ? 500 : 0 });
+    const m = L.marker(pos[p.id] || [p.lat, p.lng], { icon: pino(cor, S.sel === p.id ? 1.35 : ehP ? 1.2 : S.modoPend ? 0.85 : p.classe === 'A' ? 1.15 : 1), zIndexOffset: S.sel === p.id ? 1000 : ehP ? 500 : 0 });
     m.on('click', () => { if (S.rotaDe && S.rotaDe !== p.id) return tracarRota(S.rotaDe, p.id); S.sel = p.id; desenhar(); painel(); });
     const dias = p.proxima_reposicao ? Math.round((new Date(p.proxima_reposicao) - new Date(hojeISO() + 'T00:00')) / DIA) : null;
     m.bindTooltip(esc(p.nome) + (S.modoPend ? (ehP ? ' · reposição pendente' : dias != null ? ` · próxima reposição ${dias <= 0 ? 'hoje' : 'em ' + dias + ' dia' + (dias === 1 ? '' : 's')}` : '') : '')); m.addTo(camada);
