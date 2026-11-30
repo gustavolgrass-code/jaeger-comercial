@@ -1875,6 +1875,9 @@ async function telaPainel(recarregarDados) {
   <div class="pgrid">
    <div class="panel"><h3>Movimento da base · ${rotCurto}</h3><p class="psub">Cliente ativo = comprou nos últimos 90 dias</p>${ponte(B)}</div>
    <div class="panel"><h3>Saúde da base</h3><div class="kpis k2">${card('retencao', `<small class="sub">de quem comprou ${noU} anterior</small>`)}${card('segundo', `<small class="sub">${B.coorte} clientes abertos nos últimos 6 meses</small>`)}${card('novos')}
+    ${(() => { const ATV = ['ativo', 'avaliacao', 'revisao'], reat = (a, b) => [...new Set((D.etapas || []).filter(e => ['inativo', 'perdido'].includes(e.de) && ATV.includes(e.para) && new Date(e.em) >= a && new Date(e.em) < b).map(e => e.pdv_id))];
+      const r = reat(ini, fim), rc = reat(iniC, fimCmp), dv = r.length - rc.length, nomes = r.map(id => S.pdvs.find(p => p.id === id)?.nome).filter(Boolean);
+      return `<div class="kpi"><small>Reativados</small><b>${r.length}</b><small class="sub">voltaram de inativo/perdido para ativo ${noU}${nomes.length ? ': ' + esc(nomes.slice(0, 4).join(', ')) + (nomes.length > 4 ? '…' : '') : ''}</small><div class="kmeta"><span>vs ${FX ? 'período anterior' : porAno ? 'ano anterior' : PV.cmp === 'ano' ? 'mesmo mês do ano passado' : 'mês anterior'}${atual ? ' (mesmo ponto)' : ''}</span><span class="${dv > 0 ? 'up' : dv < 0 ? 'dn' : ''}">${dv ? (dv > 0 ? '▲ ' : '▼ ') + Math.abs(dv) : '—'}</span></div></div>`; })()}
     <div class="kpi"><small>Base ativa ÷ potencial</small><b>${potencial ? Math.round(fat90 / potencial * 100) + '%' : '—'}</b><small class="sub">${brl(fat90)}/mês faturados de ${brl(potencial)}/mês possíveis se todos comprassem no seu ritmo</small></div></div></div>
   </div>
   <div class="pgrid">
