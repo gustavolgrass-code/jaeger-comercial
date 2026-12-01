@@ -248,6 +248,24 @@ async function enviarBling(metodo: string, caminho: string, corpo: unknown, toke
   const r = await fetchB(`${API}${caminho}`, { method: metodo, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json', 'enable-jwt': '1' }, body: JSON.stringify(corpo) });
   let txt = await r.text(); try { const j = JSON.parse(txt); const e = j?.error; txt = e ? [e.message, e.description, ...(e.fields || []).map((f: any) => f.msg)].filter(Boolean).join(' · ') : JSON.stringify(j); } catch { /* texto puro */ } return { ok: r.ok, status: r.status, txt: txt.slice(0, 900) };
 }
+// cria produtos no Bling (insumos e materiais), sem duplicar: se o código já existe, só devolve o id
+async function criarProdutos(itens: { codigo: string; nome: string; unidade?: string; custo?: number; obs?: string }[]) {
+  const token = await tokenValido(), out: any[] = [];
+  for (const it of (itens || []).slice(0, 40)) {
+    const codigo = String(it.codigo || '').trim(), nome = String(it.nome || '').trim(); if (!codigo || !nome) { out.push({ codigo, ok: false, erro: 'sem código ou nome' }); continue; }
+    try {
+      const ja: any = (await chamar(`/produtos?codigos[]=${encodeURIComponent(codigo)}&limite=5`, token))?.data ?? [];
+      const achou = ja.find((x: any) => x.codigo === codigo); if (achou) { out.push({ codigo, ok: true, id: achou.id, ja_existia: true }); continue; }
+      const custo = Math.round((Number(it.custo) || 0) * 100) / 100;
+      const corpo = { nome, codigo, preco: 0, tipo: 'P', situacao: 'A', formato: 'S', unidade: it.unidade || 'UN', tipoProducao: 'T', condicao: 0, ...(it.obs ? { observacoes: it.obs } : {}),
+        fornecedor: { precoCusto: custo, precoCompra: custo }, estoque: { minimo: 0, maximo: 0 } };
+      const r = await enviarBling('POST', '/produtos', corpo, token);
+      if (!r.ok) { out.push({ codigo, ok: false, erro: `${r.status}: ${r.txt}` }); continue; }
+      let id: any = null; try { id = JSON.parse(r.txt)?.data?.id ?? null; } catch { /* */ } out.push({ codigo, ok: true, id, custo });
+    } catch (e) { out.push({ codigo, ok: false, erro: (e as Error).message }); }
+  }
+  return { itens: out };
+}
 async function atualizarCustos(itens: { id: string | number; custo: number }[]) {
   const token = await tokenValido(), out: unknown[] = [];
   const lerCusto = async (id: string) => Number(((await chamar(`/produtos/${id}`, token) as any)?.data?.fornecedor?.precoCusto) ?? NaN);
@@ -667,6 +685,7 @@ Deno.serve(async (req) => {
     }
     if (acao === 'sincronizar') return json(await sincronizar());
     if (acao === 'contatos') return json(await puxarContatos(Number(inicio) || 0));
+    if (acao === 'criar_produtos') return json(await criarProdutos(itens));
     if (acao === 'caixa_categoria') return json(await caixaCategoria(String(caminho || ''), Number(numero) || 0));
     if (acao === 'caixas_categorias') return json(await caixasCategorias(itens));
     if (acao === 'ler') return json(await ler(String(caminho || '')));
