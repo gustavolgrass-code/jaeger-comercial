@@ -278,6 +278,24 @@ async function criarDepositos(nomes: string[]) {
   const v = out.find(d => d.ok && d.id && /venda/i.test(d.nome)); if (v) await db.from('regras').upsert({ chave: 'bling_deposito_venda', valor: { id: v.id, nome: v.nome } });
   return { depositos: out, existentes: existentes.map((d: any) => ({ id: d.id, nome: d.descricao, padrao: d.padrao, situacao: d.situacao })) };
 }
+// lançamento de estoque no Bling (B = balanço: deixa o saldo exatamente igual ao contado; E = entrada; S = saída)
+async function lancarEstoque(itens: { id: number; deposito: number; quantidade: number; operacao?: string; custo?: number; obs?: string }[]) {
+  const token = await tokenValido(), out: any[] = [];
+  for (const it of (itens || []).slice(0, 60)) {
+    const op = ['B', 'E', 'S'].includes(String(it.operacao)) ? String(it.operacao) : 'B', q = Number(it.quantidade);
+    if (!Number(it.id) || !Number(it.deposito) || !(q >= 0)) { out.push({ id: it.id, ok: false, erro: 'dados inválidos' }); continue; }
+    const corpo: any = { produto: { id: Number(it.id) }, deposito: { id: Number(it.deposito) }, operacao: op, quantidade: q, observacoes: it.obs || 'Contagem de estoque (app Jaeger)', ...(Number(it.custo) > 0 ? { custo: Number(it.custo), preco: Number(it.custo) } : {}) };
+    const r = await enviarBling('POST', '/estoques', corpo, token); out.push({ id: it.id, ok: r.ok, ...(r.ok ? {} : { erro: `${r.status}: ${r.txt}` }) }); }
+  return { itens: out };
+}
+// muda nome e/ou unidade de produtos já criados (só esses campos)
+async function editarProdutos(itens: { id: number; nome?: string; unidade?: string }[]) {
+  const token = await tokenValido(), out: any[] = [];
+  for (const it of (itens || []).slice(0, 40)) { const patch: any = {}; if (it.nome) patch.nome = String(it.nome).slice(0, 120); if (it.unidade) patch.unidade = String(it.unidade).slice(0, 6);
+    if (!Number(it.id) || !Object.keys(patch).length) { out.push({ id: it.id, ok: false, erro: 'nada para mudar' }); continue; }
+    const r = await enviarBling('PATCH', `/produtos/${Number(it.id)}`, patch, token); out.push({ id: it.id, ok: r.ok, ...(r.ok ? {} : { erro: `${r.status}: ${r.txt}` }) }); }
+  return { itens: out };
+}
 async function atualizarCustos(itens: { id: string | number; custo: number }[]) {
   const token = await tokenValido(), out: unknown[] = [];
   const lerCusto = async (id: string) => Number(((await chamar(`/produtos/${id}`, token) as any)?.data?.fornecedor?.precoCusto) ?? NaN);
@@ -724,6 +742,8 @@ Deno.serve(async (req) => {
     if (acao === 'contatos') return json(await puxarContatos(Number(inicio) || 0));
     if (acao === 'estoque_pedido') return json(await estoquePedido(String(pedido_id || ''), String(metodo || 'lancar')));
     if (acao === 'criar_depositos') return json(await criarDepositos(itens));
+    if (acao === 'lancar_estoque') return json(await lancarEstoque(itens));
+    if (acao === 'editar_produtos') return json(await editarProdutos(itens));
     if (acao === 'criar_produtos') return json(await criarProdutos(itens));
     if (acao === 'caixa_categoria') return json(await caixaCategoria(String(caminho || ''), Number(numero) || 0));
     if (acao === 'caixas_categorias') return json(await caixasCategorias(itens));
