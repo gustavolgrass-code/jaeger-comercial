@@ -266,6 +266,17 @@ async function criarProdutos(itens: { codigo: string; nome: string; unidade?: st
   }
   return { itens: out };
 }
+// cria depósitos no Bling sem duplicar (compara pela descrição)
+async function criarDepositos(nomes: string[]) {
+  const token = await tokenValido(), out: any[] = [];
+  const existentes: any[] = (await chamar('/depositos?limite=100', token))?.data ?? [];
+  for (const nome of (nomes || []).slice(0, 10)) { const n = String(nome || '').trim(); if (!n) continue;
+    const ja = existentes.find((d: any) => String(d.descricao).trim().toLowerCase() === n.toLowerCase()); if (ja) { out.push({ nome: n, ok: true, id: ja.id, ja_existia: true }); continue; }
+    const r = await enviarBling('POST', '/depositos', { descricao: n, situacao: 1, padrao: false, desconsiderarSaldo: false }, token);
+    let id: any = null; try { id = JSON.parse(r.txt)?.data?.id ?? null; } catch { /* */ }
+    out.push({ nome: n, ok: r.ok, id, ...(r.ok ? {} : { erro: `${r.status}: ${r.txt}` }) }); }
+  return { depositos: out, existentes: existentes.map((d: any) => ({ id: d.id, nome: d.descricao, padrao: d.padrao, situacao: d.situacao })) };
+}
 async function atualizarCustos(itens: { id: string | number; custo: number }[]) {
   const token = await tokenValido(), out: unknown[] = [];
   const lerCusto = async (id: string) => Number(((await chamar(`/produtos/${id}`, token) as any)?.data?.fornecedor?.precoCusto) ?? NaN);
@@ -685,6 +696,7 @@ Deno.serve(async (req) => {
     }
     if (acao === 'sincronizar') return json(await sincronizar());
     if (acao === 'contatos') return json(await puxarContatos(Number(inicio) || 0));
+    if (acao === 'criar_depositos') return json(await criarDepositos(itens));
     if (acao === 'criar_produtos') return json(await criarProdutos(itens));
     if (acao === 'caixa_categoria') return json(await caixaCategoria(String(caminho || ''), Number(numero) || 0));
     if (acao === 'caixas_categorias') return json(await caixasCategorias(itens));
