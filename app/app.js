@@ -2848,7 +2848,7 @@ async function telaReposicao() {
       else if (enc) { const e = ent?.on() ? ent.ler() : {}; let txt = '';
         if (enc.pedido_id) { const itensE = linhas().map(r => ({ produto_id: +r.dataset.p, quantidade: +r.querySelector('.rep').value || 0, preco_unit: +r.dataset.pre, bonificado: +r.querySelector('.bon').value || 0 }));
           await db.editarPedido(enc.pedido_id, { itens: itensE, condicao: g.condicao, vencimento: g.vencimento }); await db.atualizarPedidoCampos(enc.pedido_id, { ...g.extra }).catch(() => { });
-          if (enc.bling) { try { await db.bling('atualizar_pedido', { pedido_id: enc.pedido_id }); txt = ' · pedido atualizado no Bling'; } catch (er) { txt = ' · Bling não atualizado: ' + er.message; } } }
+          if (enc.bling) { try { await db.bling('atualizar_pedido', { pedido_id: enc.pedido_id }); estoqueBling(enc.pedido_id, 'relancar'); txt = ' · pedido atualizado no Bling'; } catch (er) { txt = ' · Bling não atualizado: ' + er.message; } } }
         await salvarEncomenda(p.id, { ...enc, ...e, linhas: ln, pag: pagE, bling: mandar ?? enc.bling }); toast('Edição salva na entrega' + txt); }
       else { const t = { ...(S.base.regras.rascunhos_rep || {}), [p.id]: { linhas: ln, pag: pagE, bling: mandar, em: new Date().toISOString(), por: S.eu.nome || '' } };
         await db.salvarRegra('rascunhos_rep', t); S.base.regras.rascunhos_rep = t; toast('Edição salva: a reposição abre assim da próxima vez'); }
@@ -2868,7 +2868,7 @@ async function telaReposicao() {
         const t = calc();
         if (mandar) {
           if (pedId) { await db.editarPedido(pedId, { itens: itensE, condicao: g.condicao, vencimento: g.vencimento }); await db.atualizarPedidoCampos(pedId, { ...g.extra }).catch(() => { });
-            try { await db.bling('atualizar_pedido', { pedido_id: pedId }); blingTxt = ' · pedido atualizado no Bling'; } catch (er) { blingTxt = ' · Bling não atualizado: ' + er.message; } }
+            try { await db.bling('atualizar_pedido', { pedido_id: pedId }); estoqueBling(pedId, 'relancar'); blingTxt = ' · pedido atualizado no Bling'; } catch (er) { blingTxt = ' · Bling não atualizado: ' + er.message; } }
           else { const ped = await db.criarPedidoEntrega({ pdvId: p.id, usuarioId: S.eu.id, itens: itensE, pedido: { tipo: cons ? 'reposicao_consignado' : 'reposicao', condicao: g.condicao, unidades: t.un, valor: g.total, pago_na_hora: false, vencimento: g.vencimento, ...g.extra } }); pedId = ped.id; }
         }
         await salvarEncomenda(p.id, { tipo: 'reposicao', linhas: ln, pag: { forma: g.forma, vencimento: g.vencimento, parcelas: g.parcelas, frete: g.frete, pago: g.pago, pediuNf: g.pediuNf }, bling: mandar, pedido_id: pedId, ...e });
@@ -2876,7 +2876,7 @@ async function telaReposicao() {
         toast(`📦 Entrega salva para ${dstr(e.data + 'T12:00')}: entra na rota desse dia${blingTxt}`); S.contando = null; voltarDaRep();
         setNfCliente(p.id, g.pediuNf);
         if (pedId && g.pediuNf) await salvarPedFin(pedId, { pediu_nf: true });
-        if (mandar && pedId && !enc?.pedido_id) enviarAoBling(pedId, p.nome, false);
+        if (mandar && pedId && !enc?.pedido_id) enviarAoBling(pedId, p.nome, false, false);
       } catch (er) { erro(er); $('#fechar').disabled = false; } return; }
     // reposto (físico) = vendido + trocas repostas; o pedido cobra só o vendido
     // bonificação: vai para o expositor (entra no reposto e sai do carro), mas não é cobrada
@@ -2895,7 +2895,8 @@ async function telaReposicao() {
         const agora = JSON.stringify(itens.filter(i => i.quantidade || i.bonificado).map(i => [i.produto_id, i.quantidade, i.bonificado]).sort((a, b) => a[0] - b[0]));
         await db.editarPedido(enc.pedido_id, { itens, condicao: pg, vencimento: venc }); await db.atualizarPedidoCampos(enc.pedido_id, { pago_na_hora: pg === 'Dinheiro', ...g.extra }).catch(() => { });
         reg = { visita: v.visita, pedido: { id: enc.pedido_id } }; jaNoBling = !!enc.bling;
-        if (jaNoBling && (antes !== agora || enc.pag?.forma !== g.forma)) db.bling('atualizar_pedido', { pedido_id: enc.pedido_id }).then(() => toast('Pedido atualizado no Bling')).catch(er => toast('Pedido não atualizado no Bling: ' + er.message));
+        if (jaNoBling) (antes !== agora || enc.pag?.forma !== g.forma ? db.bling('atualizar_pedido', { pedido_id: enc.pedido_id }).then(() => toast('Pedido atualizado no Bling')).catch(er => toast('Pedido não atualizado no Bling: ' + er.message)) : Promise.resolve())
+          .then(() => estoqueBling(enc.pedido_id, 'relancar')).then(() => estoqueBling(enc.pedido_id, 'lancar')); // entrega feita: agora sai do estoque
         if (jaNoBling && !g.pago) db.bling('contas_pedido', { pedido_id: enc.pedido_id }).then(c => salvarPedFin(enc.pedido_id, { contas: c.contas })).catch(er => toast('Conta a receber não lançada no Bling: ' + msgBling(er)));
         if (jaNoBling && g.pago) baixarNoBling(enc.pedido_id).then(({ falha }) => toast(falha.length ? 'Pagamento não baixado no Bling: veja o pedido' : 'Pagamento baixado no Bling ✓')).catch(er => toast('Baixa não feita: ' + msgBling(er)));
       } else reg = await db.registrarReposicao({ pdvId: p.id, usuarioId: S.eu.id, contagens, itens, pedido: pedidoNovo });
@@ -3387,7 +3388,7 @@ function editarPedidoModal(o, d, p) {
     $('#epOk').disabled = true; $('#epOk').textContent = 'Salvando…';
     try { const r = await db.editarPedido(o.id, { itens, condicao: $('#epF').value, vencimento: $('#epV').value || null });
       let msg = `Pedido editado: ${brl(r.valor)} · ${r.unidades} un.`;
-      if (o.bling_id) { try { await db.bling('atualizar_pedido', { pedido_id: o.id }); msg += ` · atualizado no Bling (nº ${o.bling_pedido_id || o.bling_id})`; }
+      if (o.bling_id) { try { await db.bling('atualizar_pedido', { pedido_id: o.id }); estoqueBling(o.id, 'relancar'); msg += ` · atualizado no Bling (nº ${o.bling_pedido_id || o.bling_id})`; }
         catch (e) { fecharModal(); await recarregar(); return modal(`<h3>Salvo no app, mas o Bling não aceitou a edição</h3><p style="font-size:13px;color:var(--t-bad)">${esc(e.message)}</p><p style="color:var(--soft)">Se o pedido já foi atendido/faturado no Bling, ele pode não aceitar mudanças. Ajuste por lá ou use "Excluir e refazer".</p><div class="row" style="justify-content:flex-end"><button class="btn pri" onclick="fecharModal()">Ok</button></div>`); } }
       fecharModal(); toast(msg); await recarregar(); if (S.aba === 'pedidos') telaPedidos(); else if (S.aba === 'pedcli') telaPedidosCliente(); }
     catch (e) { $('#epOk').disabled = false; $('#epOk').textContent = 'Salvar'; erro(e); } };
@@ -4784,9 +4785,12 @@ function ligarFinPedido(o, p) {
     try { const { falha, auto } = await baixarNoBling(o.id); toast(falha.length ? 'O Bling não aceitou a baixa: veja o aviso no pedido' : 'Pagamento baixado no Bling ✓'); } catch (e) { await salvarPedFin(o.id, { pago_erro: msgBling(e).slice(0, 400) }); toast('Baixa não feita: ' + msgBling(e)); } volta(); };
   document.querySelectorAll('[data-cpy]').forEach(b => b.onclick = () => { navigator.clipboard?.writeText(b.dataset.cpy).then(() => toast('Link copiado')).catch(() => prompt('Copie o link', b.dataset.cpy)); });
 }
-async function enviarAoBling(pedidoId, nome, pago) {
+// estoque no Bling: 'lancar' baixa a venda no depósito de venda; 'relancar' refaz a baixa depois de editar (só se já tinha baixado)
+function estoqueBling(pedidoId, modo = 'lancar') { return db.bling('estoque_pedido', { pedido_id: pedidoId, metodo: modo }).catch(er => { console.warn('estoque', er); toast('Estoque não baixado no Bling: ' + msgBling(er)); }); }
+async function enviarAoBling(pedidoId, nome, pago, estoque = true) {
   toast('Criando o pedido no Bling…');
   try { const r = await db.bling('enviar_pedido', { pedido_id: pedidoId });
+    if (estoque) estoqueBling(pedidoId, 'lancar');
     let pagoTxt = ''; if (!pago) db.bling('contas_pedido', { pedido_id: pedidoId }).then(c => salvarPedFin(pedidoId, { contas: c.contas })).catch(er => console.warn('contas a receber', er));
     if (pago) { try { const { falha, bol, auto } = await baixarNoBling(pedidoId); pagoTxt = falha.length ? `<p style="color:var(--t-bad)">⚠️ Pagamento não baixado no Bling: ${esc(falha[0].erro || '')}. Dá para tentar de novo nos detalhes do pedido.</p>` : `<p style="color:var(--t-ok)">✅ Pagamento registrado: conta a receber lançada no Bling e baixada${bol.length ? ' (o boleto ficou em aberto)' : ''}.</p>`; } catch (e) { await salvarPedFin(pedidoId, { pago_erro: msgBling(e).slice(0, 400) }); pagoTxt = `<p style="color:var(--t-bad)">⚠️ Pagamento não baixado no Bling: ${esc(msgBling(e))}</p>`; } }
     modal(`<h3>Pedido criado no Bling ✓</h3><p>${esc(nome)} · <b>pedido nº ${esc(r.numero || r.bling_id)}</b>, situação Em aberto.</p>${pagoTxt}<p style="color:var(--soft)">O Moisés já encontra o pedido no Bling para conferir e emitir a nota.</p>${(r.alertas || []).length ? `<p style="color:var(--car-d);font-size:13px">Avisos do Bling: ${esc(JSON.stringify(r.alertas))}</p>` : ''}<div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn pri" onclick="fecharModal()">Ok</button></div>`);

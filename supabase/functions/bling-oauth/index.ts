@@ -275,6 +275,7 @@ async function criarDepositos(nomes: string[]) {
     const r = await enviarBling('POST', '/depositos', { descricao: n, situacao: 1, padrao: false, desconsiderarSaldo: false }, token);
     let id: any = null; try { id = JSON.parse(r.txt)?.data?.id ?? null; } catch { /* */ }
     out.push({ nome: n, ok: r.ok, id, ...(r.ok ? {} : { erro: `${r.status}: ${r.txt}` }) }); }
+  const v = out.find(d => d.ok && d.id && /venda/i.test(d.nome)); if (v) await db.from('regras').upsert({ chave: 'bling_deposito_venda', valor: { id: v.id, nome: v.nome } });
   return { depositos: out, existentes: existentes.map((d: any) => ({ id: d.id, nome: d.descricao, padrao: d.padrao, situacao: d.situacao })) };
 }
 async function atualizarCustos(itens: { id: string | number; custo: number }[]) {
@@ -630,7 +631,32 @@ async function atualizarContatoBling(contatoId: string) {
 }
 
 // exclui no Bling o pedido de venda gerado pelo app (usado ao reabrir uma reposição para corrigir)
+// estoque do pedido de venda no Bling: baixa no depósito de venda. Só pedidos criados a partir de 01/12/2026 17:30 (combinado: daqui pra frente).
+const ESTOQUE_DESDE = '2026-12-01T20:30:00Z';
+async function lerPF() { const { data } = await db.from('regras').select('valor').eq('chave', 'estoque_pedidos').maybeSingle(); return (data?.valor ?? {}) as Record<string, any>; }
+async function gravarPF(pid: string, patch: any) { const pf = await lerPF(); pf[pid] = { ...(pf[pid] || {}), ...patch }; await db.from('regras').upsert({ chave: 'estoque_pedidos', valor: pf }); }
+async function depositoVenda(token: string) {
+  const { data } = await db.from('regras').select('valor').eq('chave', 'bling_deposito_venda').maybeSingle(); if (data?.valor?.id) return Number(data.valor.id);
+  try { const ds: any[] = (await chamar('/depositos?limite=100', token))?.data ?? []; const d = ds.find((x: any) => /venda/i.test(x.descricao)) ?? null; if (d) { await db.from('regras').upsert({ chave: 'bling_deposito_venda', valor: { id: d.id, nome: d.descricao } }); return Number(d.id); } } catch { /* sem escopo de depósitos: usa o padrão */ }
+  return null;
+}
+async function estoquePedido(pedidoId: string, modo: string) {
+  const { data: ped } = await db.from('pedidos').select('id, bling_id, criado_em').eq('id', pedidoId).maybeSingle();
+  if (!ped?.bling_id) return { ok: false, motivo: 'sem pedido no Bling' };
+  const pf = await lerPF(), feito = pf[pedidoId]?.estoque, token = await tokenValido();
+  const estornar = async () => { const r = await enviarBling('POST', `/pedidos/vendas/${ped.bling_id}/estornar-estoque`, {}, token); if (!r.ok && !/n[aã]o.*lan[cç]ad|j[aá].*estorn/i.test(r.txt)) throw new Error(`O Bling não estornou o estoque (${r.status}): ${r.txt}`); };
+  const lancar = async () => { const dep = await depositoVenda(token); const r = await enviarBling('POST', dep ? `/pedidos/vendas/${ped.bling_id}/lancar-estoque/${dep}` : `/pedidos/vendas/${ped.bling_id}/lancar-estoque`, {}, token);
+    if (!r.ok && !/j[aá].*lan[cç]ad/i.test(r.txt)) throw new Error(`O Bling não baixou o estoque (${r.status}): ${r.txt}`); await gravarPF(pedidoId, { estoque: { dep, em: new Date().toISOString() }, estoque_erro: null }); return dep; };
+  try {
+    if (modo === 'estornar') { if (feito) { await estornar(); await gravarPF(pedidoId, { estoque: null }); } return { ok: true, estornado: !!feito }; }
+    if (modo === 'relancar') { if (!feito) return { ok: true, nada: true }; await estornar(); return { ok: true, deposito: await lancar(), relancado: true }; }
+    if (feito) return { ok: true, ja_lancado: true };
+    if (String(ped.criado_em) < ESTOQUE_DESDE) return { ok: true, antigo: true };
+    return { ok: true, deposito: await lancar() };
+  } catch (e) { await gravarPF(pedidoId, { estoque_erro: (e as Error).message.slice(0, 400) }); throw e; }
+}
 async function excluirPedido(pedidoId: string) {
+  try { await estoquePedido(pedidoId, 'estornar'); } catch { /* segue com a exclusão */ }
   const { data: ped } = await db.from('pedidos').select('id, bling_id').eq('id', pedidoId).maybeSingle();
   if (!ped?.bling_id) return { ok: true, sem_bling: true };
   const token = await tokenValido();
@@ -696,6 +722,7 @@ Deno.serve(async (req) => {
     }
     if (acao === 'sincronizar') return json(await sincronizar());
     if (acao === 'contatos') return json(await puxarContatos(Number(inicio) || 0));
+    if (acao === 'estoque_pedido') return json(await estoquePedido(String(pedido_id || ''), String(metodo || 'lancar')));
     if (acao === 'criar_depositos') return json(await criarDepositos(itens));
     if (acao === 'criar_produtos') return json(await criarProdutos(itens));
     if (acao === 'caixa_categoria') return json(await caixaCategoria(String(caminho || ''), Number(numero) || 0));
