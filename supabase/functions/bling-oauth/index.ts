@@ -289,9 +289,9 @@ async function lancarEstoque(itens: { id: number; deposito: number; quantidade: 
   return { itens: out };
 }
 // muda nome e/ou unidade de produtos já criados (só esses campos)
-async function editarProdutos(itens: { id: number; nome?: string; unidade?: string }[]) {
+async function editarProdutos(itens: { id: number; nome?: string; unidade?: string; situacao?: string }[]) {
   const token = await tokenValido(), out: any[] = [];
-  for (const it of (itens || []).slice(0, 40)) { const patch: any = {}; if (it.nome) patch.nome = String(it.nome).slice(0, 120); if (it.unidade) patch.unidade = String(it.unidade).slice(0, 6);
+  for (const it of (itens || []).slice(0, 40)) { const patch: any = {}; if (it.nome) patch.nome = String(it.nome).slice(0, 120); if (it.unidade) patch.unidade = String(it.unidade).slice(0, 6); if (it.situacao === 'A' || it.situacao === 'I') patch.situacao = it.situacao;
     if (!Number(it.id) || !Object.keys(patch).length) { out.push({ id: it.id, ok: false, erro: 'nada para mudar' }); continue; }
     const r = await enviarBling('PATCH', `/produtos/${Number(it.id)}`, patch, token); out.push({ id: it.id, ok: r.ok, ...(r.ok ? {} : { erro: `${r.status}: ${r.txt}` }) }); }
   return { itens: out };
