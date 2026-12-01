@@ -565,7 +565,7 @@ async function enviarPedido(pedidoId: string, atualizar = false) { // atualizar:
       (corpo.itens as any[]).forEach((it: any) => { const e = exist.find((x: any) => !usados.has(x.id) && ((it.produto?.id && Number(x.produto?.id) === Number(it.produto.id)) || (it.codigo && x.codigo === it.codigo))); if (e) { usados.add(e.id); it.id = e.id; } });
       const r = await fetchB(`${API}/pedidos/vendas/${ped.bling_id}`, { method: 'PUT', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json', 'enable-jwt': '1' }, body: JSON.stringify(corpo) });
       const res = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(`Bling recusou a edição (${r.status}): ${JSON.stringify(res?.error ?? res).slice(0, 600)}`);
+      if (!r.ok && !/id[eê]nticas a [uú]ltima venda/i.test(JSON.stringify(res))) throw new Error(`Bling recusou a edição (${r.status}): ${JSON.stringify(res?.error ?? res).slice(0, 600)}`);
       // confere: o Bling às vezes mantém itens antigos
       const depois: any = (await chamar(`/pedidos/vendas/${ped.bling_id}`, token))?.data ?? {}, quer = Math.round(((corpo.itens as any[]).reduce((a, i: any) => a + i.quantidade * i.valor, 0) - descontoReais + (freteCobrado ? frete : 0)) * 100) / 100;
       if (Math.abs(Number(depois.total) - quer) > 0.05) { const sobras = (depois.itens ?? []).filter((x: any) => !(corpo.itens as any[]).some((i: any) => i.id === x.id)).map((x: any) => `${x.descricao || x.codigo} (${x.quantidade})`);
