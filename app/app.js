@@ -3757,7 +3757,7 @@ function finPeriodo(k) { FIN[k] = FIN[k] || aplicarPer({ per: 'mes', sit: 'abert
 async function telaContas(tipo) { // tipo: 'receber' | 'pagar'
   const F = finPeriodo(tipo), rec = tipo === 'receber';
   $('#main').innerHTML = `<section class="view on"><div class="dash pnl"><div class="loading">Lendo as contas a ${tipo} no Bling…</div></div></section>`;
-  let ls; try { ls = await finLer(`/contas/${tipo}?dataVencimentoInicial=${F.de}&dataVencimentoFinal=${F.ate}`, 20); await resolverNomes(ls); } catch (e) { return $('#main .dash').innerHTML = erroFin(e); }
+  let ls; try { ls = await finLer(`/contas/${tipo}?dataVencimentoInicial=${F.de}&dataVencimentoFinal=${F.ate}`, 20); await resolverNomes(ls); await finCadastros().catch(() => { }); } catch (e) { return $('#main .dash').innerHTML = erroFin(e); }
   FIN['ls_' + tipo] = ls;
   // no Bling a conta a receber só nasce quando o pedido é atendido/lançado; os pedidos em aberto aparecem aqui como "previsto"
   let prev = []; if (rec) { try { prev = (await db.listarPedidos(new Date(Date.now() - 180 * DIA).toISOString(), new Date(Date.now() + DIA).toISOString())).filter(o => o.bling_id && !pedFin(o.id).caixa && /em aberto/i.test(o.bling_situacao || '') && !ls.some(x => String(x.origem?.id) === String(o.bling_id))); } catch (e) { } }
