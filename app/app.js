@@ -3718,8 +3718,9 @@ async function buscarCtDet(tipo, ls, depois) { const falta = ls.map(x => String(
   try { for (let i = 0; i < falta.length; i += 40) { const r = await db.bling('contas_detalhes', { caminho: tipo, itens: falta.slice(i, i + 40) }); Object.assign(CTDET, r?.data ?? r ?? {}); salvaCtDet(); } depois(); } catch (e) { console.warn('detalhes', e); } finally { buscarCtDet.rodando = false; } }
 const catConta = x => x.categoria?.id || CTDET[String(x.id)]?.categoria || null;
 // classe de cada categoria do Bling (usada nos indicadores: custo fixo entra no ponto de equilíbrio, insumo e revenda no custo do produto)
-const CLASSE_AUTO = nome => { const n = norm(nome || ''); if (!n) return ''; return /materia prima|insumo|producao|embalag|rotulo/.test(n) ? 'insumo' : /mercadoria|fornecedor|revenda/.test(n) ? 'revenda' : /investiment|imobiliz|equipament|maquin|reforma/.test(n) ? 'invest'
-  : /aluguel|agua|energia|luz|internet|telefon|software|sistema|contab|administrat|pessoal|pro labore|prolabore|salari|seguro|limpeza|assinatura/.test(n) ? 'fixo' : 'variavel'; };
+const CLASSE_AUTO = nome => { const n = norm(nome || ''); if (!n) return ''; return /materia prima|insumo|producao|embalag|rotulo/.test(n) ? 'insumo' : /mercadoria|fornecedor|revenda/.test(n) ? 'revenda'
+  : /aluguel|locac|agua|energia|luz|internet|telefon|software|sistema|contab|consultoria|administrat|pessoal|pro labore|prolabore|salari|seguro|limpeza|assinatura/.test(n) ? 'fixo'
+  : /investiment|imobiliz|equipament|maquin|reforma/.test(n) ? 'invest' : 'variavel'; };
 const classeDaCat = id => id ? ((S.base.regras.fin_classe_cat || {})[id] || CLASSE_AUTO(nomeCatBling(id) || '')) : '';
 const classeConta = x => { const c = S.base.regras.fin_classes || {}; return classeDaCat(catConta(x)) || (c.contas || {})[x.id] || (c.fornecedores || {})[x.contato?.id] || ''; };
 async function marcarClasse(x, v, todasDoFornecedor) { const c = JSON.parse(JSON.stringify(S.base.regras.fin_classes || {})); c.contas = c.contas || {}; c.fornecedores = c.fornecedores || {};
