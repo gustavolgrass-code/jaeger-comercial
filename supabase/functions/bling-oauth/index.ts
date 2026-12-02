@@ -196,7 +196,7 @@ async function puxarContatos(inicio: number) {
 }
 
 // leitura de consulta (só GET, só estes caminhos) para analisar os cadastros do Bling
-const LEITURA_OK = /^\/(pedidos\/vendas(\/\d+)?|produtos(\/\d+)?|formas-pagamentos(\/\d+)?|naturezas-operacoes|vendedores(\/\d+)?|contatos\/\d+|situacoes\/modulos(\/\d+)?|situacoes\/\d+|categorias\/receitas-despesas(\/\d+)?|lojas?|canais-venda|depositos|empresas\/me\/dados-basicos|contas\/(receber|pagar)(\/\d+)?|contas-contabeis(\/\d+)?|caixas(\/\w+)?|nfe(\/\d+)?|produtos\/fornecedores(\/\d+)?|borderos(\/\d+)?|contatos|estoques\/saldos)(\?.*)?$/;
+const LEITURA_OK = /^\/(pedidos\/vendas(\/\d+)?|produtos(\/\d+)?|formas-pagamentos(\/\d+)?|naturezas-operacoes|vendedores(\/\d+)?|contatos\/\d+|situacoes\/modulos(\/\d+)?|situacoes\/\d+|categorias\/receitas-despesas(\/\d+)?|lojas?|canais-venda|depositos|empresas\/me\/dados-basicos|contas\/(receber|pagar)(\/\d+)?|contas-contabeis(\/\d+)?|caixas(\/\w+)?|nfe(\/\d+)?|produtos\/fornecedores(\/\d+)?|borderos(\/\d+)?|contatos|estoques\/saldos|pedidos\/compras(\/\d+)?|contatos\/tipos)(\?.*)?$/;
 // categoria de cada lançamento de caixa: a lista do Bling não traz, só o detalhe (até 40 por vez)
 async function caixasCategorias(ids: string[]) {
   const token = await tokenValido(), out: Record<string, any> = {};
@@ -232,7 +232,9 @@ async function listarTudo(caminho: string, maxPaginas = 20) {
     let novos = 0; d.forEach((x: any) => { const k = x?.id != null ? String(x.id) : JSON.stringify(x); if (!vistos.has(k)) { vistos.add(k); out.push(x); novos++; } }); if (!novos) break; }
   return { data: out };
 }
-const ESCRITA_OK: [string, RegExp][] = [['POST', /^\/contas\/(receber|pagar)$/], ['POST', /^\/contas\/(receber|pagar)\/\d+\/baixar$/], ['DELETE', /^\/contas\/(receber|pagar)\/\d+$/], ['PUT', /^\/contas\/(receber|pagar)\/\d+$/], ['POST', /^\/caixas$/]];
+const ESCRITA_OK: [string, RegExp][] = [['POST', /^\/contas\/(receber|pagar)$/], ['POST', /^\/contas\/(receber|pagar)\/\d+\/baixar$/], ['DELETE', /^\/contas\/(receber|pagar)\/\d+$/], ['PUT', /^\/contas\/(receber|pagar)\/\d+$/], ['POST', /^\/caixas$/],
+  ['POST', /^\/estoques$/], ['POST', /^\/pedidos\/compras$/], ['PUT', /^\/pedidos\/compras\/\d+$/], ['DELETE', /^\/pedidos\/compras\/\d+$/], ['PATCH', /^\/pedidos\/compras\/\d+\/situacoes\/\d+$/],
+  ['POST', /^\/pedidos\/compras\/\d+\/(lancar|estornar)-(estoque|contas)(\/\d+)?$/], ['POST', /^\/contatos$/], ['PUT', /^\/contatos\/\d+$/]];
 async function escreverFin(metodo: string, caminho: string, corpo: unknown) {
   if (!ESCRITA_OK.some(([m, re]) => m === metodo && re.test(caminho))) throw new Error('escrita não permitida');
   const token = await tokenValido();

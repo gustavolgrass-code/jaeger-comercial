@@ -4052,7 +4052,7 @@ async function telaCaixas() {
 const TIPOS_EST = { compra: 'Compra', carga: 'Carga do carro', retorno: 'Devolução do carro', venda: 'Venda', bonificacao: 'Bonificação', troca: 'Troca', perda: 'Perda / vencido', ajuste: 'Ajuste de inventário' };
 const EST = {};
 const nomeProd = p => `${(p.linha || '').split(' ')[0]} ${p.sabor}`;
-async function telaEstoque() {
+async function telaEstoqueApp() {
   $('#main').innerHTML = '<section class="view on"><div class="loading">Carregando o estoque…</div></section>';
   try { [EST.movs, EST.perfis] = await Promise.all([db.estoqueMovs(), db.perfisLista()]); }
   catch (e) { if (/estoque_mov/.test(e.message || '')) return $('#main').innerHTML = `<section class="view on"><div class="dash pnl"><div class="panel"><h3>Falta criar a tabela do estoque</h3><p>Rode o <b>034_estoque.sql</b> no Supabase (SQL Editor → colar → Run) e abra esta aba de novo.</p></div></div></section>`; return erro(e); }
@@ -4132,7 +4132,7 @@ async function modalEstoque(tipo, C) {
       else if (tipo === 'ajuste') { const atual = C.linhas.find(x => x.p.id === pid)?.sal[loc] || 0, dif = q - atual; if (dif) rows.push({ ...base, produto_id: pid, local: loc, qtd: dif, tipo, obs: obs || `contado ${q}, sistema ${atual}` }); } });
     if (!rows.length) return toast(tipo === 'ajuste' ? 'Nada mudou: o contado é igual ao saldo' : 'Coloque as quantidades');
     $('#emOk').disabled = true;
-    try { await db.lancarEstoque(rows); fecharModal(); toast(`${tit}: lançado`); telaEstoque(); } catch (e) { $('#emOk').disabled = false; erro(e); }
+    try { await db.lancarEstoque(rows); fecharModal(); toast(`${tit}: lançado`); telaEstoqueApp(); } catch (e) { $('#emOk').disabled = false; erro(e); }
   };
 }
 
@@ -4909,3 +4909,290 @@ iniciar();
   new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(varrer))).observe(document.body, { childList: true, subtree: true });
   varrer(document.body);
 })();
+
+// ====================== ESTOQUE (direto no Bling) ======================
+// Saldos, depósitos, lançamentos, pedidos de compra, fornecedores, produção, sugestão de compras e conferência.
+const EB = { tab: 'painel' };
+// unidade no Bling e conversão da ficha técnica (g/ml/un) para a unidade do Bling
+const INS_BLING = { 'INS-001': ['farinha_de_trigo', 'KG', 1 / 1000], 'INS-002': ['sal', 'KG', 1 / 1000], 'INS-003': ['propionato_de_calcio', 'KG', 1 / 1000], 'INS-004': ['sorbato_de_potassio', 'KG', 1 / 1000],
+  'INS-005': ['agua', 'UN', 1 / 5000], 'INS-006': ['ovo_em_po', 'KG', 1 / 1000], 'INS-007': ['sorbitol', 'KG', 1 / 1000], 'INS-008': ['acucar', 'KG', 1 / 1000], 'INS-009': ['oleo', 'UN', 1 / 900],
+  'INS-010': ['cacau', 'KG', 1 / 1000], 'INS-011': ['cobertura', 'KG', 1 / 1000], 'INS-012': ['mm_s', 'KG', 1 / 1000], 'INS-013': ['stikadinho', 'UN', 1], 'INS-014': ['creme_culinario', 'UN', 1 / 200],
+  'INS-015': ['benzoato_de_sodio', 'KG', 1 / 1000], 'INS-016': ['leite_em_po', 'KG', 1 / 1000], 'INS-017': ['acucar_invertido', 'KG', 1 / 1000], 'INS-018': ['leite_condensado', 'KG', 1 / 1000],
+  'INS-019': ['xarope_de_glucose', 'KG', 1 / 1000], 'INS-020': ['acido_citrico', 'KG', 1 / 1000], 'INS-021': ['acido_sorbico', 'KG', 1 / 1000] };
+const UN_EXTRA = { 'LIM-003': 'PCT', 'LIM-006': 'PCT' };
+const grupoCod = c => /^INS/.test(c) ? 'Insumos' : /^MAT/.test(c) ? 'Materiais' : /^LIM/.test(c) ? 'Limpeza e higiene' : 'Produtos para venda';
+const unidCod = c => INS_BLING[c]?.[1] || UN_EXTRA[c] || 'UN';
+const fq3 = v => (Math.round(v * 1000) / 1000).toLocaleString('pt-BR');
+async function carregarEB(forca) {
+  if (EB.ts && !forca && Date.now() - EB.ts < 3 * 60e3) return EB;
+  const [prods, deps] = await Promise.all([finLer('/produtos?criterio=2&tipo=P', 5), finLer('/depositos', 1)]);
+  EB.prods = prods.filter(p => p.situacao !== 'I').map(p => ({ id: p.id, cod: p.codigo || '', nome: p.nome, custoBling: +p.precoCusto || 0 })).sort((a, b) => a.cod.localeCompare(b.cod));
+  EB.deps = deps.filter(d => +d.situacao !== 0).map(d => ({ id: d.id, nome: d.descricao, padrao: d.padrao }));
+  EB.saldo = {};
+  for (let i = 0; i < EB.prods.length; i += 40) { const ids = EB.prods.slice(i, i + 40).map(p => 'idsProdutos[]=' + p.id).join('&'); const r = await finUm('/estoques/saldos?' + ids);
+    (Array.isArray(r) ? r : r?.data || []).forEach(x => { EB.saldo[x.produto.id] = Object.fromEntries((x.depositos || []).map(d => [d.id, +d.saldoFisico || 0])); }); }
+  EB.ts = Date.now(); return EB;
+}
+const depNome = id => EB.deps?.find(d => String(d.id) === String(id))?.nome || '—';
+const depDe = nome => EB.deps?.find(d => norm(d.nome) === norm(nome))?.id;
+const depPadraoDe = p => depDe(grupoCod(p.cod)) || EB.deps?.find(d => d.padrao)?.id;
+const saldoTot = p => Object.values(EB.saldo[p.id] || {}).reduce((a, b) => a + b, 0);
+// custo por unidade do Bling: o do cadastro; senão, o da ficha técnica (insumos) ou o custo do produto no app
+function custoEB(p) { if (p.custoBling) return p.custoBling; const m = INS_BLING[p.cod];
+  if (m) { const i = insDe(custosCfg(), m[0]); return i ? custoUnIns(i) / m[2] : 0; }
+  const ap = S.base.produtos.find(x => x.bling_codigo === p.cod); return ap ? custoAtual(ap) : 0; }
+const minimoDe = p => +(S.base.regras.est_minimo || {})[p.cod] || 0;
+// lança no Bling e guarda o histórico no app
+async function lancarEB(movs, motivo) {
+  const r = await db.bling('lancar_estoque', { itens: movs.map(m => ({ id: m.p.id, deposito: m.dep, quantidade: Math.round(m.qtd * 1000) / 1000, operacao: m.op, custo: m.custo, obs: (motivo ? motivo + ' · ' : '') + (m.obs || 'pelo app') })) });
+  const falhas = (r?.itens || []).filter(x => !x.ok);
+  const log = [...movs.filter((m, i) => r?.itens?.[i]?.ok).map(m => ({ em: new Date().toISOString(), quem: S.eu?.nome || '', cod: m.p.cod, nome: m.p.nome, dep: depNome(m.dep), op: m.op, qtd: m.qtd, motivo: motivo || '', obs: m.obs || '' })), ...(S.base.regras.est_log || [])].slice(0, 500);
+  await db.salvarRegra('est_log', log).catch(() => { }); S.base.regras.est_log = log; EB.ts = 0;
+  if (falhas.length) throw new Error(`${falhas.length} lançamento(s) não foram: ${falhas[0].erro}`);
+}
+async function telaEstoque() {
+  $('#main').innerHTML = '<section class="view on"><div class="dash pnl"><div class="loading">Lendo o estoque no Bling…</div></div></section>';
+  try { await carregarEB(); } catch (e) { return $('#main .dash').innerHTML = `<div class="panel"><h3>Não deu para ler o estoque do Bling</h3><p style="color:var(--t-bad);font-size:13px">${esc(e.message)}</p></div>`; }
+  desenharEB();
+}
+const ABAS_EB = [['painel', 'Painel'], ['saldos', 'Saldos'], ['lanc', 'Lançamentos'], ['compras', 'Pedidos de compra'], ['forn', 'Fornecedores'], ['prod', 'Produção'], ['sug', 'Sugestão de compras'], ['conf', 'Conferência']];
+function desenharEB() {
+  $('#main').innerHTML = `<section class="view on"><div class="dash pnl">
+    <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><div class="fseg" style="flex-wrap:wrap">${ABAS_EB.map(([k, n]) => `<button data-ebt="${k}" class="${EB.tab === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+     <button class="btn" id="ebRec" title="Ler de novo no Bling" style="margin-left:auto">↻</button></div>
+    <div id="ebCorpo" style="margin-top:12px"></div>
+    <small style="color:var(--mute)">Estoque lido do Bling. O que você lança aqui vai direto para o Bling. <a href="#" id="ebAntigo">Estoque antigo do app (carros)</a></small></div></section>`;
+  document.querySelectorAll('[data-ebt]').forEach(b => b.onclick = () => { EB.tab = b.dataset.ebt; desenharEB(); });
+  $('#ebRec').onclick = async () => { EB.ts = 0; await telaEstoque(); };
+  $('#ebAntigo').onclick = e => { e.preventDefault(); telaEstoqueApp(); };
+  ({ painel: ebPainel, saldos: ebSaldos, lanc: ebLanc, compras: ebCompras, forn: ebForn, prod: ebProd, sug: ebSug, conf: ebConf })[EB.tab]();
+}
+// ---------- Painel ----------
+function ebPainel() {
+  const ps = EB.prods, val = p => Math.max(0, saldoTot(p)) * custoEB(p), tot = ps.reduce((a, p) => a + val(p), 0);
+  const porDep = EB.deps.map(d => ({ d, v: ps.reduce((a, p) => a + Math.max(0, EB.saldo[p.id]?.[d.id] || 0) * custoEB(p), 0), n: ps.filter(p => (EB.saldo[p.id]?.[d.id] || 0) > 0).length })).filter(x => x.n || x.v);
+  const abaixo = ps.filter(p => minimoDe(p) > 0 && saldoTot(p) < minimoDe(p)), neg = ps.filter(p => saldoTot(p) < 0), zer = ps.filter(p => saldoTot(p) === 0);
+  // cobertura dos produtos de venda: saldo ÷ venda por dia (últimos 30 dias)
+  const vendas = {}; if (PV.dados) { const ini = new Date(Date.now() - 30 * DIA); PV.dados.pedidos.filter(o => o.data >= ini).forEach(o => (o.itens || []).forEach(i => vendas[i.cod] = (vendas[i.cod] || 0) + i.q)); }
+  else db.painelDados().then(raw => { PV.dados = prepararPainel(raw); PV.t = Date.now(); if (EB.tab === 'painel' && $('#ebCorpo')) ebPainel(); }).catch(() => { });
+  const venda = ps.filter(p => grupoCod(p.cod) === 'Produtos para venda' && (saldoTot(p) || vendas[p.cod]));
+  $('#ebCorpo').innerHTML = `<div class="kpis"><div class="kpi"><small>Valor em estoque</small><b>${brl(tot)}</b><small class="sub">${ps.filter(p => saldoTot(p) > 0).length} produtos com saldo</small></div>
+     <div class="kpi"><small>Abaixo do mínimo</small><b style="color:${abaixo.length ? 'var(--t-bad)' : 'inherit'}">${abaixo.length}</b><small class="sub">${ps.filter(p => minimoDe(p) > 0).length ? ps.filter(p => minimoDe(p) > 0).length + ' produtos com mínimo definido' : 'defina o mínimo em Saldos'}</small></div>
+     <div class="kpi"><small>Zerados</small><b>${zer.length}</b><small class="sub">de ${ps.length} produtos</small></div>
+     <div class="kpi"><small>Negativos</small><b style="color:${neg.length ? 'var(--t-bad)' : 'inherit'}">${neg.length}</b><small class="sub">${neg.length ? 'saída sem entrada: confira' : 'nenhum'}</small></div></div>
+    <div class="pgrid"><div class="panel"><h3>Valor por depósito</h3>${porDep.map(x => `<div class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)"><span>${esc(x.d.nome)} <small style="color:var(--mute)">· ${x.n} produtos</small></span><b>${brl(x.v)}</b></div>`).join('') || '<p class="empty">Sem saldo.</p>'}</div>
+     <div class="panel"><h3>Produtos de venda · cobertura</h3><p class="psub">Quantos dias o estoque dura pela venda dos últimos 30 dias</p><table class="dped"><tr><th>Produto</th><th style="text-align:right">Estoque</th><th style="text-align:right">Venda/dia</th><th style="text-align:right">Dura</th></tr>
+      ${venda.map(p => { const vd = (vendas[p.cod] || 0) / 30, d = vd ? saldoTot(p) / vd : null; return `<tr><td>${esc(p.nome)}</td><td style="text-align:right">${fq3(saldoTot(p))}</td><td style="text-align:right">${vd ? vd.toFixed(1).replace('.', ',') : '—'}</td><td style="text-align:right"><b style="color:${d == null ? 'inherit' : d < 7 ? 'var(--t-bad)' : d < 14 ? 'var(--car-d)' : 'var(--t-ok)'}">${d == null ? '—' : Math.round(d) + ' dias'}</b></td></tr>`; }).join('')}</table></div></div>
+    ${abaixo.length || neg.length ? `<div class="panel"><h3>Precisa de atenção</h3><table class="dped"><tr><th>Produto</th><th>Depósito</th><th style="text-align:right">Saldo</th><th style="text-align:right">Mínimo</th><th></th></tr>${[...neg, ...abaixo.filter(p => !neg.includes(p))].map(p => `<tr><td>${esc(p.nome)}</td><td>${esc(grupoCod(p.cod))}</td><td style="text-align:right;color:${saldoTot(p) < 0 ? 'var(--t-bad)' : 'inherit'}">${fq3(saldoTot(p))} ${unidCod(p.cod)}</td><td style="text-align:right">${minimoDe(p) ? fq3(minimoDe(p)) : '—'}</td><td><button class="mini" data-ebl="${p.id}">Lançar</button></td></tr>`).join('')}</table></div>` : ''}`;
+  document.querySelectorAll('[data-ebl]').forEach(b => b.onclick = () => modalLancEB(EB.prods.find(p => String(p.id) === b.dataset.ebl)));
+}
+// ---------- Saldos ----------
+function ebSaldos() {
+  EB.fg = EB.fg ?? ''; EB.fq = EB.fq ?? '';
+  const deps = EB.deps.filter(d => EB.prods.some(p => (EB.saldo[p.id]?.[d.id] || 0) !== 0) || !/teste/i.test(d.nome));
+  const ps = EB.prods.filter(p => (!EB.fg || grupoCod(p.cod) === EB.fg) && (!EB.fq || norm(p.nome + ' ' + p.cod).includes(norm(EB.fq))));
+  $('#ebCorpo').innerHTML = `<div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end"><div><label class="lb">Grupo</label><select id="ebFg"><option value="">Todos</option>${['Insumos', 'Materiais', 'Limpeza e higiene', 'Produtos para venda'].map(g => `<option ${EB.fg === g ? 'selected' : ''}>${g}</option>`).join('')}</select></div>
+     <div style="flex:1;min-width:180px;max-width:320px"><label class="lb">Pesquisar</label><input id="ebFq" value="${esc(EB.fq)}" placeholder="Nome ou código" style="width:100%"></div>
+     <button class="btn" id="ebNovoL">+ Lançamento</button><button class="btn" id="ebTransf">⇄ Transferir entre depósitos</button></div>
+   <div class="panel" style="overflow-x:auto;margin-top:10px"><table class="dped"><tr><th>Código</th><th>Produto</th><th>Un.</th>${deps.map(d => `<th style="text-align:right">${esc(d.nome)}</th>`).join('')}<th style="text-align:right">Total</th><th style="text-align:right" title="Estoque mínimo: abaixo disso o produto aparece no Painel e na Sugestão de compras">Mínimo</th><th style="text-align:right">Valor</th><th></th></tr>
+    ${ps.map(p => { const t = saldoTot(p), mn = minimoDe(p); return `<tr><td><small>${esc(p.cod)}</small></td><td>${esc(p.nome)}</td><td><small>${unidCod(p.cod)}</small></td>${deps.map(d => { const v = EB.saldo[p.id]?.[d.id] || 0; return `<td style="text-align:right;${v < 0 ? 'color:var(--t-bad)' : v ? '' : 'color:var(--mute)'}">${v ? fq3(v) : '·'}</td>`; }).join('')}
+      <td style="text-align:right"><b style="color:${t < 0 ? 'var(--t-bad)' : mn && t < mn ? 'var(--car-d)' : 'inherit'}">${fq3(t)}</b></td><td style="text-align:right"><input type="number" step="0.001" min="0" class="ebMin" data-c="${esc(p.cod)}" value="${mn || ''}" placeholder="—" style="width:70px;text-align:right"></td>
+      <td style="text-align:right">${brl(Math.max(0, t) * custoEB(p))}</td><td><button class="mini" data-ebl="${p.id}">Lançar</button></td></tr>`; }).join('')}</table></div>`;
+  $('#ebFg').onchange = e => { EB.fg = e.target.value; ebSaldos(); };
+  let tq; $('#ebFq').oninput = e => { EB.fq = e.target.value; clearTimeout(tq); tq = setTimeout(() => { ebSaldos(); const i = $('#ebFq'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); };
+  $('#ebNovoL').onclick = () => modalLancEB(null); $('#ebTransf').onclick = () => modalTransfEB(null);
+  document.querySelectorAll('[data-ebl]').forEach(b => b.onclick = () => modalLancEB(EB.prods.find(p => String(p.id) === b.dataset.ebl)));
+  document.querySelectorAll('.ebMin').forEach(i => i.onchange = async () => { const o = { ...(S.base.regras.est_minimo || {}) }; if (+i.value > 0) o[i.dataset.c] = +i.value; else delete o[i.dataset.c]; try { await db.salvarRegra('est_minimo', o); S.base.regras.est_minimo = o; toast('Mínimo salvo'); } catch (e) { erro(e); } });
+}
+const optProds = sel => EB.prods.map(p => `<option value="${p.id}" ${String(sel) === String(p.id) ? 'selected' : ''}>${esc(p.cod + ' · ' + p.nome)}</option>`).join('');
+const optDeps = sel => EB.deps.map(d => `<option value="${d.id}" ${String(sel) === String(d.id) ? 'selected' : ''}>${esc(d.nome)}</option>`).join('');
+function modalLancEB(p) {
+  const p0 = p || EB.prods[0];
+  modal(`<h3 style="margin-top:0">Lançamento de estoque</h3>
+   <label>Produto</label><select id="mlP">${optProds(p0?.id)}</select>
+   <div class="row" style="gap:10px;flex-wrap:wrap"><div><label>Tipo</label><select id="mlO"><option value="E">Entrada</option><option value="S">Saída</option><option value="B">Balanço (fica com este saldo)</option></select></div>
+    <div><label>Depósito</label><select id="mlD">${optDeps(p0 ? depPadraoDe(p0) : '')}</select></div><div><label>Quantidade <span id="mlU"></span></label><input type="number" step="0.001" min="0" id="mlQ" style="width:120px"></div>
+    <div><label>Custo unit. (R$)</label><input type="number" step="0.01" min="0" id="mlC" style="width:110px"></div></div>
+   <label>Observação</label><input id="mlObs" style="width:100%" placeholder="Ex.: perda, quebra, ajuste, compra sem pedido">
+   <p id="mlInfo" style="font-size:13px;color:var(--soft)"></p>
+   <div class="row" style="margin-top:10px;justify-content:flex-end"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="mlOk">Lançar no Bling</button></div>`);
+  const info = () => { const pp = EB.prods.find(x => String(x.id) === $('#mlP').value); $('#mlU').textContent = pp ? '(' + unidCod(pp.cod) + ')' : ''; $('#mlInfo').textContent = pp ? `Saldo hoje em ${depNome($('#mlD').value)}: ${fq3(EB.saldo[pp.id]?.[$('#mlD').value] || 0)} ${unidCod(pp.cod)}` : ''; if (pp && !$('#mlC').value) $('#mlC').placeholder = custoEB(pp) ? custoEB(pp).toFixed(2) : ''; };
+  $('#mlP').onchange = () => { const pp = EB.prods.find(x => String(x.id) === $('#mlP').value); $('#mlD').value = depPadraoDe(pp) || $('#mlD').value; info(); }; $('#mlD').onchange = info; info();
+  $('#mlOk').onclick = async () => { const pp = EB.prods.find(x => String(x.id) === $('#mlP').value), q = +$('#mlQ').value; if (!pp || !(q >= 0) || $('#mlQ').value === '') return toast('Preencha a quantidade');
+    $('#mlOk').disabled = true; try { await lancarEB([{ p: pp, dep: +$('#mlD').value, op: $('#mlO').value, qtd: q, custo: +$('#mlC').value || undefined, obs: $('#mlObs').value.trim() }], 'Lançamento manual'); fecharModal(); toast('Lançado no Bling'); await telaEstoque(); }
+    catch (e) { $('#mlOk').disabled = false; toast(e.message); } };
+}
+function modalTransfEB(p) {
+  const p0 = p || EB.prods[0];
+  modal(`<h3 style="margin-top:0">Transferir entre depósitos</h3><label>Produto</label><select id="mtP">${optProds(p0?.id)}</select>
+   <div class="row" style="gap:10px;flex-wrap:wrap"><div><label>De</label><select id="mtDe">${optDeps(EB.deps.find(d => d.padrao)?.id)}</select></div><div><label>Para</label><select id="mtPara">${optDeps(p0 ? depPadraoDe(p0) : '')}</select></div><div><label>Quantidade</label><input type="number" step="0.001" min="0" id="mtQ" style="width:120px"></div></div>
+   <p id="mtInfo" style="font-size:13px;color:var(--soft)"></p><div class="row" style="margin-top:10px;justify-content:flex-end"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="mtOk">Transferir</button></div>`);
+  const info = () => { const pp = EB.prods.find(x => String(x.id) === $('#mtP').value); $('#mtInfo').textContent = pp ? `Saldo em ${depNome($('#mtDe').value)}: ${fq3(EB.saldo[pp.id]?.[$('#mtDe').value] || 0)} ${unidCod(pp.cod)}` : ''; };
+  ['#mtP', '#mtDe'].forEach(k => $(k).onchange = info); info();
+  $('#mtOk').onclick = async () => { const pp = EB.prods.find(x => String(x.id) === $('#mtP').value), q = +$('#mtQ').value; if (!(q > 0)) return toast('Preencha a quantidade'); if ($('#mtDe').value === $('#mtPara').value) return toast('Escolha depósitos diferentes');
+    $('#mtOk').disabled = true; try { await lancarEB([{ p: pp, dep: +$('#mtDe').value, op: 'S', qtd: q, obs: 'transferência para ' + depNome($('#mtPara').value) }, { p: pp, dep: +$('#mtPara').value, op: 'E', qtd: q, custo: custoEB(pp) || undefined, obs: 'transferência de ' + depNome($('#mtDe').value) }], 'Transferência'); fecharModal(); toast('Transferido'); await telaEstoque(); }
+    catch (e) { $('#mtOk').disabled = false; toast(e.message); } };
+}
+// ---------- Lançamentos ----------
+function ebLanc() {
+  const log = S.base.regras.est_log || [], OP = { E: ['Entrada', 'var(--t-ok)'], S: ['Saída', 'var(--t-bad)'], B: ['Balanço', 'var(--soft)'] };
+  $('#ebCorpo').innerHTML = `<div class="row" style="gap:8px"><button class="btn pri" id="ebNovoL">+ Lançamento</button><button class="btn" id="ebTransf">⇄ Transferir entre depósitos</button></div>
+   <div class="panel" style="overflow-x:auto;margin-top:10px"><p class="psub">Lançamentos feitos pelo app (contagem, produção, compras, ajustes). Vendas e compras lançadas no Bling aparecem no estoque de cada produto lá.</p>
+    ${log.length ? `<table class="dped"><tr><th>Quando</th><th>Produto</th><th>Depósito</th><th>Tipo</th><th style="text-align:right">Qtd.</th><th>Motivo</th><th>Quem</th></tr>${log.slice(0, 200).map(l => `<tr><td><small>${dstr(l.em)} ${new Date(l.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</small></td><td>${esc(l.nome)} <small style="color:var(--mute)">${esc(l.cod)}</small></td><td>${esc(l.dep)}</td><td><b style="color:${OP[l.op]?.[1]}">${OP[l.op]?.[0] || l.op}</b></td><td style="text-align:right">${fq3(l.qtd)}</td><td><small>${esc([l.motivo, l.obs].filter(Boolean).join(' · '))}</small></td><td><small>${esc(l.quem || '')}</small></td></tr>`).join('')}</table>` : '<p class="empty">Nenhum lançamento feito pelo app ainda.</p>'}</div>`;
+  $('#ebNovoL').onclick = () => modalLancEB(null); $('#ebTransf').onclick = () => modalTransfEB(null);
+}
+// ---------- Fornecedores ----------
+async function tipoFornecedor() { if (EB.tipoForn !== undefined) return EB.tipoForn; const r = await finUm('/contatos/tipos').catch(() => null); const ls = Array.isArray(r) ? r : r?.data || []; EB.tipoForn = ls.find(t => /fornecedor/i.test(t.descricao))?.id || null; return EB.tipoForn; }
+async function lerFornecedores(forca) { if (EB.forns && !forca) return EB.forns; const t = await tipoFornecedor(); EB.forns = t ? await finLer(`/contatos?idTipoContato=${t}&criterio=1`, 5) : []; return EB.forns; }
+async function ebForn() {
+  $('#ebCorpo').innerHTML = '<div class="loading">Lendo os fornecedores no Bling…</div>';
+  let ls; try { ls = await lerFornecedores(); } catch (e) { return $('#ebCorpo').innerHTML = `<p style="color:var(--t-bad)">${esc(e.message)}</p>`; }
+  $('#ebCorpo').innerHTML = `<div class="row"><button class="btn pri" id="ebNovoF">+ Novo fornecedor</button></div>
+   <div class="panel" style="overflow-x:auto;margin-top:10px">${ls.length ? `<table class="dped"><tr><th>Fornecedor</th><th>CPF/CNPJ</th><th>Telefone</th><th></th></tr>${ls.map(f => `<tr><td><b>${esc(f.nome)}</b></td><td><small>${esc(f.numeroDocumento || '—')}</small></td><td>${esc(f.telefone || f.celular || '—')}</td><td><button class="mini" data-fpc="${f.id}">Pedido de compra</button></td></tr>`).join('')}</table>` : `<p class="empty">Nenhum contato marcado como Fornecedor no Bling${EB.tipoForn === null ? ' (o tipo "Fornecedor" não foi encontrado nos tipos de contato do Bling)' : ''}.</p>`}</div>`;
+  $('#ebNovoF').onclick = () => modalFornecedor(); document.querySelectorAll('[data-fpc]').forEach(b => b.onclick = () => modalPedidoCompra({ fornecedor: +b.dataset.fpc }));
+}
+function modalFornecedor(depois) {
+  modal(`<h3 style="margin-top:0">Novo fornecedor</h3><label>Nome / razão social</label><input id="nfN" style="width:100%">
+   <div class="row" style="gap:10px;flex-wrap:wrap"><div><label>CNPJ ou CPF (só números)</label><input id="nfD" inputmode="numeric" style="width:180px"></div><div><label>Telefone</label><input id="nfT" style="width:150px"></div><div style="flex:1;min-width:180px"><label>E-mail</label><input id="nfE" style="width:100%"></div></div>
+   <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="nfOk">Cadastrar no Bling</button></div>`);
+  $('#nfOk').onclick = async () => { const nome = $('#nfN').value.trim(), doc = $('#nfD').value.replace(/\D/g, ''); if (!nome) return toast('Preencha o nome'); $('#nfOk').disabled = true;
+    try { const t = await tipoFornecedor(); const r = await finEsc('POST', '/contatos', { nome, situacao: 'A', tipo: doc.length > 11 ? 'J' : 'F', ...(doc ? { numeroDocumento: doc } : {}), ...($('#nfT').value.trim() ? { telefone: $('#nfT').value.trim() } : {}), ...($('#nfE').value.trim() ? { email: $('#nfE').value.trim() } : {}), ...(t ? { tiposContato: [{ id: t }] } : {}) });
+      EB.forns = null; fecharModal(); toast('Fornecedor cadastrado no Bling'); if (depois) depois(r?.data?.id || r?.id); else ebForn(); }
+    catch (e) { $('#nfOk').disabled = false; toast('O Bling não aceitou: ' + msgBling(e)); } };
+}
+// ---------- Pedidos de compra ----------
+const SIT_PC = { 0: ['Em aberto', 'var(--bg-warn)'], 1: ['Atendido', 'var(--bg-ok)'], 2: ['Cancelado', 'var(--sand)'], 3: ['Em andamento', 'var(--bg-warn)'] };
+async function ebCompras() {
+  $('#ebCorpo').innerHTML = '<div class="loading">Lendo os pedidos de compra no Bling…</div>';
+  let ls; try { ls = await finLer('/pedidos/compras', 3); await lerFornecedores().catch(() => []); } catch (e) { return $('#ebCorpo').innerHTML = `<div class="panel"><p style="color:var(--t-bad)">${esc(e.message)}</p>${/scope|403/.test(e.message) ? '<p>Falta a permissão <b>Pedidos de compra</b> no aplicativo do Bling (Escopos) e reconectar em Regras e metas.</p>' : ''}</div>`; }
+  const nomeF = c => c?.nome || EB.forns?.find(f => String(f.id) === String(c?.id))?.nome || 'Fornecedor #' + (c?.id || '?');
+  ls.sort((a, b) => String(b.data).localeCompare(String(a.data)));
+  $('#ebCorpo').innerHTML = `<div class="row"><button class="btn pri" id="ebNovoPC">+ Novo pedido de compra</button></div>
+   <div class="panel" style="overflow-x:auto;margin-top:10px">${ls.length ? `<table class="dped"><tr><th>Data</th><th>Nº</th><th>Fornecedor</th><th>Previsto</th><th style="text-align:right">Total</th><th>Situação</th><th></th></tr>${ls.map(o => { const sv = +(o.situacao?.valor ?? o.situacao ?? 0); return `<tr class="lnk" data-pc="${o.id}"><td>${o.data ? dstr(o.data + 'T12:00') : '—'}</td><td>${esc(String(o.numero || ''))}</td><td>${esc(nomeF(o.fornecedor || o.contato))}</td><td>${o.dataPrevista && o.dataPrevista !== '0000-00-00' ? dstr(o.dataPrevista + 'T12:00') : '—'}</td><td style="text-align:right"><b>${brl(+o.total || +o.totalProdutos || 0)}</b></td><td><span class="badge" style="background:${SIT_PC[sv]?.[1] || 'var(--sand)'}">${SIT_PC[sv]?.[0] || sv}</span></td><td>${[0, 3].includes(sv) ? `<button class="mini" data-pcrec="${o.id}">Receber</button>` : ''}</td></tr>`; }).join('')}</table>` : '<p class="empty">Nenhum pedido de compra no Bling.</p>'}</div>`;
+  $('#ebNovoPC').onclick = () => modalPedidoCompra({});
+  document.querySelectorAll('[data-pc]').forEach(tr => tr.onclick = e => { if (e.target.closest('[data-pcrec]')) return; verPedidoCompra(tr.dataset.pc); });
+  document.querySelectorAll('[data-pcrec]').forEach(b => b.onclick = () => receberPedidoCompra(b.dataset.pcrec));
+}
+async function modalPedidoCompra(pre) {
+  modal('<div class="loading">Carregando fornecedores…</div>'); try { await lerFornecedores(); await carregarEB(); } catch (e) { }
+  const linhas = pre.itens?.length ? pre.itens : [{ id: '', qtd: '', valor: '' }];
+  const linha = (it, k) => `<tr data-k="${k}"><td><select class="pcP" style="max-width:260px"><option value="">— produto —</option>${optProds(it.id)}</select></td><td><input type="number" step="0.001" min="0" class="pcQ" value="${it.qtd ?? ''}" style="width:90px"></td><td><input type="number" step="0.01" min="0" class="pcV" value="${it.valor ?? ''}" style="width:90px"></td><td class="pcT" style="text-align:right"></td><td><button class="mini pcX">✕</button></td></tr>`;
+  modal(`<h3 style="margin-top:0">Novo pedido de compra</h3>
+   <div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end"><div style="flex:1;min-width:220px"><label>Fornecedor</label><select id="pcF" style="width:100%"><option value="">— escolha —</option>${(EB.forns || []).map(f => `<option value="${f.id}" ${String(pre.fornecedor) === String(f.id) ? 'selected' : ''}>${esc(f.nome)}</option>`).join('')}</select></div><button class="btn" id="pcNovoF">+ fornecedor</button>
+    <div><label>Data</label><input type="date" id="pcD" value="${hojeISO()}"></div><div><label>Previsão de entrega</label><input type="date" id="pcPrev"></div></div>
+   <div style="overflow-x:auto"><table class="dped" style="margin-top:8px"><tr><th>Produto</th><th>Quantidade</th><th>Valor unit. (R$)</th><th style="text-align:right">Total</th><th></th></tr><tbody id="pcItens">${linhas.map(linha).join('')}</tbody></table></div>
+   <button class="mini" id="pcAdd">+ item</button><div style="text-align:right;font-weight:700;margin-top:6px" id="pcTot"></div>
+   <label>Observações</label><input id="pcObs" style="width:100%" value="${esc(pre.obs || '')}">
+   <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="pcOk">Criar no Bling</button></div>`);
+  const tot = () => { let t = 0; document.querySelectorAll('#pcItens tr').forEach(tr => { const v = (+tr.querySelector('.pcQ').value || 0) * (+tr.querySelector('.pcV').value || 0); t += v; tr.querySelector('.pcT').textContent = v ? brl(v) : ''; }); $('#pcTot').textContent = 'Total: ' + brl(t); };
+  const ligar = () => { document.querySelectorAll('#pcItens input').forEach(i => i.oninput = tot); document.querySelectorAll('#pcItens .pcP').forEach(sel => sel.onchange = () => { const tr = sel.closest('tr'), pp = EB.prods.find(p => String(p.id) === sel.value); if (pp && !tr.querySelector('.pcV').value && custoEB(pp)) tr.querySelector('.pcV').value = custoEB(pp).toFixed(2); tot(); });
+    document.querySelectorAll('#pcItens .pcX').forEach(b => b.onclick = () => { b.closest('tr').remove(); tot(); }); tot(); };
+  $('#pcAdd').onclick = () => { $('#pcItens').insertAdjacentHTML('beforeend', linha({}, Date.now())); ligar(); }; ligar();
+  $('#pcNovoF').onclick = () => modalFornecedor(id => modalPedidoCompra({ ...pre, fornecedor: id }));
+  $('#pcOk').onclick = async () => { const forn = +$('#pcF').value; if (!forn) return toast('Escolha o fornecedor');
+    const itens = [...document.querySelectorAll('#pcItens tr')].map(tr => ({ p: EB.prods.find(p => String(p.id) === tr.querySelector('.pcP').value), q: +tr.querySelector('.pcQ').value, v: +tr.querySelector('.pcV').value || 0 })).filter(x => x.p && x.q > 0);
+    if (!itens.length) return toast('Adicione pelo menos um produto com quantidade'); $('#pcOk').disabled = true;
+    const corpo = { data: $('#pcD').value, ...($('#pcPrev').value ? { dataPrevista: $('#pcPrev').value } : {}), fornecedor: { id: forn }, situacao: { valor: 0 }, observacoes: $('#pcObs').value.trim(), itens: itens.map(x => ({ produto: { id: x.p.id, codigo: x.p.cod }, descricao: x.p.nome, codigoFornecedor: '', unidade: unidCod(x.p.cod), quantidade: x.q, valor: x.v })) };
+    try { await finEsc('POST', '/pedidos/compras', corpo); fecharModal(); toast('Pedido de compra criado no Bling'); EB.tab = 'compras'; desenharEB(); }
+    catch (e) { $('#pcOk').disabled = false; toast('O Bling não aceitou: ' + msgBling(e)); } };
+}
+async function verPedidoCompra(id) {
+  modal('<div class="loading">Abrindo o pedido de compra…</div>'); let o; try { o = await finUm('/pedidos/compras/' + id); } catch (e) { fecharModal(); return erro(e); }
+  const sv = +(o.situacao?.valor ?? 0), nomeF = EB.forns?.find(f => String(f.id) === String(o.fornecedor?.id))?.nome || o.fornecedor?.nome || '';
+  modal(`<h3 style="margin-top:0">Pedido de compra ${esc(String(o.numero || ''))} · ${esc(nomeF)}</h3><p style="margin:0;color:var(--soft)">${o.data ? dstr(o.data + 'T12:00') : ''} · <span class="badge" style="background:${SIT_PC[sv]?.[1]}">${SIT_PC[sv]?.[0] || sv}</span></p>
+   <table class="dped" style="margin-top:8px"><tr><th>Produto</th><th style="text-align:right">Qtd.</th><th style="text-align:right">Valor</th><th style="text-align:right">Total</th></tr>${(o.itens || []).map(i => `<tr><td>${esc(i.descricao || i.produto?.codigo || '')}</td><td style="text-align:right">${fq3(+i.quantidade)}</td><td style="text-align:right">${brl(+i.valor)}</td><td style="text-align:right">${brl(+i.quantidade * +i.valor)}</td></tr>`).join('')}
+   <tr style="font-weight:700"><td>Total</td><td></td><td></td><td style="text-align:right">${brl(+o.total || 0)}</td></tr></table>${o.observacoes ? `<p style="font-size:13px;color:var(--soft)">${esc(o.observacoes)}</p>` : ''}
+   <div class="row" style="margin-top:12px;justify-content:space-between"><span class="row" style="gap:6px">${[0, 3].includes(sv) ? `<button class="btn car" id="vpcRec">📦 Receber (dar entrada no estoque)</button><button class="btn" id="vpcDel" style="color:var(--t-bad)">🗑 Excluir</button>` : ''}</span><button class="btn pri" onclick="fecharModal()">Fechar</button></div>`);
+  if ($('#vpcRec')) $('#vpcRec').onclick = () => receberPedidoCompra(id);
+  if ($('#vpcDel')) $('#vpcDel').onclick = async () => { if (!confirm(`Excluir o pedido de compra ${o.numero || ''} no Bling? Não dá para desfazer.`)) return; try { await finEsc('DELETE', '/pedidos/compras/' + id); fecharModal(); toast('Pedido de compra excluído'); ebCompras(); } catch (e) { toast('O Bling não excluiu: ' + msgBling(e)); } };
+}
+// receber = lançar a entrada no estoque (no depósito de cada grupo) e marcar o pedido como Atendido
+async function receberPedidoCompra(id) {
+  modal('<div class="loading">Abrindo o pedido…</div>'); let o; try { o = await finUm('/pedidos/compras/' + id); await carregarEB(); } catch (e) { fecharModal(); return erro(e); }
+  const its = (o.itens || []).map(i => ({ i, p: EB.prods.find(p => String(p.id) === String(i.produto?.id) || p.cod === i.produto?.codigo) }));
+  const depSug = (its.find(x => x.p)?.p ? depPadraoDe(its.find(x => x.p).p) : null) || EB.deps.find(d => d.padrao)?.id;
+  modal(`<h3 style="margin-top:0">Receber pedido de compra ${esc(String(o.numero || ''))}</h3><p style="margin:0">Dá entrada no estoque do Bling e marca o pedido como <b>Atendido</b>.</p>
+   <label>Depósito de entrada</label><select id="rpD">${optDeps(depSug)}</select>
+   <table class="dped" style="margin-top:8px"><tr><th>Produto</th><th style="text-align:right">Qtd.</th></tr>${its.map(x => `<tr><td>${esc(x.i.descricao || x.p?.nome || '')}</td><td style="text-align:right">${fq3(+x.i.quantidade)}</td></tr>`).join('')}</table>
+   <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="rpOk">Receber</button></div>`);
+  $('#rpOk').onclick = async () => { $('#rpOk').disabled = true; const dep = +$('#rpD').value;
+    try { try { await finEsc('POST', `/pedidos/compras/${id}/lancar-estoque/${dep}`, {}); } catch (e1) { await finEsc('POST', `/pedidos/compras/${id}/lancar-estoque`, {}); }
+      await finEsc('PATCH', `/pedidos/compras/${id}/situacoes/1`, {}).catch(() => { });
+      const log = [...its.filter(x => x.p).map(x => ({ em: new Date().toISOString(), quem: S.eu?.nome || '', cod: x.p.cod, nome: x.p.nome, dep: depNome(dep), op: 'E', qtd: +x.i.quantidade, motivo: 'Pedido de compra ' + (o.numero || ''), obs: '' })), ...(S.base.regras.est_log || [])].slice(0, 500);
+      await db.salvarRegra('est_log', log).catch(() => { }); S.base.regras.est_log = log; EB.ts = 0; fecharModal(); toast('Entrada lançada e pedido atendido'); ebCompras(); }
+    catch (e) { $('#rpOk').disabled = false; toast('O Bling não aceitou: ' + msgBling(e)); } };
+}
+// ---------- Produção (ordem de produção pela ficha técnica) ----------
+function consumoProducao(qtds) { // qtds: {B1: n, ...} → {INS-xxx: qtd na unidade do Bling}
+  const c = custosCfg(), acc = {}; Object.entries(qtds).forEach(([cod, n]) => { if (!(n > 0) || !c.sabores[cod]) return; const sb = c.sabores[cod], u = usoInsumos(c, sb.base, 1); sb.add.forEach(x => usoInsumos(c, x.ref, +x.qtd || 0, u)); Object.entries(u).forEach(([id, q]) => acc[id] = (acc[id] || 0) + q * n); });
+  const out = {}; Object.entries(INS_BLING).forEach(([cod, [id, , f]]) => { if (acc[id]) out[cod] = acc[id] * f; }); return out;
+}
+function ebProd() {
+  const c = custosCfg(), sab = EB.prods.filter(p => c.sabores[p.cod]), rend = +c.receitas.find(r => r.id === 'massa')?.rend || 30;
+  EB.formas = EB.formas || Object.fromEntries(sab.map(p => [p.cod, 4]));
+  const desenha = () => {
+    const qt = Object.fromEntries(sab.map(p => [p.cod, (+EB.formas[p.cod] || 0) * rend])), cons = consumoProducao(qt), dIns = depDe('Insumos');
+    const linhas = Object.entries(cons).map(([cod, q]) => { const p = EB.prods.find(x => x.cod === cod); const tem = p ? (EB.saldo[p.id]?.[dIns] || 0) : 0; return { cod, p, q, tem, falta: Math.max(0, q - tem) }; }).sort((a, b) => b.falta - a.falta || a.cod.localeCompare(b.cod));
+    const faltam = linhas.filter(l => l.falta > 0), tot = Object.values(qt).reduce((a, b) => a + b, 0);
+    $('#ebCorpo').innerHTML = `<div class="panel"><h3>Ordem de produção</h3><p class="psub">Cada forma rende ${rend} brownies. Ao produzir, o app tira os insumos do depósito <b>Insumos</b> pela ficha técnica e dá entrada dos brownies em <b>Produtos para venda</b>, tudo no Bling.</p>
+      <table class="dped"><tr><th>Sabor</th><th>Formas</th><th style="text-align:right">Brownies</th><th style="text-align:right">Estoque hoje</th></tr>${sab.map(p => `<tr><td>${esc(p.nome)}</td><td><input type="number" min="0" step="1" class="opF" data-c="${p.cod}" value="${EB.formas[p.cod] ?? 0}" style="width:70px"></td><td style="text-align:right"><b>${qt[p.cod]}</b></td><td style="text-align:right">${fq3(EB.saldo[p.id]?.[depDe('Produtos para venda')] || 0)}</td></tr>`).join('')}
+      <tr style="font-weight:700"><td>Total</td><td>${sab.reduce((a, p) => a + (+EB.formas[p.cod] || 0), 0)} formas</td><td style="text-align:right">${tot}</td><td></td></tr></table></div>
+     <div class="panel"><h3>Insumos que vão ser usados</h3>${faltam.length ? `<p style="color:var(--t-bad);font-size:13px">Falta ${faltam.length} insumo${faltam.length > 1 ? 's' : ''} no depósito Insumos: ${faltam.map(l => esc(l.p?.nome || l.cod)).join(', ')}. Dá para produzir assim mesmo (o saldo fica negativo) ou comprar antes em Sugestão de compras.</p>` : '<p class="psub">Tem tudo no depósito Insumos.</p>'}
+      <table class="dped"><tr><th>Insumo</th><th style="text-align:right">Usa</th><th style="text-align:right">Tem</th><th style="text-align:right">Sobra / falta</th></tr>${linhas.map(l => `<tr><td>${esc(l.p?.nome || l.cod)}</td><td style="text-align:right">${fq3(l.q)} ${unidCod(l.cod)}</td><td style="text-align:right">${fq3(l.tem)}</td><td style="text-align:right;color:${l.falta ? 'var(--t-bad)' : 'var(--t-ok)'}"><b>${l.falta ? '−' + fq3(l.falta) : '+' + fq3(l.tem - l.q)}</b></td></tr>`).join('')}</table>
+      <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn pri" id="opOk" ${tot ? '' : 'disabled'}>🍫 Produzir ${tot} brownies</button></div></div>`;
+    document.querySelectorAll('.opF').forEach(i => i.onchange = () => { EB.formas[i.dataset.c] = Math.max(0, +i.value || 0); desenha(); });
+    $('#opOk').onclick = async () => { if (!confirm(`Produzir ${tot} brownies?\n\n${sab.filter(p => qt[p.cod]).map(p => `${p.nome}: ${qt[p.cod]}`).join('\n')}\n\nSai do Bling: ${linhas.length} insumos do depósito Insumos. Entra: os brownies em Produtos para venda.`)) return;
+      $('#opOk').disabled = true; const dV = depDe('Produtos para venda'), op = 'Produção ' + dstr(new Date().toISOString());
+      try { await lancarEB([...linhas.filter(l => l.p).map(l => ({ p: l.p, dep: dIns, op: 'S', qtd: l.q, obs: 'consumo da produção' })), ...sab.filter(p => qt[p.cod]).map(p => ({ p, dep: dV, op: 'E', qtd: qt[p.cod], custo: custoEB(p) || undefined, obs: 'produzido' }))], op);
+        toast(`Produção lançada: ${tot} brownies`); EB.tab = 'lanc'; await telaEstoque(); }
+      catch (e) { $('#opOk').disabled = false; toast(e.message); } };
+  };
+  desenha();
+}
+// ---------- Sugestão de compras ----------
+function ebSug() {
+  const c = custosCfg(), sab = EB.prods.filter(p => c.sabores[p.cod]), rend = +c.receitas.find(r => r.id === 'massa')?.rend || 30, dIns = depDe('Insumos');
+  EB.plano = EB.plano || Object.fromEntries(sab.map(p => [p.cod, 4])); EB.prodsPlano = EB.prodsPlano ?? 1;
+  const desenha = () => {
+    const qt = Object.fromEntries(sab.map(p => [p.cod, (+EB.plano[p.cod] || 0) * rend * (+EB.prodsPlano || 1)])), cons = consumoProducao(qt);
+    const ls = EB.prods.filter(p => cons[p.cod] || minimoDe(p)).map(p => { const tem = Object.keys(INS_BLING).includes(p.cod) ? (EB.saldo[p.id]?.[dIns] || 0) : saldoTot(p), precisa = (cons[p.cod] || 0) + minimoDe(p), falta = Math.max(0, precisa - tem);
+      const m = INS_BLING[p.cod], ins = m ? insDe(c, m[0]) : null, emb = ins && +ins.conteudo ? +ins.conteudo * m[2] : null, packs = emb && falta ? Math.ceil(falta / emb - 1e-9) : null, comprar = packs ? packs * emb : falta;
+      return { p, tem, precisa, falta, emb, packs, comprar, preco: ins ? +ins.preco : null, compraTxt: ins?.compra || '' }; }).filter(x => x.falta > 0).sort((a, b) => (b.packs && b.preco ? b.packs * b.preco : 0) - (a.packs && a.preco ? a.packs * a.preco : 0));
+    const tot = ls.reduce((a, x) => a + (x.packs && x.preco ? x.packs * x.preco : x.comprar * custoEB(x.p)), 0);
+    $('#ebCorpo').innerHTML = `<div class="panel"><h3>Produção planejada</h3><p class="psub">A sugestão compara o que essa produção vai usar (mais o estoque mínimo) com o que tem hoje no depósito Insumos.</p>
+      <div class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-end">${sab.map(p => `<label>${esc(p.nome.replace(/^Brownie /, ''))}<br><input type="number" min="0" class="sgF" data-c="${p.cod}" value="${EB.plano[p.cod] ?? 0}" style="width:70px"> formas</label>`).join('')}
+       <label>Quantas produções<br><input type="number" min="1" id="sgN" value="${EB.prodsPlano}" style="width:70px"></label><div style="padding-bottom:6px"><b>${Object.values(qt).reduce((a, b) => a + b, 0)} brownies</b></div></div></div>
+     <div class="panel" style="overflow-x:auto"><h3>O que comprar</h3>${ls.length ? `<table class="dped"><tr><th><input type="checkbox" id="sgAll" checked></th><th>Insumo</th><th style="text-align:right">Precisa</th><th style="text-align:right">Tem</th><th style="text-align:right">Falta</th><th style="text-align:right">Comprar</th><th style="text-align:right">Custo</th></tr>
+       ${ls.map((x, i) => `<tr><td><input type="checkbox" class="sgC" data-i="${i}" checked></td><td>${esc(x.p.nome)}</td><td style="text-align:right">${fq3(x.precisa)} ${unidCod(x.p.cod)}</td><td style="text-align:right">${fq3(x.tem)}</td><td style="text-align:right;color:var(--t-bad)"><b>${fq3(x.falta)}</b></td>
+        <td style="text-align:right"><b>${x.packs ? `${x.packs} × ${esc(x.compraTxt || fq3(x.emb) + ' ' + unidCod(x.p.cod))}` : fq3(x.comprar) + ' ' + unidCod(x.p.cod)}</b></td><td style="text-align:right">${x.packs && x.preco ? brl(x.packs * x.preco) : custoEB(x.p) ? brl(x.comprar * custoEB(x.p)) : '—'}</td></tr>`).join('')}
+       <tr style="font-weight:700"><td></td><td>Total estimado</td><td></td><td></td><td></td><td></td><td style="text-align:right">${brl(tot)}</td></tr></table>
+       <div class="row" style="justify-content:flex-end;margin-top:10px;gap:8px"><button class="btn" id="sgCopy">Copiar lista</button><button class="btn pri" id="sgPC">Criar pedido de compra com os marcados</button></div>` : '<p class="empty">Nada a comprar para essa produção: o estoque cobre.</p>'}</div>`;
+    document.querySelectorAll('.sgF').forEach(i => i.onchange = () => { EB.plano[i.dataset.c] = Math.max(0, +i.value || 0); desenha(); });
+    $('#sgN').onchange = e => { EB.prodsPlano = Math.max(1, +e.target.value || 1); desenha(); };
+    if ($('#sgAll')) $('#sgAll').onchange = e => document.querySelectorAll('.sgC').forEach(x => x.checked = e.target.checked);
+    const marcados = () => [...document.querySelectorAll('.sgC:checked')].map(x => ls[+x.dataset.i]);
+    if ($('#sgCopy')) $('#sgCopy').onclick = async () => { const t = '*Compras · Jaeger\'s*\n' + marcados().map(x => `• ${x.p.nome}: ${x.packs ? x.packs + ' × ' + (x.compraTxt || fq3(x.emb) + ' ' + unidCod(x.p.cod)) : fq3(x.comprar) + ' ' + unidCod(x.p.cod)}`).join('\n'); try { await navigator.clipboard.writeText(t); toast('Lista copiada'); } catch (e) { prompt('Copie a lista:', t); } };
+    if ($('#sgPC')) $('#sgPC').onclick = () => { const m = marcados(); if (!m.length) return toast('Marque pelo menos um item'); modalPedidoCompra({ itens: m.map(x => ({ id: x.p.id, qtd: Math.round(x.comprar * 1000) / 1000, valor: x.packs && x.preco ? Math.round(x.packs * x.preco / x.comprar * 100) / 100 : custoEB(x.p) ? Math.round(custoEB(x.p) * 100) / 100 : '' })), obs: 'Sugestão de compras do app' }); };
+  };
+  desenha();
+}
+// ---------- Conferência (contagem) ----------
+function ebConf() {
+  EB.cDep = EB.cDep || depDe('Insumos') || EB.deps[0]?.id; EB.cont = EB.cont || {};
+  const grupo = EB.deps.find(d => String(d.id) === String(EB.cDep))?.nome || '', ps = EB.prods.filter(p => grupoCod(p.cod) === grupo || (EB.saldo[p.id]?.[EB.cDep] || 0) !== 0);
+  const desenha = () => {
+    const dif = ps.filter(p => EB.cont[p.id] != null && EB.cont[p.id] !== '' && Math.abs(+EB.cont[p.id] - (EB.saldo[p.id]?.[EB.cDep] || 0)) > 1e-6);
+    $('#ebCorpo').innerHTML = `<div class="panel"><h3>Conferência de estoque</h3><p class="psub">Conte o que tem no depósito e digite. Só os itens que você preencher e que estiverem diferentes viram ajuste (balanço) no Bling.</p>
+      <label>Depósito</label><select id="cfD">${optDeps(EB.cDep)}</select>
+      <div style="overflow-x:auto"><table class="dped" style="margin-top:8px"><tr><th>Produto</th><th>Un.</th><th style="text-align:right">No sistema</th><th style="text-align:right">Contado</th><th style="text-align:right">Diferença</th></tr>
+       ${ps.map(p => { const sis = EB.saldo[p.id]?.[EB.cDep] || 0, ct = EB.cont[p.id], d = ct != null && ct !== '' ? +ct - sis : null; return `<tr><td>${esc(p.nome)} <small style="color:var(--mute)">${esc(p.cod)}</small></td><td><small>${unidCod(p.cod)}</small></td><td style="text-align:right">${fq3(sis)}</td><td style="text-align:right"><input type="number" step="0.001" min="0" class="cfQ" data-p="${p.id}" value="${ct ?? ''}" style="width:90px;text-align:right"></td><td style="text-align:right;color:${d > 0 ? 'var(--t-ok)' : d < 0 ? 'var(--t-bad)' : 'inherit'}">${d == null ? '' : d ? (d > 0 ? '+' : '') + fq3(d) : '='}</td></tr>`; }).join('')}</table></div>
+      <div class="row" style="justify-content:flex-end;margin-top:10px;gap:8px"><button class="btn" id="cfLimpa">Limpar</button><button class="btn pri" id="cfOk" ${dif.length ? '' : 'disabled'}>Ajustar ${dif.length} item${dif.length === 1 ? '' : 's'} no Bling</button></div></div>`;
+    $('#cfD').onchange = e => { EB.cDep = e.target.value; EB.cont = {}; ebConf(); };
+    document.querySelectorAll('.cfQ').forEach(i => i.onchange = () => { EB.cont[i.dataset.p] = i.value; const y = window.scrollY; desenha(); window.scrollTo(0, y); });
+    $('#cfLimpa').onclick = () => { EB.cont = {}; desenha(); };
+    $('#cfOk').onclick = async () => { if (!confirm(`Ajustar ${dif.length} item(s) no depósito ${depNome(EB.cDep)}? O saldo de cada um fica igual ao contado.`)) return; $('#cfOk').disabled = true;
+      try { await lancarEB(dif.map(p => ({ p, dep: +EB.cDep, op: 'B', qtd: +EB.cont[p.id], obs: 'conferência' })), 'Conferência ' + dstr(new Date().toISOString())); EB.cont = {}; toast('Conferência lançada no Bling'); await telaEstoque(); }
+      catch (e) { $('#cfOk').disabled = false; toast(e.message); } };
+  };
+  desenha();
+}
