@@ -5116,8 +5116,13 @@ async function receberPedidoCompra(id) {
    <table class="dped" style="margin-top:8px"><tr><th>Produto</th><th style="text-align:right">Qtd.</th></tr>${its.map(x => `<tr><td>${esc(x.i.descricao || x.p?.nome || '')}</td><td style="text-align:right">${fq3(+x.i.quantidade)}</td></tr>`).join('')}</table>
    <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="rpOk">Receber</button></div>`);
   $('#rpOk').onclick = async () => { $('#rpOk').disabled = true; const dep = +$('#rpD').value;
-    try { try { await finEsc('POST', `/pedidos/compras/${id}/lancar-estoque/${dep}`, {}); } catch (e1) { await finEsc('POST', `/pedidos/compras/${id}/lancar-estoque`, {}); }
-      await finEsc('PATCH', `/pedidos/compras/${id}/situacoes/1`, {}).catch(() => { });
+    // o Bling só lança a compra no depósito padrão; depois o app transfere para o depósito escolhido
+    try { await finEsc('POST', `/pedidos/compras/${id}/lancar-estoque`, {});
+      const padrao = EB.deps.find(d => d.padrao)?.id;
+      if (padrao && +padrao !== dep) { const tr = its.filter(x => x.p && +x.i.quantidade > 0); if (tr.length) await db.bling('lancar_estoque', { itens: tr.flatMap(x => [{ id: x.p.id, deposito: +padrao, quantidade: +x.i.quantidade, operacao: 'S', obs: `transferência para ${depNome(dep)} (pedido de compra ${o.numero || ''})` }, { id: x.p.id, deposito: dep, quantidade: +x.i.quantidade, operacao: 'E', custo: +x.i.valor || undefined, obs: `transferência do ${depNome(padrao)} (pedido de compra ${o.numero || ''})` }]) }); }
+      const sits = await finUm('/situacoes/modulos').then(ms => (Array.isArray(ms) ? ms : ms?.data || []).find(m => /compra/i.test(m.nome + m.descricao))).then(m => m ? finUm('/situacoes/modulos/' + m.id) : []).catch(() => []);
+      const atend = (Array.isArray(sits) ? sits : sits?.data || []).find(x => /atendid/i.test(x.nome))?.id || 31;
+      await finEsc('PATCH', `/pedidos/compras/${id}/situacoes/${atend}`, {}).catch(() => { });
       const log = [...its.filter(x => x.p).map(x => ({ em: new Date().toISOString(), quem: S.eu?.nome || '', cod: x.p.cod, nome: x.p.nome, dep: depNome(dep), op: 'E', qtd: +x.i.quantidade, motivo: 'Pedido de compra ' + (o.numero || ''), obs: '' })), ...(S.base.regras.est_log || [])].slice(0, 500);
       await db.salvarRegra('est_log', log).catch(() => { }); S.base.regras.est_log = log; EB.ts = 0; fecharModal(); toast('Entrada lançada e pedido atendido'); ebCompras(); }
     catch (e) { $('#rpOk').disabled = false; toast('O Bling não aceitou: ' + msgBling(e)); } };
