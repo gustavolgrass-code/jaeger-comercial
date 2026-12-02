@@ -4914,11 +4914,11 @@ iniciar();
 // Saldos, depósitos, lançamentos, pedidos de compra, fornecedores, produção, sugestão de compras e conferência.
 const EB = { tab: 'painel' };
 // unidade no Bling e conversão da ficha técnica (g/ml/un) para a unidade do Bling
-const INS_BLING = { 'INS-001': ['farinha_de_trigo', 'KG', 1 / 1000], 'INS-002': ['sal', 'KG', 1 / 1000], 'INS-003': ['propionato_de_calcio', 'KG', 1 / 1000], 'INS-004': ['sorbato_de_potassio', 'KG', 1 / 1000],
-  'INS-005': ['agua', 'UN', 1 / 5000], 'INS-006': ['ovo_em_po', 'KG', 1 / 1000], 'INS-007': ['sorbitol', 'KG', 1 / 1000], 'INS-008': ['acucar', 'KG', 1 / 1000], 'INS-009': ['oleo', 'UN', 1 / 900],
-  'INS-010': ['cacau', 'KG', 1 / 1000], 'INS-011': ['cobertura', 'KG', 1 / 1000], 'INS-012': ['mm_s', 'KG', 1 / 1000], 'INS-013': ['stikadinho', 'UN', 1], 'INS-014': ['creme_culinario', 'UN', 1 / 200],
-  'INS-015': ['benzoato_de_sodio', 'KG', 1 / 1000], 'INS-016': ['leite_em_po', 'KG', 1 / 1000], 'INS-017': ['acucar_invertido', 'KG', 1 / 1000], 'INS-018': ['leite_condensado', 'KG', 1 / 1000],
-  'INS-019': ['xarope_de_glucose', 'KG', 1 / 1000], 'INS-020': ['acido_citrico', 'KG', 1 / 1000], 'INS-021': ['acido_sorbico', 'KG', 1 / 1000] };
+const INS_BLING = { 'INS-001': ['farinha_de_trigo', 'G', 1], 'INS-002': ['sal', 'G', 1], 'INS-003': ['propionato_de_calcio', 'G', 1], 'INS-004': ['sorbato_de_potassio', 'G', 1],
+  'INS-005': ['agua', 'UN', 1 / 5000], 'INS-006': ['ovo_em_po', 'G', 1], 'INS-007': ['sorbitol', 'G', 1], 'INS-008': ['acucar', 'G', 1], 'INS-009': ['oleo', 'UN', 1 / 900],
+  'INS-010': ['cacau', 'G', 1], 'INS-011': ['cobertura', 'G', 1], 'INS-012': ['mm_s', 'G', 1], 'INS-013': ['stikadinho', 'UN', 1], 'INS-014': ['creme_culinario', 'UN', 1 / 200],
+  'INS-015': ['benzoato_de_sodio', 'G', 1], 'INS-016': ['leite_em_po', 'G', 1], 'INS-017': ['acucar_invertido', 'G', 1], 'INS-018': ['leite_condensado', 'G', 1],
+  'INS-019': ['xarope_de_glucose', 'G', 1], 'INS-020': ['acido_citrico', 'G', 1], 'INS-021': ['acido_sorbico', 'G', 1] };
 const UN_EXTRA = { 'LIM-003': 'PCT', 'LIM-006': 'PCT' };
 const grupoCod = c => /^INS/.test(c) ? 'Insumos' : /^MAT/.test(c) ? 'Materiais' : /^LIM/.test(c) ? 'Limpeza e higiene' : 'Produtos para venda';
 const unidCod = c => INS_BLING[c]?.[1] || UN_EXTRA[c] || 'UN';
