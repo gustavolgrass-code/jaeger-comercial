@@ -2050,6 +2050,29 @@ function custoProducao(c, p) {
   const sub = ingr + (+pr.embalagem || 0) + (+pr.mao_obra || 0), cif = sub * (+pr.cif_pct || 0) / 100;
   return { ingr, emb: +pr.embalagem || 0, mo: +pr.mao_obra || 0, cif, total: sub + cif };
 }
+// variação do custo por unidade do insumo contra a compra anterior (histórico guardado a cada mudança de preço)
+function varIns(i) { const h = (i.hist || []).filter(x => +x.preco > 0 && +x.conteudo > 0).slice(-1)[0]; if (!h) return '<small style="color:var(--mute)">—</small>';
+  const ant = +h.preco / +h.conteudo, at = custoUnIns(i); if (!ant) return '—'; const v = at / ant - 1;
+  return `<b style="color:${v > 0.005 ? 'var(--t-bad)' : v < -0.005 ? 'var(--t-ok)' : 'inherit'}" title="Antes: R$ ${(+h.preco).toFixed(2).replace('.', ',')} por ${esc(String(h.conteudo))} ${esc(i.unid)}${h.data ? ' em ' + dstr(h.data + 'T12:00') : ''}">${v > 0 ? '▲ +' : v < 0 ? '▼ ' : ''}${(v * 100).toFixed(1).replace('.', ',')}%</b>`; }
+// quanto de cada insumo vai em 1 unidade de um produto (abre as receitas: massa, recheio…)
+function usoInsumos(c, ref, qtd, acc = {}) { const [t, id] = String(ref).split(':'); if (t === 'ins') { acc[id] = (acc[id] || 0) + qtd; return acc; }
+  const r = recDe(c, id); if (!r || !+r.rend) return acc; r.itens.forEach(it => usoInsumos(c, it.ref, (+it.qtd || 0) * qtd / +r.rend, acc)); return acc; }
+// curva ABC: gasto por mês com cada insumo = vendas dos últimos 30 dias de cada sabor × quanto do insumo vai em cada unidade × custo por unidade
+function abcInsumosHtml(c) {
+  if (!PV.dados) { db.painelDados().then(raw => { PV.dados = prepararPainel(raw); PV.t = Date.now(); const el = document.getElementById('cuABC'); if (el) el.innerHTML = abcInsumosHtml(custosCfg()); }).catch(() => { }); return '<p class="psub">Calculando a curva ABC com as vendas dos últimos 30 dias…</p>'; }
+  const ini = new Date(Date.now() - 30 * DIA), un = {}; PV.dados.pedidos.filter(o => o.data >= ini).forEach(o => (o.itens || []).forEach(i => { if (c.sabores[i.cod]) un[i.cod] = (un[i.cod] || 0) + i.q; }));
+  const gasto = {}, qtd = {}; Object.entries(un).forEach(([cod, q]) => { const sb = c.sabores[cod]; const acc = usoInsumos(c, sb.base, 1); sb.add.forEach(x => usoInsumos(c, x.ref, +x.qtd || 0, acc));
+    Object.entries(acc).forEach(([id, uso]) => { const ins = insDe(c, id); if (!ins) return; qtd[id] = (qtd[id] || 0) + uso * q; gasto[id] = (gasto[id] || 0) + uso * q * custoUnIns(ins); }); });
+  const tot = Object.values(gasto).reduce((a, b) => a + b, 0), totUn = Object.values(un).reduce((a, b) => a + b, 0); if (!tot) return '<p class="psub">Sem vendas de produtos com ficha técnica nos últimos 30 dias.</p>';
+  let acum = 0; const ls = Object.entries(gasto).sort((a, b) => b[1] - a[1]).map(([id, g]) => { const ant = acum; acum += g / tot; return { ins: insDe(c, id), g, q: qtd[id], p: g / tot, acum, cl: ant < 0.8 ? 'A' : ant < 0.95 ? 'B' : 'C' }; });
+  const corCl = { A: 'var(--t-bad)', B: 'var(--car-d)', C: 'var(--t-ok)' }, fq = (v, u) => u === 'g' && v >= 1000 ? (v / 1000).toFixed(1).replace('.', ',') + ' kg' : u === 'ml' && v >= 1000 ? (v / 1000).toFixed(1).replace('.', ',') + ' L' : Math.round(v) + ' ' + u;
+  const n = k => ls.filter(x => x.cl === k).length;
+  return `<h4 style="margin:0 0 4px">Curva ABC dos insumos</h4><p class="psub">Gasto por mês com cada insumo, pelas vendas dos últimos 30 dias (${fmt(totUn)} unidades produzidas). <b>A</b> = ${n('A')} insumos que somam 80% do gasto: é onde negociar preço vale mais. <b>B</b> = ${n('B')} até 95%, <b>C</b> = ${n('C')} o resto.</p>
+   <div style="overflow-x:auto"><table class="dped"><tr><th>Classe</th><th>Insumo</th><th style="text-align:right">Consumo/mês</th><th style="text-align:right">Gasto/mês</th><th style="text-align:right">% do gasto</th><th style="text-align:right">Acumulado</th><th>Var. vs compra anterior</th></tr>
+   ${ls.map(x => `<tr><td><span class="badge" style="background:${corCl[x.cl]};color:#fff">${x.cl}</span></td><td>${esc(x.ins.nome)}</td><td style="text-align:right">${fq(x.q, x.ins.unid)}</td><td style="text-align:right"><b>${brl(x.g)}</b></td><td style="text-align:right">${(x.p * 100).toFixed(1).replace('.', ',')}%</td><td style="text-align:right">${(x.acum * 100).toFixed(0)}%</td><td>${varIns(x.ins)}</td></tr>`).join('')}
+   <tr style="font-weight:700"><td></td><td>Total</td><td></td><td style="text-align:right">${brl(tot)}</td><td style="text-align:right">100%</td><td></td><td></td></tr></table></div>
+   <small style="color:var(--mute)">A variação aparece quando você muda o preço de um insumo: o app guarda o preço anterior e compara o custo por unidade.</small>`;
+}
 function painelCustos() {
   const el = document.getElementById('custosPanel'); if (!el) return;
   const c = custosCfg(), R2 = v => brl(v), R4 = v => 'R$ ' + (+v).toFixed(4).replace('.', ',');
@@ -2061,11 +2084,12 @@ function painelCustos() {
       <label>Embalagem e rótulo (R$/un)<br><input type="number" step="0.01" class="cuP" data-k="embalagem" value="${c.premissas.embalagem}" style="width:100px"></label>
       <label>Mão de obra direta (R$/un)<br><input type="number" step="0.01" class="cuP" data-k="mao_obra" value="${c.premissas.mao_obra}" style="width:100px"></label>
       <label>Custos indiretos de fabricação (% sobre o subtotal)<br><input type="number" step="0.5" class="cuP" data-k="cif_pct" value="${c.premissas.cif_pct}" style="width:100px"></label></div>
-     <h4 style="margin:16px 0 6px">Insumos</h4><div style="overflow-x:auto"><table class="dped"><tr><th>Insumo</th><th>Embalagem de compra</th><th>Preço pago</th><th>Conteúdo</th><th>Unid.</th><th>Custo por unid.</th><th>Cotação</th><th></th></tr>
+     <h4 style="margin:16px 0 6px">Insumos</h4><div style="overflow-x:auto"><table class="dped"><tr><th>Insumo</th><th>Embalagem de compra</th><th>Preço pago</th><th>Conteúdo</th><th>Unid.</th><th>Custo por unid.</th><th>Cotação</th><th title="Variação do custo por unidade em relação à compra anterior">Var. vs compra anterior</th><th></th></tr>
       ${c.insumos.map((i, k) => `<tr><td><input class="cuI" data-i="${k}" data-k="nome" value="${esc(i.nome)}" style="width:150px"></td><td><input class="cuI" data-i="${k}" data-k="compra" value="${esc(i.compra || '')}" style="width:90px"></td>
         <td><input type="number" step="0.01" class="cuI" data-i="${k}" data-k="preco" value="${i.preco}" style="width:84px"></td><td><input type="number" step="1" class="cuI" data-i="${k}" data-k="conteudo" value="${i.conteudo}" style="width:80px"></td>
-        <td><select class="cuI" data-i="${k}" data-k="unid">${['g', 'ml', 'un'].map(u => `<option ${u === i.unid ? 'selected' : ''}>${u}</option>`).join('')}</select></td><td>${R4(custoUnIns(i))}/${esc(i.unid)}</td><td><small>${i.cotacao ? dstr(i.cotacao + 'T12:00') : '—'}</small></td><td><button class="mini" data-delins="${k}" title="Tirar insumo">✕</button></td></tr>`).join('')}</table></div>
+        <td><select class="cuI" data-i="${k}" data-k="unid">${['g', 'ml', 'un'].map(u => `<option ${u === i.unid ? 'selected' : ''}>${u}</option>`).join('')}</select></td><td>${R4(custoUnIns(i))}/${esc(i.unid)}</td><td><small>${i.cotacao ? dstr(i.cotacao + 'T12:00') : '—'}</small></td><td>${varIns(i)}</td><td><button class="mini" data-delins="${k}" title="Tirar insumo">✕</button></td></tr>`).join('')}</table></div>
      <button class="mini" id="cuAddIns" style="margin-top:6px">+ insumo</button>
+     <div id="cuABC" style="margin-top:16px">${abcInsumosHtml(c)}</div>
      ${c.receitas.map((r, k) => `<details style="margin-top:14px"><summary><b>Ficha técnica · ${esc(r.nome)}</b> · rende <input type="number" class="cuR" data-r="${k}" value="${r.rend}" style="width:70px" onclick="event.stopPropagation()"> ${esc(r.urend)} · custo ${R2(custoReceita(c, r.id))} (${R4(custoReceita(c, r.id) / (+r.rend || 1))}/${esc(r.urend)})</summary>
        <table class="dped" style="margin-top:6px"><tr><th>Ingrediente</th><th>Insumo</th><th>Quantidade</th><th>Custo</th><th></th></tr>${r.itens.map((it, j) => `<tr><td><input class="cuRi" data-r="${k}" data-j="${j}" data-k="nome" value="${esc(it.nome || '')}" style="width:150px"></td>
         <td><select class="cuRi" data-r="${k}" data-j="${j}" data-k="ref">${c.insumos.map(i => `<option value="ins:${i.id}" ${'ins:' + i.id === it.ref ? 'selected' : ''}>${esc(i.nome)}</option>`).join('')}</select></td>
@@ -2080,7 +2104,7 @@ function painelCustos() {
      <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn pri" id="cuAplicar">Enviar estes custos para o Bling</button></div>
      <small style="color:var(--mute)">A coluna Custo é a base do Painel e do Financeiro (margem, perdas, CAC). Muda sozinha quando você altera insumos, fichas ou premissas.</small>`;
     el.querySelectorAll('.cuP').forEach(i => i.onchange = () => { c.premissas[i.dataset.k] = +i.value || 0; salvar(); });
-    el.querySelectorAll('.cuI').forEach(i => i.onchange = () => { const x = c.insumos[+i.dataset.i]; const v = ['preco', 'conteudo'].includes(i.dataset.k) ? +i.value || 0 : i.value; if (i.dataset.k === 'preco' && v !== x.preco) x.cotacao = hojeISO(); x[i.dataset.k] = v; salvar(); });
+    el.querySelectorAll('.cuI').forEach(i => i.onchange = () => { const x = c.insumos[+i.dataset.i]; const v = ['preco', 'conteudo'].includes(i.dataset.k) ? +i.value || 0 : i.value; if (i.dataset.k === 'preco' && v !== x.preco) { x.hist = [...(x.hist || []), { preco: x.preco, conteudo: x.conteudo, data: x.cotacao || null }].slice(-12); x.cotacao = hojeISO(); } x[i.dataset.k] = v; salvar(); });
     el.querySelectorAll('[data-delins]').forEach(b => b.onclick = () => { const x = c.insumos[+b.dataset.delins]; const usa = c.receitas.some(r => r.itens.some(it => it.ref === 'ins:' + x.id)) || Object.values(c.sabores).some(s => s.add.some(a => a.ref === 'ins:' + x.id)); if (usa) return toast(x.nome + ' está numa ficha técnica: tire de lá primeiro'); c.insumos.splice(+b.dataset.delins, 1); salvar('Insumo removido'); });
     el.querySelector('#cuAddIns').onclick = () => { const nome = prompt('Nome do insumo'); if (!nome) return; let id = nome.normalize('NFKD').replace(/[^\w]+/g, '_').toLowerCase(); while (insDe(c, id)) id += '_'; c.insumos.push({ id, nome, compra: '', preco: 0, conteudo: 1000, unid: 'g', cotacao: hojeISO() }); salvar(); };
     el.querySelectorAll('.cuR').forEach(i => i.onchange = () => { c.receitas[+i.dataset.r].rend = +i.value || 1; salvar(); });
@@ -3687,7 +3711,17 @@ async function telaFinPainel() {
 const FIN = { nomes: (() => { try { return JSON.parse(localStorage.getItem('jg-fin-nomes') || '{}'); } catch (e) { return {}; } })() };
 // classe de cada conta a pagar (para o ponto de equilíbrio e a margem): marcada na conta ou no fornecedor (vale para todas dele)
 const CLASSES_FIN = { fixo: 'Custo fixo', insumo: 'Insumos (produção)', revenda: 'Mercadoria p/ revenda', variavel: 'Outro variável', invest: 'Investimento' };
-const classeConta = x => { const c = S.base.regras.fin_classes || {}; return (c.contas || {})[x.id] || (c.fornecedores || {})[x.contato?.id] || ''; };
+// detalhe das contas (categoria, histórico): a lista do Bling não traz; o app lê uma vez e guarda neste aparelho
+const CTDET = (() => { try { return JSON.parse(localStorage.getItem('jg-ctdet') || '{}'); } catch { return {}; } })();
+const salvaCtDet = () => { try { localStorage.setItem('jg-ctdet', JSON.stringify(CTDET)); } catch { } };
+async function buscarCtDet(tipo, ls, depois) { const falta = ls.map(x => String(x.id)).filter(id => !(id in CTDET)); if (!falta.length || buscarCtDet.rodando) return; buscarCtDet.rodando = true;
+  try { for (let i = 0; i < falta.length; i += 40) { const r = await db.bling('contas_detalhes', { caminho: tipo, itens: falta.slice(i, i + 40) }); Object.assign(CTDET, r?.data ?? r ?? {}); salvaCtDet(); } depois(); } catch (e) { console.warn('detalhes', e); } finally { buscarCtDet.rodando = false; } }
+const catConta = x => x.categoria?.id || CTDET[String(x.id)]?.categoria || null;
+// classe de cada categoria do Bling (usada nos indicadores: custo fixo entra no ponto de equilíbrio, insumo e revenda no custo do produto)
+const CLASSE_AUTO = nome => { const n = norm(nome || ''); if (!n) return ''; return /materia prima|insumo|producao|embalag|rotulo/.test(n) ? 'insumo' : /mercadoria|fornecedor|revenda/.test(n) ? 'revenda' : /investiment|imobiliz|equipament|maquin|reforma/.test(n) ? 'invest'
+  : /aluguel|agua|energia|luz|internet|telefon|software|sistema|contab|administrat|pessoal|pro labore|prolabore|salari|seguro|limpeza|assinatura/.test(n) ? 'fixo' : 'variavel'; };
+const classeDaCat = id => id ? ((S.base.regras.fin_classe_cat || {})[id] || CLASSE_AUTO(nomeCatBling(id) || '')) : '';
+const classeConta = x => { const c = S.base.regras.fin_classes || {}; return classeDaCat(catConta(x)) || (c.contas || {})[x.id] || (c.fornecedores || {})[x.contato?.id] || ''; };
 async function marcarClasse(x, v, todasDoFornecedor) { const c = JSON.parse(JSON.stringify(S.base.regras.fin_classes || {})); c.contas = c.contas || {}; c.fornecedores = c.fornecedores || {};
   if (todasDoFornecedor && x.contato?.id) { if (v) c.fornecedores[x.contato.id] = v; else delete c.fornecedores[x.contato.id]; Object.keys(c.contas).forEach(k => { const o = (FIN.ls_pagar || []).find(y => String(y.id) === k); if (o && String(o.contato?.id) === String(x.contato.id)) delete c.contas[k]; }); }
   else { if (v) c.contas[x.id] = v; else delete c.contas[x.id]; }
@@ -3747,24 +3781,29 @@ async function telaContas(tipo) { // tipo: 'receber' | 'pagar'
       <div class="kpi"><small>${rec ? 'Recebido' : 'Pago'} no período</small><b>${brl(quit.reduce((s, x) => s + val(x.valor), 0))}</b><small class="sub">${quit.length} conta${quit.length === 1 ? '' : 's'}</small></div></div>
      ${rec && prev.length ? `<details class="panel" style="overflow-x:auto"><summary style="cursor:pointer"><b>Pedidos do Bling sem conta a receber (${prev.length}) · ${brl(prev.reduce((a, o) => a + (+o.valor || 0), 0))}</b> <small style="color:var(--mute)">· não aparecem em Contas a receber no Bling nem nos totais acima</small></summary><p class="psub" style="margin-top:8px">São pedidos que ainda não tiveram a conta lançada. Se o cliente ainda vai pagar, use <b>Lançar conta</b>: ela passa a aparecer aqui e no Bling como em aberto.</p>
        <table class="dped"><tr><th>Vencimento</th><th>Cliente</th><th>Pedido</th><th>Pagamento</th><th style="text-align:right">Valor</th><th></th></tr>${prev.sort((a, b) => String(a.vencimento || a.criado_em).localeCompare(String(b.vencimento || b.criado_em))).map(o => `<tr class="lnk" data-pprev="${o.id}" data-pdv="${o.pdv_id}"><td>${o.vencimento ? dstr(o.vencimento + 'T12:00') : '<small style="color:var(--mute)">sem vencimento</small>'}</td><td>${esc(o.pdvs?.nome || '—')}</td><td>Bling ${esc(o.bling_pedido_id || '')} · ${new Date(o.criado_em).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}</td><td>${esc(o.condicao || '—')}</td><td style="text-align:right"><b>${brl(+o.valor || 0)}</b></td><td><button class="mini" data-lanc="${o.id}">Lançar conta</button></td></tr>`).join('')}</table></details>` : ''}
+     ${!rec ? (() => { const cats = [...new Set(ls.map(catConta).filter(Boolean).map(String))]; return cats.length ? `<details class="panel"><summary style="cursor:pointer"><b>Classe de cada categoria</b> <small style="color:var(--mute)">· define os indicadores abaixo e o ponto de equilíbrio do Painel financeiro</small></summary>
+       <table class="dped" style="margin-top:8px"><tr><th>Categoria do Bling</th><th>Classe</th></tr>${cats.map(id => `<tr><td>${esc(nomeCatBling(id) || 'Categoria ' + id)}</td><td><select class="fcc" data-cat="${id}">${Object.entries(CLASSES_FIN).map(([k, n]) => `<option value="${k}" ${classeDaCat(id) === k ? 'selected' : ''}>${n}</option>`).join('')}</select>${(S.base.regras.fin_classe_cat || {})[id] ? '' : ' <small style="color:var(--mute)">automática</small>'}</td></tr>`).join('')}</table></details>` : ''; })() : ''}
      ${!rec ? `<div class="kpis k2">${Object.entries(CLASSES_FIN).map(([k, n]) => { const ls2 = ls.filter(x => classeConta(x) === k && +x.situacao !== 4); return ls2.length ? `<div class="kpi"><small>${n}</small><b>${brl(ls2.reduce((a, x) => a + val(x.valor), 0))}</b><small class="sub">${ls2.length} conta${ls2.length === 1 ? '' : 's'} no período</small></div>` : ''; }).join('')}${(() => { const sc = ls.filter(x => !classeConta(x)); return sc.length ? `<div class="kpi"><small>Sem classe</small><b>${brl(sc.reduce((a, x) => a + val(x.valor), 0))}</b><small class="sub">${sc.length} conta${sc.length === 1 ? '' : 's'}: marque na coluna Classe</small></div>` : ''; })()}</div>` : ''}
-     <div class="panel" style="overflow-x:auto">${f.length ? `<table class="dped"><tr>${thO('venc', 'Vencimento')}${thO('nome', rec ? 'Cliente' : 'Fornecedor')}${thO('valor', 'Valor')}${thO('sit', 'Situação')}${thO('quando', rec ? 'Recebido em' : 'Pago em')}${rec ? '' : '<th>Classe</th>'}<th></th></tr>${f.map(x => { const atr = aberto(x) && x.vencimento < hoje0;
+     <div class="panel" style="overflow-x:auto">${f.length ? `<table class="dped"><tr>${thO('venc', 'Vencimento')}${thO('nome', rec ? 'Cliente' : 'Fornecedor')}${thO('valor', 'Valor')}${thO('sit', 'Situação')}${thO('quando', rec ? 'Recebido em' : 'Pago em')}${rec ? '' : '<th>Categoria (Bling)</th><th title="Classe usada nos indicadores do topo e no Painel financeiro">Classe</th>'}<th></th></tr>${f.map(x => { const atr = aberto(x) && x.vencimento < hoje0;
        return `<tr class="lnk" data-fid="${x.id}"><td style="${atr ? 'color:var(--t-bad);font-weight:600' : ''}">${dstr(x.vencimento + 'T12:00')}${atr ? `<br><small>${Math.floor((new Date(hoje0) - new Date(x.vencimento)) / DIA)} dias atrasado</small>` : ''}</td><td>${esc(nomeContato(x.contato))}</td><td><b>${brl(val(x.valor))}</b></td>
         <td><span class="badge" style="background:${+x.situacao === 2 ? 'var(--bg-ok)' : atr ? 'var(--bg-bad)' : aberto(x) ? 'var(--bg-warn)' : 'var(--sand)'}">${SIT_FIN[tipo][x.situacao] || x.situacao}</span></td>
         <td>${(q => q ? `${dstr(q)} <small style="color:var(--mute)">${new Date(q).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</small>` : +x.situacao === 2 ? '<small style="color:var(--mute)">no Bling</small>' : '—')(quando(x))}</td>
-        ${rec ? '' : `<td><select class="fcls" data-cid="${x.id}"><option value="">—</option>${Object.entries(CLASSES_FIN).map(([k, n]) => `<option value="${k}" ${classeConta(x) === k ? 'selected' : ''}>${n}</option>`).join('')}</select></td>`}
+        ${rec ? '' : `<td>${!(String(x.id) in CTDET) && !x.categoria ? '<small style="color:var(--mute)">lendo…</small>' : `<select class="fcat" data-cid="${x.id}" style="max-width:220px">${opcoes(catsDo('pagar', catConta(x)), catConta(x), '— sem categoria —')}</select>`}</td>
+        <td><small>${CLASSES_FIN[classeConta(x)] || '—'}</small></td>`}
         <td>${aberto(x) ? `<button class="mini" data-baixa="${x.id}">${rec ? 'Receber' : 'Pagar'}</button>` : ''}</td></tr>`; }).join('')}</table>` : '<p class="empty">Nenhuma conta com esses filtros.</p>'}</div>`;
     document.querySelectorAll('[data-ordf]').forEach(th => th.onclick = () => { if (F.ord === th.dataset.ordf) F.dir = -F.dir; else { F.ord = th.dataset.ordf; F.dir = th.dataset.ordf === 'quando' || th.dataset.ordf === 'valor' ? -1 : 1; } telaContas(tipo); });
-    document.querySelectorAll('[data-fid]').forEach(tr => tr.onclick = e => { if (e.target.closest('[data-baixa],.fcls')) return; detalheConta(tipo, tr.dataset.fid); });
-    document.querySelectorAll('.fcls').forEach(sel => { sel.onclick = e => e.stopPropagation(); sel.onchange = async () => { const x = ls.find(y => String(y.id) === sel.dataset.cid), outras = ls.filter(y => y !== x && String(y.contato?.id) === String(x.contato?.id)).length;
-      const todas = outras > 0 && confirm(`Marcar como "${CLASSES_FIN[sel.value] || 'sem classe'}" todas as contas de ${nomeContato(x.contato)} (inclusive as próximas)?`);
-      try { await marcarClasse(x, sel.value, todas); toast(todas ? 'Classe aplicada ao fornecedor' : 'Classe salva'); desenha(); } catch (e) { erro(e); } }; });
+    document.querySelectorAll('[data-fid]').forEach(tr => tr.onclick = e => { if (e.target.closest('[data-baixa],.fcat')) return; detalheConta(tipo, tr.dataset.fid); });
+    document.querySelectorAll('.fcat').forEach(sel => { sel.onclick = e => e.stopPropagation(); sel.onchange = async () => { sel.disabled = true;
+      try { await editarContaBling(tipo, sel.dataset.cid, { categoria: sel.value ? { id: +sel.value } : null }); CTDET[sel.dataset.cid] = { ...(CTDET[sel.dataset.cid] || {}), categoria: sel.value ? +sel.value : null }; salvaCtDet(); toast('Categoria alterada no Bling'); desenha(); }
+      catch (e) { sel.disabled = false; toast('O Bling não aceitou: ' + msgBling(e)); } }; });
+    document.querySelectorAll('.fcc').forEach(sel => sel.onchange = async () => { const o = { ...(S.base.regras.fin_classe_cat || {}), [sel.dataset.cat]: sel.value }; try { await db.salvarRegra('fin_classe_cat', o); S.base.regras.fin_classe_cat = o; PV.dados = null; toast('Classe da categoria salva'); desenha(); } catch (e) { erro(e); } });
     document.querySelectorAll('[data-baixa]').forEach(b => b.onclick = () => baixarConta(tipo, b.dataset.baixa));
     document.querySelectorAll('[data-lanc]').forEach(b => b.onclick = async e => { e.stopPropagation(); b.disabled = true; b.textContent = 'Lançando…';
       try { const r = await db.bling('contas_pedido', { pedido_id: b.dataset.lanc }); if (r.contas?.length) { await salvarPedFin(b.dataset.lanc, { contas: r.contas, conta_erro: null }); toast('Conta lançada no Bling'); }
-        else { // já entrou direto no caixa do Bling: sai da lista de previstos e o pedido vira Atendido
-          await salvarPedFin(b.dataset.lanc, { contas: [], conta_erro: null, caixa: true, pago: true, pago_em: hojeISO(), pago_hora: new Date().toISOString() });
-          toast('Já estava no caixa do Bling: saiu da lista'); db.bling('atender_recebidos').catch(() => { }); }
+        else { // o Bling diz que a conta já existe (ex.: forma Dinheiro que entra direto no caixa): pergunta antes de dar como pago
+          const pg = confirm('O Bling diz que a conta deste pedido já foi lançada (talvez direto no caixa).\n\nOK = o dinheiro já entrou: marcar como pago e tirar da lista\nCancelar = só tirar da lista, sem marcar pago');
+          await salvarPedFin(b.dataset.lanc, { contas: [], conta_erro: null, caixa: true, ...(pg ? { pago: true, pago_em: hojeISO(), pago_hora: new Date().toISOString() } : {}) });
+          toast(pg ? 'Marcado como pago e fora da lista' : 'Fora da lista (não marcado como pago)'); if (pg) db.bling('atender_recebidos').catch(() => { }); }
         telaContas(tipo); }
       catch (er) { toast('Conta não lançada: ' + msgBling(er)); b.disabled = false; b.textContent = 'Lançar conta'; } });
     document.querySelectorAll('[data-pprev]').forEach(tr => tr.onclick = () => verPedido(tr.dataset.pprev, S.pdvs.find(x => x.id === tr.dataset.pdv) || { id: tr.dataset.pdv, nome: 'Cliente' }));
@@ -3778,8 +3817,36 @@ async function telaContas(tipo) { // tipo: 'receber' | 'pagar'
    <div id="finCorpo"></div><small style="color:var(--mute)">Dados lidos do Bling agora. Toque numa conta para ver os detalhes.</small></div></section>`;
   ligarPer('fPer', F, () => telaContas(tipo));
   $('#fSit').onchange = e => { F.sit = e.target.value; desenha(); }; $('#fQ').oninput = e => { FIN['q_' + tipo] = e.target.value; desenha(); };
-  $('#fRec').onclick = () => telaContas(tipo); $('#fNova').onclick = () => novaConta(tipo);
+  $('#fRec').onclick = () => { ls.forEach(x => delete CTDET[String(x.id)]); salvaCtDet(); telaContas(tipo); }; $('#fNova').onclick = () => novaConta(tipo);
   desenha();
+  if (!rec) buscarCtDet(tipo, ls, () => { if (S.aba === 'fpagar' && FIN['ls_pagar'] === ls) desenha(); });
+}
+// edita uma conta no Bling: lê a conta inteira e manda de volta só com o que mudou
+async function editarContaBling(tipo, id, mudar) {
+  const c = await finUm(`/contas/${tipo}/${id}`);
+  const corpo = { vencimento: c.vencimento, valor: val(c.valor), contato: c.contato?.id ? { id: c.contato.id } : undefined, formaPagamento: c.formaPagamento?.id ? { id: c.formaPagamento.id } : undefined,
+    dataEmissao: c.dataEmissao, competencia: c.competencia, historico: c.historico || '', numeroDocumento: c.numeroDocumento || '', ...(c.portador?.id ? { portador: { id: c.portador.id } } : {}),
+    ...(c.categoria?.id ? { categoria: { id: c.categoria.id } } : {}), ...(c.ocorrencia ? { ocorrencia: c.ocorrencia } : {}), ...mudar };
+  if (mudar.categoria === null) delete corpo.categoria;
+  Object.keys(corpo).forEach(k => corpo[k] === undefined && delete corpo[k]);
+  return finEsc('PUT', `/contas/${tipo}/${id}`, corpo);
+}
+function editarConta(tipo, id, c) { const rec = tipo === 'receber';
+  modal(`<h3 style="margin-top:0">Editar conta a ${tipo} · ${esc(nomeContato(c.contato))}</h3>
+   <div class="row" style="gap:10px;flex-wrap:wrap"><div><label>Vencimento</label><input type="date" id="ecV" value="${c.vencimento || ''}"></div><div><label>Valor (R$)</label><input type="number" step="0.01" id="ecVal" value="${val(c.valor).toFixed(2)}" style="width:120px"></div>
+    <div><label>Competência</label><input type="date" id="ecComp" value="${c.competencia || ''}"></div></div>
+   <label>Categoria</label><select id="ecCat">${opcoes(catsDo(tipo, c.categoria?.id), c.categoria?.id, '— sem categoria —')}</select>
+   <label>Histórico</label><input id="ecH" value="${esc(c.historico || '')}" style="width:100%"><label>Nº do documento</label><input id="ecDoc" value="${esc(c.numeroDocumento || '')}" style="width:100%">
+   <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="ecOk">Salvar no Bling</button></div>`);
+  $('#ecOk').onclick = async () => { const v = +$('#ecVal').value; if (!(v > 0) || !$('#ecV').value) return toast('Preencha vencimento e valor'); $('#ecOk').disabled = true;
+    try { await editarContaBling(tipo, id, { vencimento: $('#ecV').value, valor: v, competencia: $('#ecComp').value || c.competencia, categoria: $('#ecCat').value ? { id: +$('#ecCat').value } : null, historico: $('#ecH').value.trim(), numeroDocumento: $('#ecDoc').value.trim() });
+      delete CTDET[String(id)]; salvaCtDet(); fecharModal(); toast('Conta alterada no Bling'); telaContas(tipo); }
+    catch (e) { $('#ecOk').disabled = false; toast('O Bling não aceitou: ' + msgBling(e)); } };
+}
+async function excluirConta(tipo, id, c) {
+  if (!confirm(`Excluir esta conta a ${tipo} no Bling?\n\n${nomeContato(c.contato)} · ${brl(val(c.valor))} · vence ${c.vencimento ? dstr(c.vencimento + 'T12:00') : '—'}\n\nEla some do Bling e não dá para desfazer.`)) return;
+  try { await finEsc('DELETE', `/contas/${tipo}/${id}`); delete CTDET[String(id)]; salvaCtDet(); fecharModal(); toast('Conta excluída do Bling'); telaContas(tipo); }
+  catch (e) { toast('O Bling não excluiu: ' + msgBling(e)); }
 }
 async function detalheConta(tipo, id) {
   modal('<div class="loading">Abrindo a conta no Bling…</div>');
@@ -3790,8 +3857,10 @@ async function detalheConta(tipo, id) {
    ${lin('Situação', SIT_FIN[tipo][c.situacao] || c.situacao)}${lin('Valor', brl(val(c.valor)))}${c.saldo != null ? lin('Saldo', brl(val(c.saldo))) : ''}${lin('Vencimento', c.vencimento ? dstr(c.vencimento + 'T12:00') : '')}
    ${lin('Emissão', c.dataEmissao ? dstr(c.dataEmissao + 'T12:00') : '')}${lin('Competência', c.competencia ? dstr(c.competencia + 'T12:00') : '')}${lin('Documento', esc(c.numeroDocumento || ''))}${lin('Histórico', esc(c.historico || ''))}
    ${lin('Categoria', esc(nm(FIN.cats, c.categoria)))}${lin('Conta financeira', esc(nm(FIN.contas, c.portador || c.contaContabil)))}${lin('Forma de pagamento', esc(nm(FIN.formas, c.formaPagamento)))}${c.origem?.numero ? lin('Origem', esc((c.origem.tipoOrigem || '') + ' ' + c.origem.numero)) : ''}${c.linkBoleto ? lin('Boleto', `<a href="${esc(c.linkBoleto)}" target="_blank" rel="noopener">abrir ↗</a>`) : ''}${c.linkQRCodePix ? lin('Pix', `<a href="${esc(c.linkQRCodePix)}" target="_blank" rel="noopener">QR Code ↗</a>`) : ''}</table>
-   <div class="row" style="margin-top:14px;justify-content:space-between"><span>${[1, 3].includes(+c.situacao) ? `<button class="btn car" id="dcBaixa">${tipo === 'receber' ? 'Receber' : 'Pagar'} (baixa total)</button>` : ''}</span><button class="btn pri" onclick="fecharModal()">Fechar</button></div>`);
+   <div class="row" style="margin-top:14px;justify-content:space-between"><span class="row" style="gap:6px">${[1, 3].includes(+c.situacao) ? `<button class="btn car" id="dcBaixa">${tipo === 'receber' ? 'Receber' : 'Pagar'} (baixa total)</button><button class="btn" id="dcEdit">✏️ Editar</button><button class="btn" id="dcDel" style="color:var(--t-bad)">🗑 Excluir</button>` : ''}</span><button class="btn pri" onclick="fecharModal()">Fechar</button></div>`);
   if ($('#dcBaixa')) $('#dcBaixa').onclick = () => baixarConta(tipo, id, c);
+  if ($('#dcEdit')) $('#dcEdit').onclick = () => editarConta(tipo, id, c);
+  if ($('#dcDel')) $('#dcDel').onclick = () => excluirConta(tipo, id, c);
 }
 const opcoes = (ls, sel, vazio) => `<option value="">${vazio}</option>` + ls.map(x => `<option value="${x.id}" ${String(sel) === String(x.id) ? 'selected' : ''}>${esc(x.descricao || x.nome || '#' + x.id)}</option>`).join('');
 // categorias do Bling: tipo 2 = receita, 1 = despesa, 3 = transferência, 4 = transferência de entrada, 5 = de saída (a subcategoria herda o tipo do pai)
@@ -3807,14 +3876,19 @@ async function baixarConta(tipo, id, c) {
    <div class="row" style="gap:10px;flex-wrap:wrap"><div><label>Data do ${rec ? 'recebimento' : 'pagamento'}</label><input type="date" id="bxD" value="${hojeISO()}"></div>
     <div style="flex:1;min-width:200px"><label>Conta financeira</label><select id="bxC">${opcoes(FIN.contas || [], c.portador?.id ?? c.contaContabil?.id, '— escolha —')}</select></div></div>
    <label>Categoria</label><select id="bxCat">${opcoes(catsDo(tipo, c.categoria?.id), c.categoria?.id, '— sem categoria —')}</select>
+   ${rec ? '' : `<div class="row" style="gap:10px;flex-wrap:wrap"><div><label>Juros por atraso (R$)</label><input type="number" step="0.01" min="0" id="bxJ" value="" placeholder="0,00" style="width:120px"></div><div><label>Multa (R$)</label><input type="number" step="0.01" min="0" id="bxM" value="" placeholder="0,00" style="width:120px"></div><div style="align-self:flex-end;padding-bottom:8px"><small id="bxTot" style="color:var(--soft)"></small></div></div>`}
    <label>Histórico</label><input id="bxH" value="${esc(c.historico || '')}" style="width:100%">
    <p style="font-size:12px;color:var(--mute)">Baixa parcial: faça direto no Bling (a API do Bling já quitou contas inteiras quando recebeu valor parcial).</p>
    <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="bxOk">Confirmar ${rec ? 'recebimento' : 'pagamento'} de ${brl(saldo)}</button></div>`);
-  $('#bxOk').onclick = async () => { if (!$('#bxC').value) return toast('Escolha a conta financeira'); $('#bxOk').disabled = true;
+  const extra = () => rec ? { j: 0, m: 0 } : { j: Math.max(0, +$('#bxJ').value || 0), m: Math.max(0, +$('#bxM').value || 0) };
+  if (!rec) ['#bxJ', '#bxM'].forEach(k => $(k).oninput = () => { const { j, m } = extra(), t = saldo + j + m; $('#bxTot').textContent = j || m ? `Total pago: ${brl(t)}` : ''; $('#bxOk').textContent = `Confirmar pagamento de ${brl(t)}`; });
+  $('#bxOk').onclick = async () => { if (!$('#bxC').value) return toast('Escolha a conta financeira'); $('#bxOk').disabled = true; const { j, m } = extra(), totPg = Math.round((saldo + j + m) * 100) / 100;
     // Bling Conta: o Bling recusa a baixa quando a conta financeira é informada; sem informar, cai na própria Bling Conta
     const nomeC = (FIN.contas || []).find(x => String(x.id) === $('#bxC').value)?.descricao || '', semPort = /bling conta/i.test(nomeC) || /bling conta/i.test(c.contaContabil?.descricao || '') && String(c.contaContabil?.id) === $('#bxC').value;
-    const corpo = { data: $('#bxD').value, valor: saldo, valorPago: saldo, valorRecebido: saldo, ...(semPort ? {} : { portador: { id: +$('#bxC').value } }), ...($('#bxCat').value ? { categoria: { id: +$('#bxCat').value } } : {}), historico: $('#bxH').value.trim() || undefined };
-    try { await finEsc('POST', `/contas/${tipo}/${id}/baixar`, corpo); await marcarBaixa([id]); fecharModal(); toast(`${rec ? 'Recebimento' : 'Pagamento'} de ${brl(saldo)} baixado no Bling`); telaContas(tipo); }
+    const notaJM = j || m ? [j ? `juros ${brl(j)}` : '', m ? `multa ${brl(m)}` : ''].filter(Boolean).join(' + ') : '';
+    const corpo = { data: $('#bxD').value, valor: saldo, valorPago: totPg, valorRecebido: saldo, ...(j ? { juros: j } : {}), ...(m ? { multa: m } : {}), ...(semPort ? {} : { portador: { id: +$('#bxC').value } }), ...($('#bxCat').value ? { categoria: { id: +$('#bxCat').value } } : {}), historico: [$('#bxH').value.trim(), notaJM ? `pago com ${notaJM}` : ''].filter(Boolean).join(' · ') || undefined };
+    try { try { await finEsc('POST', `/contas/${tipo}/${id}/baixar`, corpo); } catch (e1) { if (!(j || m)) throw e1; const c2 = { ...corpo }; delete c2.juros; delete c2.multa; await finEsc('POST', `/contas/${tipo}/${id}/baixar`, c2); }
+      await marcarBaixa([id]); fecharModal(); toast(`${rec ? 'Recebimento' : 'Pagamento'} de ${brl(totPg)} baixado no Bling${notaJM ? ' (' + notaJM + ')' : ''}`); telaContas(tipo); }
     catch (e) { $('#bxOk').disabled = false; modal(`<h3>O Bling recusou a baixa</h3><p style="font-size:13px;color:var(--t-bad)">${esc(e.message)}</p><div class="row" style="justify-content:flex-end"><button class="btn pri" onclick="fecharModal()">Ok</button></div>`); } };
 }
 async function novaConta(tipo) {

@@ -232,7 +232,7 @@ async function listarTudo(caminho: string, maxPaginas = 20) {
     let novos = 0; d.forEach((x: any) => { const k = x?.id != null ? String(x.id) : JSON.stringify(x); if (!vistos.has(k)) { vistos.add(k); out.push(x); novos++; } }); if (!novos) break; }
   return { data: out };
 }
-const ESCRITA_OK: [string, RegExp][] = [['POST', /^\/contas\/(receber|pagar)$/], ['POST', /^\/contas\/(receber|pagar)\/\d+\/baixar$/], ['DELETE', /^\/contas\/(receber|pagar)\/\d+$/], ['POST', /^\/caixas$/]];
+const ESCRITA_OK: [string, RegExp][] = [['POST', /^\/contas\/(receber|pagar)$/], ['POST', /^\/contas\/(receber|pagar)\/\d+\/baixar$/], ['DELETE', /^\/contas\/(receber|pagar)\/\d+$/], ['PUT', /^\/contas\/(receber|pagar)\/\d+$/], ['POST', /^\/caixas$/]];
 async function escreverFin(metodo: string, caminho: string, corpo: unknown) {
   if (!ESCRITA_OK.some(([m, re]) => m === metodo && re.test(caminho))) throw new Error('escrita não permitida');
   const token = await tokenValido();
@@ -279,6 +279,14 @@ async function criarDepositos(nomes: string[]) {
   return { depositos: out, existentes: existentes.map((d: any) => ({ id: d.id, nome: d.descricao, padrao: d.padrao, situacao: d.situacao })) };
 }
 // lançamento de estoque no Bling (B = balanço: deixa o saldo exatamente igual ao contado; E = entrada; S = saída)
+// detalhe de contas a pagar/receber (a lista do Bling não traz categoria nem histórico), até 40 por vez
+async function contasDetalhes(tipo: string, ids: (string | number)[]) {
+  const t = tipo === 'receber' ? 'receber' : 'pagar', token = await tokenValido(), out: Record<string, any> = {};
+  for (const id of (ids || []).slice(0, 40)) { const k = String(id).replace(/\D/g, ''); if (!k) continue;
+    try { const d: any = (await chamar(`/contas/${t}/${k}`, token))?.data ?? {}; out[k] = { categoria: d.categoria?.id || null, historico: d.historico || '', documento: d.numeroDocumento || '', competencia: d.competencia || null }; }
+    catch (e) { if (/\(404\)/.test((e as Error).message)) out[k] = null; } }
+  return out;
+}
 async function lancarEstoque(itens: { id: number; deposito: number; quantidade: number; operacao?: string; custo?: number; obs?: string }[]) {
   const token = await tokenValido(), out: any[] = [];
   for (const it of (itens || []).slice(0, 60)) {
@@ -679,7 +687,10 @@ async function excluirPedido(pedidoId: string) {
   if (!ped?.bling_id) return { ok: true, sem_bling: true };
   const token = await tokenValido();
   const r = await fetchB(`${API}/pedidos/vendas/${ped.bling_id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'enable-jwt': '1' } });
-  if (!r.ok && r.status !== 404) { const res = await r.json().catch(() => ({})); throw new Error(`O Bling não excluiu o pedido (${r.status}): ${JSON.stringify(res?.error ?? res).slice(0, 400)}`); }
+  let r2 = r; if (!r.ok && r.status !== 404) { // pedido Atendido/faturado: volta para Em aberto e tenta de novo
+    await enviarBling('PATCH', `/pedidos/vendas/${ped.bling_id}/situacoes/6`, {}, token).catch(() => null);
+    r2 = await fetchB(`${API}/pedidos/vendas/${ped.bling_id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'enable-jwt': '1' } }); }
+  if (!r2.ok && r2.status !== 404) { const res = await r2.json().catch(() => ({})); throw new Error(`O Bling não excluiu o pedido (${r2.status}): ${JSON.stringify(res?.error ?? res).slice(0, 400)}`); }
   await db.from('pedidos').update({ bling_id: null, bling_pedido_id: null, bling_status: 'pendente', bling_situacao: null }).eq('id', pedidoId);
   return { ok: true, excluido: ped.bling_id };
 }
@@ -742,6 +753,7 @@ Deno.serve(async (req) => {
     if (acao === 'contatos') return json(await puxarContatos(Number(inicio) || 0));
     if (acao === 'estoque_pedido') return json(await estoquePedido(String(pedido_id || ''), String(metodo || 'lancar')));
     if (acao === 'criar_depositos') return json(await criarDepositos(itens));
+    if (acao === 'contas_detalhes') return json(await contasDetalhes(String(caminho || 'pagar'), itens));
     if (acao === 'lancar_estoque') return json(await lancarEstoque(itens));
     if (acao === 'editar_produtos') return json(await editarProdutos(itens));
     if (acao === 'criar_produtos') return json(await criarProdutos(itens));
