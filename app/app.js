@@ -4042,7 +4042,7 @@ async function telaCaixas() {
     document.querySelectorAll('#lxT [data-t]').forEach(b => b.onclick = () => { document.querySelectorAll('#lxT [data-t]').forEach(x => x.classList.toggle('on', x === b)); $('#lxCat').innerHTML = opcoes(catsDo(b.dataset.t === 'C' ? 'receber' : 'pagar'), '', '— sem categoria —'); });
     $('#lxOk').onclick = async () => { const v = +$('#lxV').value; if (!(v > 0)) return toast('Coloque o valor'); if (!$('#lxC').value) return toast('Escolha a conta'); if (!$('#lxH').value.trim()) return toast('Escreva o histórico');
       const t = document.querySelector('#lxT .on').dataset.t; $('#lxOk').disabled = true;
-      try { await finEsc('POST', '/caixas', { data: $('#lxD').value, valor: v, debitoCredito: t, debCred: t, contaFinanceira: { id: +$('#lxC').value }, contaContabil: { id: +$('#lxC').value }, historico: $('#lxH').value.trim(), ...($('#lxCat').value ? { categoria: { id: +$('#lxCat').value } } : {}) });
+      try { await finEsc('POST', '/caixas', { data: $('#lxD').value, competencia: $('#lxD').value, valor: v, debCred: t, idContaContabil: +$('#lxC').value, contaFinanceira: { id: +$('#lxC').value }, observacoes: $('#lxH').value.trim() || (t === 'C' ? 'Entrada' : 'Saída') + ' lançada pelo app', ...($('#lxCat').value ? { categoria: { id: +$('#lxCat').value } } : {}) });
         fecharModal(); toast('Lançamento feito no Bling'); telaCaixas._forca = true; telaCaixas(); } catch (e) { $('#lxOk').disabled = false; toast('O Bling recusou: ' + e.message.slice(0, 160)); } }; };
 }
 
