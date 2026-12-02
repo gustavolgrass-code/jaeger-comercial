@@ -5125,7 +5125,7 @@ async function receberPedidoCompra(id) {
 // ---------- Produção (ordem de produção pela ficha técnica) ----------
 function consumoProducao(qtds) { // qtds: {B1: n, ...} → {INS-xxx: qtd na unidade do Bling}
   const c = custosCfg(), acc = {}; Object.entries(qtds).forEach(([cod, n]) => { if (!(n > 0) || !c.sabores[cod]) return; const sb = c.sabores[cod], u = usoInsumos(c, sb.base, 1); sb.add.forEach(x => usoInsumos(c, x.ref, +x.qtd || 0, u)); Object.entries(u).forEach(([id, q]) => acc[id] = (acc[id] || 0) + q * n); });
-  const out = {}; Object.entries(INS_BLING).forEach(([cod, [id, , f]]) => { if (acc[id]) out[cod] = acc[id] * f; }); return out;
+  const out = {}; Object.entries(INS_BLING).forEach(([cod, [id, , f]]) => { if (!acc[id]) return; const q = acc[id] * f; out[cod] = Math.abs(q - Math.round(q)) < 0.02 ? Math.round(q) : Math.round(q * 1000) / 1000; }); return out;
 }
 function ebProd() {
   const c = custosCfg(), sab = EB.prods.filter(p => c.sabores[p.cod]), rend = +c.receitas.find(r => r.id === 'massa')?.rend || 30;
