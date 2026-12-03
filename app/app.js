@@ -4980,11 +4980,13 @@ function ebPainel() {
      <div class="kpi"><small>Abaixo do mínimo</small><b style="color:${abaixo.length ? 'var(--t-bad)' : 'inherit'}">${abaixo.length}</b><small class="sub">${ps.filter(p => minimoDe(p) > 0).length ? ps.filter(p => minimoDe(p) > 0).length + ' produtos com mínimo definido' : 'defina o mínimo em Saldos'}</small></div>
      <div class="kpi"><small>Zerados</small><b>${zer.length}</b><small class="sub">de ${ps.length} produtos</small></div>
      <div class="kpi"><small>Negativos</small><b style="color:${neg.length ? 'var(--t-bad)' : 'inherit'}">${neg.length}</b><small class="sub">${neg.length ? 'saída sem entrada: confira' : 'nenhum'}</small></div></div>
+    ${perdasHtml()}
     <div class="pgrid"><div class="panel"><h3>Valor por depósito</h3>${porDep.map(x => `<div class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)"><span>${esc(x.d.nome)} <small style="color:var(--mute)">· ${x.n} produtos</small></span><b>${brl(x.v)}</b></div>`).join('') || '<p class="empty">Sem saldo.</p>'}</div>
      <div class="panel"><h3>Produtos de venda · cobertura</h3><p class="psub">Quantos dias o estoque dura pela venda dos últimos 30 dias</p><table class="dped"><tr><th>Produto</th><th style="text-align:right">Estoque</th><th style="text-align:right">Venda/dia</th><th style="text-align:right">Dura</th></tr>
       ${venda.map(p => { const vd = (vendas[p.cod] || 0) / 30, d = vd ? saldoTot(p) / vd : null; return `<tr><td>${esc(p.nome)}</td><td style="text-align:right">${fq3(saldoTot(p))}</td><td style="text-align:right">${vd ? vd.toFixed(1).replace('.', ',') : '—'}</td><td style="text-align:right"><b style="color:${d == null ? 'inherit' : d < 7 ? 'var(--t-bad)' : d < 14 ? 'var(--car-d)' : 'var(--t-ok)'}">${d == null ? '—' : Math.round(d) + ' dias'}</b></td></tr>`; }).join('')}</table></div></div>
     ${abaixo.length || neg.length ? `<div class="panel"><h3>Precisa de atenção</h3><table class="dped"><tr><th>Produto</th><th>Depósito</th><th style="text-align:right">Saldo</th><th style="text-align:right">Mínimo</th><th></th></tr>${[...neg, ...abaixo.filter(p => !neg.includes(p))].map(p => `<tr><td>${esc(p.nome)}</td><td>${esc(grupoCod(p.cod))}</td><td style="text-align:right;color:${saldoTot(p) < 0 ? 'var(--t-bad)' : 'inherit'}">${fq3(saldoTot(p))} ${unidCod(p.cod)}</td><td style="text-align:right">${minimoDe(p) ? fq3(minimoDe(p)) : '—'}</td><td><button class="mini" data-ebl="${p.id}">Lançar</button></td></tr>`).join('')}</table></div>` : ''}`;
   document.querySelectorAll('[data-ebl]').forEach(b => b.onclick = () => modalLancEB(EB.prods.find(p => String(p.id) === b.dataset.ebl)));
+  if ($('#ebPerda')) $('#ebPerda').onclick = () => modalPerdaEB(null);
 }
 // ---------- Saldos ----------
 function ebSaldos() {
@@ -5037,10 +5039,10 @@ function modalTransfEB(p) {
 // ---------- Lançamentos ----------
 function ebLanc() {
   const log = S.base.regras.est_log || [], OP = { E: ['Entrada', 'var(--t-ok)'], S: ['Saída', 'var(--t-bad)'], B: ['Balanço', 'var(--soft)'] };
-  $('#ebCorpo').innerHTML = `<div class="row" style="gap:8px"><button class="btn pri" id="ebNovoL">+ Lançamento</button><button class="btn" id="ebTransf">⇄ Transferir entre depósitos</button></div>
+  $('#ebCorpo').innerHTML = `<div class="row" style="gap:8px"><button class="btn pri" id="ebNovoL">+ Lançamento</button><button class="btn" id="ebTransf">⇄ Transferir entre depósitos</button><button class="btn" id="ebPerdaL" style="color:var(--t-bad)">⚠ Registrar perda</button></div>
    <div class="panel" style="overflow-x:auto;margin-top:10px"><p class="psub">Lançamentos feitos pelo app (contagem, produção, compras, ajustes). Vendas e compras lançadas no Bling aparecem no estoque de cada produto lá.</p>
     ${log.length ? `<table class="dped"><tr><th>Quando</th><th>Produto</th><th>Depósito</th><th>Tipo</th><th style="text-align:right">Qtd.</th><th>Motivo</th><th>Quem</th></tr>${log.slice(0, 200).map(l => `<tr><td><small>${dstr(l.em)} ${new Date(l.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</small></td><td>${esc(l.nome)} <small style="color:var(--mute)">${esc(l.cod)}</small></td><td>${esc(l.dep)}</td><td><b style="color:${OP[l.op]?.[1]}">${OP[l.op]?.[0] || l.op}</b></td><td style="text-align:right">${fq3(l.qtd)}</td><td><small>${esc([l.motivo, l.obs].filter(Boolean).join(' · '))}</small></td><td><small>${esc(l.quem || '')}</small></td></tr>`).join('')}</table>` : '<p class="empty">Nenhum lançamento feito pelo app ainda.</p>'}</div>`;
-  $('#ebNovoL').onclick = () => modalLancEB(null); $('#ebTransf').onclick = () => modalTransfEB(null);
+  $('#ebNovoL').onclick = () => modalLancEB(null); $('#ebTransf').onclick = () => modalTransfEB(null); $('#ebPerdaL').onclick = () => modalPerdaEB(null);
 }
 // ---------- Fornecedores ----------
 async function tipoFornecedor() { if (EB.tipoForn !== undefined) return EB.tipoForn; const r = await finUm('/contatos/tipos').catch(() => null); const ls = Array.isArray(r) ? r : r?.data || []; EB.tipoForn = ls.find(t => /fornecedor/i.test(t.descricao))?.id || null; return EB.tipoForn; }
@@ -5133,27 +5135,72 @@ function consumoProducao(qtds) { // qtds: {B1: n, ...} → {INS-xxx: qtd na unid
   const c = custosCfg(), acc = {}; Object.entries(qtds).forEach(([cod, n]) => { if (!(n > 0) || !c.sabores[cod]) return; const sb = c.sabores[cod], u = usoInsumos(c, sb.base, 1); sb.add.forEach(x => usoInsumos(c, x.ref, +x.qtd || 0, u)); Object.entries(u).forEach(([id, q]) => acc[id] = (acc[id] || 0) + q * n); });
   const out = {}; Object.entries(INS_BLING).forEach(([cod, [id, , f]]) => { if (!acc[id]) return; const q = acc[id] * f; out[cod] = Math.abs(q - Math.round(q)) < 0.02 ? Math.round(q) : Math.round(q * 1000) / 1000; }); return out;
 }
+// motivos de perda (produção e estoque)
+const MOTIVOS_PERDA = ['Queimou / passou do ponto', 'Quebrou ao cortar', 'Fora do padrão', 'Degustação / amostra', 'Venceu', 'Amassou / danificou', 'Embalagem rasgou', 'Outro'];
+async function registrarPerda(reg) { const ls = [{ em: new Date().toISOString(), quem: S.eu?.nome || '', ...reg }, ...(S.base.regras.perdas || [])].slice(0, 1000); await db.salvarRegra('perdas', ls); S.base.regras.perdas = ls; }
 function ebProd() {
   const c = custosCfg(), sab = EB.prods.filter(p => c.sabores[p.cod]), rend = +c.receitas.find(r => r.id === 'massa')?.rend || 30;
-  EB.formas = EB.formas || Object.fromEntries(sab.map(p => [p.cod, 4]));
+  EB.formas = EB.formas || Object.fromEntries(sab.map(p => [p.cod, 4])); EB.bons = EB.bons || {}; EB.motP = EB.motP || {};
   const desenha = () => {
     const qt = Object.fromEntries(sab.map(p => [p.cod, (+EB.formas[p.cod] || 0) * rend])), cons = consumoProducao(qt), dIns = depDe('Insumos');
+    const bons = cod => EB.bons[cod] == null || EB.bons[cod] === '' ? qt[cod] : Math.max(0, Math.min(qt[cod], +EB.bons[cod] || 0));
     const linhas = Object.entries(cons).map(([cod, q]) => { const p = EB.prods.find(x => x.cod === cod); const tem = p ? (EB.saldo[p.id]?.[dIns] || 0) : 0; return { cod, p, q, tem, falta: Math.max(0, q - tem) }; }).sort((a, b) => b.falta - a.falta || a.cod.localeCompare(b.cod));
-    const faltam = linhas.filter(l => l.falta > 0), tot = Object.values(qt).reduce((a, b) => a + b, 0);
-    $('#ebCorpo').innerHTML = `<div class="panel"><h3>Ordem de produção</h3><p class="psub">Cada forma rende ${rend} brownies. Ao produzir, o app tira os insumos do depósito <b>Insumos</b> pela ficha técnica e dá entrada dos brownies em <b>Produtos para venda</b>, tudo no Bling.</p>
-      <table class="dped"><tr><th>Sabor</th><th>Formas</th><th style="text-align:right">Brownies</th><th style="text-align:right">Estoque hoje</th></tr>${sab.map(p => `<tr><td>${esc(p.nome)}</td><td><input type="number" min="0" step="1" class="opF" data-c="${p.cod}" value="${EB.formas[p.cod] ?? 0}" style="width:70px"></td><td style="text-align:right"><b>${qt[p.cod]}</b></td><td style="text-align:right">${fq3(EB.saldo[p.id]?.[depDe('Produtos para venda')] || 0)}</td></tr>`).join('')}
-      <tr style="font-weight:700"><td>Total</td><td>${sab.reduce((a, p) => a + (+EB.formas[p.cod] || 0), 0)} formas</td><td style="text-align:right">${tot}</td><td></td></tr></table></div>
+    const faltam = linhas.filter(l => l.falta > 0), tot = Object.values(qt).reduce((a, b) => a + b, 0), totB = sab.reduce((a, p) => a + bons(p.cod), 0), perdaT = tot - totB;
+    $('#ebCorpo').innerHTML = `<div class="panel"><h3>Ordem de produção</h3><p class="psub">Cada forma rende ${rend} brownies. Ao produzir, o app tira os insumos do depósito <b>Insumos</b> pela ficha técnica e dá entrada só dos brownies <b>bons</b> em <b>Produtos para venda</b>. A diferença fica registrada como perda.</p>
+      <div style="overflow-x:auto"><table class="dped"><tr><th>Sabor</th><th>Formas</th><th style="text-align:right">Esperado</th><th title="Quantos saíram bons para vender (deixe em branco se foram todos)">Bons</th><th style="text-align:right">Perda</th><th>Motivo da perda</th><th style="text-align:right">Estoque hoje</th></tr>${sab.map(p => { const pd = qt[p.cod] - bons(p.cod); return `<tr><td>${esc(p.nome)}</td><td><input type="number" min="0" step="1" class="opF" data-c="${p.cod}" value="${EB.formas[p.cod] ?? 0}" style="width:64px"></td><td style="text-align:right">${qt[p.cod]}</td>
+        <td><input type="number" min="0" step="1" class="opB" data-c="${p.cod}" value="${EB.bons[p.cod] ?? ''}" placeholder="${qt[p.cod]}" style="width:72px"></td><td style="text-align:right;color:${pd ? 'var(--t-bad)' : 'var(--mute)'}"><b>${pd || '—'}</b></td>
+        <td>${pd ? `<select class="opM" data-c="${p.cod}">${MOTIVOS_PERDA.slice(0, 4).concat('Outro').map(m => `<option ${EB.motP[p.cod] === m ? 'selected' : ''}>${m}</option>`).join('')}</select>` : ''}</td><td style="text-align:right">${fq3(EB.saldo[p.id]?.[depDe('Produtos para venda')] || 0)}</td></tr>`; }).join('')}
+      <tr style="font-weight:700"><td>Total</td><td>${sab.reduce((a, p) => a + (+EB.formas[p.cod] || 0), 0)} formas</td><td style="text-align:right">${tot}</td><td>${totB}</td><td style="text-align:right;color:${perdaT ? 'var(--t-bad)' : 'inherit'}">${perdaT || '—'}${perdaT && tot ? ` <small>(${(perdaT / tot * 100).toFixed(1).replace('.', ',')}%)</small>` : ''}</td><td></td><td></td></tr></table></div></div>
      <div class="panel"><h3>Insumos que vão ser usados</h3>${faltam.length ? `<p style="color:var(--t-bad);font-size:13px">Falta ${faltam.length} insumo${faltam.length > 1 ? 's' : ''} no depósito Insumos: ${faltam.map(l => esc(l.p?.nome || l.cod)).join(', ')}. Dá para produzir assim mesmo (o saldo fica negativo) ou comprar antes em Sugestão de compras.</p>` : '<p class="psub">Tem tudo no depósito Insumos.</p>'}
       <table class="dped"><tr><th>Insumo</th><th style="text-align:right">Usa</th><th style="text-align:right">Tem</th><th style="text-align:right">Sobra / falta</th></tr>${linhas.map(l => `<tr><td>${esc(l.p?.nome || l.cod)}</td><td style="text-align:right">${fq3(l.q)} ${unidCod(l.cod)}</td><td style="text-align:right">${fq3(l.tem)}</td><td style="text-align:right;color:${l.falta ? 'var(--t-bad)' : 'var(--t-ok)'}"><b>${l.falta ? '−' + fq3(l.falta) : '+' + fq3(l.tem - l.q)}</b></td></tr>`).join('')}</table>
-      <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn pri" id="opOk" ${tot ? '' : 'disabled'}>🍫 Produzir ${tot} brownies</button></div></div>`;
+      <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn pri" id="opOk" ${tot ? '' : 'disabled'}>🍫 Produzir · entram ${totB} brownies${perdaT ? ` (${perdaT} de perda)` : ''}</button></div></div>`;
     document.querySelectorAll('.opF').forEach(i => i.onchange = () => { EB.formas[i.dataset.c] = Math.max(0, +i.value || 0); desenha(); });
-    $('#opOk').onclick = async () => { if (!confirm(`Produzir ${tot} brownies?\n\n${sab.filter(p => qt[p.cod]).map(p => `${p.nome}: ${qt[p.cod]}`).join('\n')}\n\nSai do Bling: ${linhas.length} insumos do depósito Insumos. Entra: os brownies em Produtos para venda.`)) return;
-      $('#opOk').disabled = true; const dV = depDe('Produtos para venda'), op = 'Produção ' + dstr(new Date().toISOString());
-      try { await lancarEB([...linhas.filter(l => l.p).map(l => ({ p: l.p, dep: dIns, op: 'S', qtd: l.q, obs: 'consumo da produção' })), ...sab.filter(p => qt[p.cod]).map(p => ({ p, dep: dV, op: 'E', qtd: qt[p.cod], custo: custoEB(p) || undefined, obs: 'produzido' }))], op);
-        toast(`Produção lançada: ${tot} brownies`); EB.tab = 'lanc'; await telaEstoque(); }
+    document.querySelectorAll('.opB').forEach(i => i.onchange = () => { EB.bons[i.dataset.c] = i.value === '' ? '' : Math.max(0, Math.round(+i.value || 0)); desenha(); });
+    document.querySelectorAll('.opM').forEach(i => i.onchange = () => { EB.motP[i.dataset.c] = i.value; });
+    $('#opOk').onclick = async () => { const pS = sab.filter(p => qt[p.cod]);
+      if (!confirm(`Produzir?\n\n${pS.map(p => `${p.nome}: ${bons(p.cod)} bons${qt[p.cod] - bons(p.cod) ? ` (perda ${qt[p.cod] - bons(p.cod)})` : ''}`).join('\n')}\n\nSai do Bling: ${linhas.length} insumos do depósito Insumos. Entra: ${totB} brownies em Produtos para venda.`)) return;
+      $('#opOk').disabled = true; const dV = depDe('Produtos para venda'), quando = dstr(new Date().toISOString()), op = 'Produção ' + quando;
+      try { await lancarEB([...linhas.filter(l => l.p).map(l => ({ p: l.p, dep: dIns, op: 'S', qtd: l.q, obs: 'consumo da produção' })), ...pS.filter(p => bons(p.cod) > 0).map(p => ({ p, dep: dV, op: 'E', qtd: bons(p.cod), custo: custoEB(p) || undefined, obs: 'produzido' }))], op);
+        const prodLog = [{ em: new Date().toISOString(), quem: S.eu?.nome || '', itens: Object.fromEntries(pS.map(p => [p.cod, { esperado: qt[p.cod], bons: bons(p.cod) }])) }, ...(S.base.regras.producoes || [])].slice(0, 500);
+        await db.salvarRegra('producoes', prodLog).catch(() => { }); S.base.regras.producoes = prodLog;
+        for (const p of pS) { const pd = qt[p.cod] - bons(p.cod); if (pd > 0) await registrarPerda({ origem: 'produção', motivo: EB.motP[p.cod] || MOTIVOS_PERDA[0], itens: [{ cod: p.cod, nome: p.nome, qtd: pd, custo: custoEB(p) }] }).catch(() => { }); }
+        EB.bons = {}; EB.motP = {}; toast(`Produção lançada: ${totB} brownies${perdaT ? ` · ${perdaT} de perda registrada` : ''}`); EB.tab = 'lanc'; await telaEstoque(); }
       catch (e) { $('#opOk').disabled = false; toast(e.message); } };
   };
   desenha();
+}
+// registrar perda de produtos que já estão no estoque (o brownie e, se quiser, a embalagem e o rótulo junto)
+function modalPerdaEB(p) {
+  const vend = EB.prods.filter(x => grupoCod(x.cod) === 'Produtos para venda'), emb = EB.prods.find(x => x.cod === 'MAT-005'), rot = EB.prods.find(x => x.cod === 'MAT-004');
+  const p0 = p || vend[0], linha = (it, k) => `<tr data-k="${k}"><td><select class="pdP" style="max-width:240px">${optProds(it.id)}</select></td><td><input type="number" min="0" step="1" class="pdQ" value="${it.q ?? ''}" style="width:80px"></td><td><select class="pdD">${optDeps(it.dep)}</select></td><td><button class="mini pdX">✕</button></td></tr>`;
+  modal(`<h3 style="margin-top:0">Registrar perda</h3><p class="psub" style="margin-top:0">Dá baixa no Bling e fica no registro de perdas. Marque só o que se perdeu: o produto, a embalagem, o rótulo ou tudo junto.</p>
+   <div style="overflow-x:auto"><table class="dped"><tr><th>Produto</th><th>Qtd.</th><th>Depósito</th><th></th></tr><tbody id="pdItens">${linha({ id: p0?.id, dep: p0 ? depPadraoDe(p0) : '' }, 0)}</tbody></table></div>
+   <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"><button class="mini" id="pdAdd">+ outro produto</button>${emb ? '<button class="mini" id="pdEmb">+ embalagem junto</button>' : ''}${rot ? '<button class="mini" id="pdRot">+ rótulo junto</button>' : ''}</div>
+   <label>Motivo</label><select id="pdM">${MOTIVOS_PERDA.map(m => `<option>${m}</option>`).join('')}</select><label>Observação</label><input id="pdObs" style="width:100%" placeholder="Ex.: caixa caiu no carro, cliente devolveu vencido">
+   <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="pdOk">Registrar perda</button></div>`);
+  const ligar = () => { document.querySelectorAll('#pdItens .pdX').forEach(b => b.onclick = () => b.closest('tr').remove()); document.querySelectorAll('#pdItens .pdP').forEach(sel => sel.onchange = () => { const pp = EB.prods.find(x => String(x.id) === sel.value); if (pp) sel.closest('tr').querySelector('.pdD').value = depPadraoDe(pp); }); };
+  const qtd1 = () => +document.querySelector('#pdItens .pdQ')?.value || '';
+  const add = pp => { $('#pdItens').insertAdjacentHTML('beforeend', linha({ id: pp?.id, dep: pp ? depPadraoDe(pp) : '', q: pp && pp !== p0 ? qtd1() : '' }, Date.now())); ligar(); };
+  $('#pdAdd').onclick = () => add(null); if ($('#pdEmb')) $('#pdEmb').onclick = () => add(emb); if ($('#pdRot')) $('#pdRot').onclick = () => add(rot); ligar();
+  $('#pdOk').onclick = async () => { const its = [...document.querySelectorAll('#pdItens tr')].map(tr => ({ p: EB.prods.find(x => String(x.id) === tr.querySelector('.pdP').value), q: +tr.querySelector('.pdQ').value, dep: +tr.querySelector('.pdD').value })).filter(x => x.p && x.q > 0);
+    if (!its.length) return toast('Informe o produto e a quantidade perdida'); const mot = $('#pdM').value, obs = $('#pdObs').value.trim(); $('#pdOk').disabled = true;
+    try { await lancarEB(its.map(x => ({ p: x.p, dep: x.dep, op: 'S', qtd: x.q, obs: 'perda: ' + mot + (obs ? ' · ' + obs : '') })), 'Perda');
+      await registrarPerda({ origem: 'estoque', motivo: mot, obs, itens: its.map(x => ({ cod: x.p.cod, nome: x.p.nome, qtd: x.q, custo: custoEB(x.p) })) }); fecharModal(); toast('Perda registrada e baixada no Bling'); await telaEstoque(); }
+    catch (e) { $('#pdOk').disabled = false; toast(e.message); } };
+}
+// quadro de perdas (mês atual): % sobre o produzido, R$ perdido, por produto e por motivo
+function perdasHtml() {
+  const ini = new Date(); ini.setDate(1); ini.setHours(0, 0, 0, 0);
+  const ps = (S.base.regras.perdas || []).filter(x => new Date(x.em) >= ini), prods = (S.base.regras.producoes || []).filter(x => new Date(x.em) >= ini);
+  const produzido = prods.reduce((a, x) => a + Object.values(x.itens || {}).reduce((b, i) => b + (+i.esperado || 0), 0), 0);
+  const porProd = {}, porMot = {}; let val = 0, unVenda = 0;
+  ps.forEach(x => (x.itens || []).forEach(i => { const v = (+i.qtd || 0) * (+i.custo || 0); val += v; const e = porProd[i.cod] = porProd[i.cod] || { nome: i.nome, q: 0, v: 0 }; e.q += +i.qtd || 0; e.v += v; porMot[x.motivo] = (porMot[x.motivo] || 0) + v; if (grupoCod(i.cod) === 'Produtos para venda') unVenda += +i.qtd || 0; }));
+  const unProd = ps.filter(x => x.origem === 'produção').reduce((a, x) => a + (x.itens || []).reduce((b, i) => b + (+i.qtd || 0), 0), 0);
+  return `<div class="panel"><div class="row" style="justify-content:space-between;align-items:baseline"><h3 style="margin:0">Perdas · ${ini.toLocaleDateString('pt-BR', { month: 'long' })}</h3><button class="mini" id="ebPerda">+ Registrar perda</button></div>
+   ${ps.length ? `<div class="kpis" style="margin-top:8px"><div class="kpi"><small>Perdido</small><b style="color:var(--t-bad)">${brl(val)}</b><small class="sub">${ps.length} registro${ps.length > 1 ? 's' : ''}</small></div>
+     <div class="kpi"><small>Perda na produção</small><b>${produzido ? (unProd / produzido * 100).toFixed(1).replace('.', ',') + '%' : '—'}</b><small class="sub">${unProd} de ${produzido} produzidos</small></div><div class="kpi"><small>Produtos de venda perdidos</small><b>${fq3(unVenda)}</b><small class="sub">na produção e no estoque</small></div></div>
+    <div class="pgrid"><div><p class="ftit">Por produto</p><table class="dped">${Object.values(porProd).sort((a, b) => b.v - a.v).map(e => `<tr><td>${esc(e.nome)}</td><td style="text-align:right">${fq3(e.q)}</td><td style="text-align:right"><b>${brl(e.v)}</b></td></tr>`).join('')}</table></div>
+     <div><p class="ftit">Por motivo</p><table class="dped">${Object.entries(porMot).sort((a, b) => b[1] - a[1]).map(([m, v]) => `<tr><td>${esc(m)}</td><td style="text-align:right"><b>${brl(v)}</b></td><td style="text-align:right"><small>${val ? Math.round(v / val * 100) : 0}%</small></td></tr>`).join('')}</table></div></div>` : `<p class="psub" style="margin-top:6px">Nenhuma perda registrada neste mês${produzido ? ` (${produzido} brownies produzidos)` : ''}.</p>`}</div>`;
 }
 // ---------- Sugestão de compras ----------
 function ebSug() {
