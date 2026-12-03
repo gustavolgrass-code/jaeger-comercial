@@ -5177,11 +5177,7 @@ async function modalPedidoCompra(pre) {
   $('#pcOk').onclick = async () => { const forn = +$('#pcF').value; if (!forn) return toast('Escolha o fornecedor');
     const itens = [...document.querySelectorAll('#pcItens tr')].map(tr => ({ p: EB.prods.find(p => String(p.id) === tr.querySelector('.pcP').value), q: +tr.querySelector('.pcQ').value, v: +tr.querySelector('.pcV').value || 0 })).filter(x => x.p && x.q > 0);
     if (!itens.length) return toast('Adicione pelo menos um produto com quantidade'); $('#pcOk').disabled = true;
-    const corpo = { data: $('#pcD').value, ...($('#pcPrev').value ? { dataPrevista: $('#pcPrev').value } : {}), fornecedor: { id: forn }, situacao: { valor: 0 }, observacoes: $('#pcObs').value.trim(), itens: itens.map(x => ({ produto: { id: x.p.id, codigo: x.p.cod }, descricao: x.p.nome, codigoFornecedor: '', unidade: unidCod(x.p.cod), quantidade: x.q, valor: Math.round(x.v * 100) / 100 })) };
-    // o Bling guarda o valor unitário com 2 casas: a diferença (ex.: R$ 0,1087 × 8.000) vai como desconto para o total bater
-    const real = Math.round(itens.reduce((a, x) => a + x.q * x.v, 0) * 100) / 100, arred = Math.round(itens.reduce((a, x) => a + x.q * Math.round(x.v * 100) / 100, 0) * 100) / 100;
-    if (arred > real + 0.004) { corpo.desconto = { valor: Math.round((arred - real) * 100) / 100, unidade: 'REAL' }; corpo.observacoesInternas = `Valores unitários com mais de 2 casas: total real ${brl(real)} (diferença do arredondamento do Bling lançada como desconto)`; }
-    else if (real > arred + 0.004) corpo.observacoesInternas = `Atenção: total real ${brl(real)}; o Bling arredondou os valores unitários para ${brl(arred)}`;
+    const corpo = { data: $('#pcD').value, ...($('#pcPrev').value ? { dataPrevista: $('#pcPrev').value } : {}), fornecedor: { id: forn }, situacao: { valor: 0 }, observacoes: $('#pcObs').value.trim(), itens: itens.map(x => ({ produto: { id: x.p.id, codigo: x.p.cod }, descricao: x.p.nome, codigoFornecedor: '', unidade: unidCod(x.p.cod), quantidade: x.q, valor: Math.round(x.v * 1e6) / 1e6 })) };
     try { await finEsc('POST', '/pedidos/compras', corpo); fecharModal(); toast('Pedido de compra criado no Bling'); EB.tab = 'compras'; desenharEB(); }
     catch (e) { $('#pcOk').disabled = false; toast('O Bling não aceitou: ' + msgBling(e)); } };
 }
