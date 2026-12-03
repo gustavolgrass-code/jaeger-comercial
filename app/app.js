@@ -5150,6 +5150,41 @@ const consumoRecheio = g => paraBling(usoInsumos(custosCfg(), REC_RECHEIO, +g ||
 // motivos de perda (produção e estoque)
 const MOTIVOS_PERDA = ['Queimou / passou do ponto', 'Quebrou ao cortar', 'Fora do padrão', 'Degustação / amostra', 'Venceu', 'Amassou / danificou', 'Embalagem rasgou', 'Outro'];
 async function registrarPerda(reg) { const ls = [{ em: new Date().toISOString(), quem: S.eu?.nome || '', ...reg }, ...(S.base.regras.perdas || [])].slice(0, 1000); await db.salvarRegra('perdas', ls); S.base.regras.perdas = ls; }
+// ordens de produção: número, lote e validade; o histórico fica em regras.producoes
+const proxOP = () => Math.max(0, ...(S.base.regras.producoes || []).map(x => +x.num || 0)) + 1;
+const loteDe = (pref, d = new Date()) => { const b = pref + String(d.getDate()).padStart(2, '0') + String(d.getMonth() + 1).padStart(2, '0') + String(d.getFullYear()).slice(2), n = (S.base.regras.producoes || []).filter(x => String(x.lote || '').startsWith(b)).length; return n ? b + '-' + (n + 1) : b; };
+const diasValidade = () => +(S.base.regras.prod_validade_dias || 0) || 0;
+const somaDias = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+const opsLista = () => (S.base.regras.producoes || []).map((x, i) => ({ ...x, id: x.id || 'ant-' + i }));
+const perdasDaOP = id => (S.base.regras.perdas || []).filter(x => x.op === id);
+function validadeTxt(v) { if (!v) return '<small style="color:var(--mute)">—</small>'; const d = Math.round((new Date(v + 'T12:00') - new Date(hojeISO() + 'T12:00')) / 864e5);
+  return `${dstr(v + 'T12:00')}${d < 0 ? ' <b style="color:var(--t-bad)">vencido</b>' : d <= 7 ? ` <b style="color:var(--t-warn,#d9a400)">vence em ${d}d</b>` : ''}`; }
+async function salvarOPs(ls) { await db.salvarRegra('producoes', ls); S.base.regras.producoes = ls; }
+function historicoOPsHtml() {
+  const ops = opsLista(); if (!ops.length) return '<div class="panel"><h3>Histórico de produções</h3><p class="empty">Nenhuma ordem de produção ainda.</p></div>';
+  return `<div class="panel" style="overflow-x:auto"><h3>Histórico de produções</h3><table class="dped"><tr><th>Nº</th><th>Data</th><th>O quê</th><th>Lote</th><th>Quem</th><th style="text-align:right">Produzido</th><th style="text-align:right">Perda</th><th>Validade</th><th></th></tr>
+   ${ops.slice(0, 60).map(o => { const rec = o.tipo === 'recheio', esp = Object.values(o.itens || {}).reduce((a, i) => a + (+i.esperado || 0), 0), bons = Object.values(o.itens || {}).reduce((a, i) => a + (+i.bons || 0), 0);
+     const pdDepois = perdasDaOP(o.id).filter(x => x.origem !== 'produção').reduce((a, x) => a + (x.itens || []).filter(i => grupoCod(i.cod) === 'Produtos para venda').reduce((b, i) => b + (+i.qtd || 0), 0), 0), pdT = esp - bons + pdDepois;
+     return `<tr><td>${o.num ? 'OP ' + o.num : '—'}</td><td>${dstr(o.em)}</td><td>${rec ? '🥥 Recheio' : '🍫 Brownies'}</td><td>${esc(o.lote || '—')}</td><td>${esc((o.quem || '').split(' ')[0])}</td>
+      <td style="text-align:right">${rec ? fq3(o.gramas || 0) + ' g' : bons}</td><td style="text-align:right;color:${pdT ? 'var(--t-bad)' : 'var(--mute)'}">${rec ? '—' : pdT ? `${pdT} <small>(${esp ? (pdT / esp * 100).toFixed(1).replace('.', ',') : 0}%)</small>` : '—'}</td><td>${validadeTxt(o.validade)}</td><td><button class="mini opVer" data-id="${esc(o.id)}">Ver</button></td></tr>`; }).join('')}</table></div>`;
+}
+function verOP(id) {
+  const ls = opsLista(), o = ls.find(x => x.id === id); if (!o) return; const rec = o.tipo === 'recheio', pds = perdasDaOP(o.id);
+  const depoisPor = {}; pds.filter(x => x.origem !== 'produção').forEach(x => (x.itens || []).forEach(i => depoisPor[i.cod] = (depoisPor[i.cod] || 0) + (+i.qtd || 0)));
+  const vPerda = pds.reduce((a, x) => a + (x.itens || []).reduce((b, i) => b + (+i.qtd || 0) * (+i.custo || 0), 0), 0);
+  modal(`<h3 style="margin-top:0">${o.num ? 'OP ' + o.num : 'Produção'} · ${rec ? 'Recheio de beijinho' : 'Brownies'}</h3>
+   <p class="psub" style="margin-top:0">${dstr(o.em)} ${new Date(o.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} · produzido por <b>${esc(o.quem || '—')}</b>${o.custo ? ` · custo dos insumos ${brl(o.custo)}` : ''}</p>
+   <div class="row" style="gap:10px;flex-wrap:wrap"><div><label>Lote</label><input id="voL" value="${esc(o.lote || '')}" style="width:130px"></div><div><label>Validade</label><input type="date" id="voV" value="${o.validade || ''}"></div><div style="flex:1;min-width:180px"><label>Observação</label><input id="voO" value="${esc(o.obs || '')}" style="width:100%"></div></div>
+   ${rec ? `<p style="margin:10px 0 0">Produzido: <b>${fq3(o.gramas || 0)} g</b> de recheio</p>` : `<div style="overflow-x:auto"><table class="dped" style="margin-top:10px"><tr><th>Sabor</th><th style="text-align:right">Esperado</th><th style="text-align:right">Bons</th><th style="text-align:right">Perda na produção</th><th>Motivo</th><th style="text-align:right" title="Perdas lançadas depois, ligadas a esta ordem">Perda depois</th></tr>
+    ${Object.entries(o.itens || {}).map(([cod, i]) => `<tr><td>${esc(i.nome || EB.prods?.find(p => p.cod === cod)?.nome || cod)}</td><td style="text-align:right">${i.esperado}</td><td style="text-align:right">${i.bons}</td><td style="text-align:right;color:${i.esperado - i.bons ? 'var(--t-bad)' : 'inherit'}">${i.esperado - i.bons || '—'}</td><td>${esc(i.esperado - i.bons ? i.motivo || '' : '')}</td><td style="text-align:right;color:${depoisPor[cod] ? 'var(--t-bad)' : 'inherit'}">${depoisPor[cod] || '—'}</td></tr>`).join('')}</table></div>`}
+   ${o.materiais?.length ? `<p class="ftit" style="margin-top:12px">Embalagem e rótulos</p><table class="dped">${o.materiais.map(m => `<tr><td>${esc(m.nome)}</td><td style="text-align:right">${fq3(m.qtd)}</td></tr>`).join('')}</table>` : ''}
+   ${o.insumos?.length ? `<details style="margin-top:10px"><summary><b>Insumos usados</b> (${o.insumos.length})</summary><table class="dped">${o.insumos.map(m => `<tr><td>${esc(m.nome)}</td><td style="text-align:right">${fq3(m.qtd)} ${esc(m.un || '')}</td></tr>`).join('')}</table></details>` : ''}
+   ${pds.length ? `<p class="ftit" style="margin-top:12px">Perdas ligadas a esta ordem · ${brl(vPerda)}</p><table class="dped">${pds.map(x => `<tr><td>${dstr(x.em)}</td><td>${x.origem === 'produção' ? 'na produção' : 'depois'}</td><td>${esc(x.motivo || '')}${x.obs ? ` <small>· ${esc(x.obs)}</small>` : ''}</td><td>${(x.itens || []).map(i => `${fq3(i.qtd)} ${esc(i.nome)}`).join(', ')}</td><td>${esc((x.quem || '').split(' ')[0])}</td></tr>`).join('')}</table>` : ''}
+   <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn" onclick="fecharModal()">Fechar</button><button class="btn pri" id="voOk">Salvar lote e validade</button></div>`);
+  $('#voOk').onclick = async () => { const todas = S.base.regras.producoes || [], k = todas.findIndex((x, i) => (x.id || 'ant-' + i) === id); if (k < 0) return;
+    const nv = [...todas]; nv[k] = { ...nv[k], id: nv[k].id || id, lote: $('#voL').value.trim(), validade: $('#voV').value || null, obs: $('#voO').value.trim() };
+    try { await salvarOPs(nv); fecharModal(); toast('Ordem de produção atualizada'); if (EB.tab === 'prod') ebProd(); } catch (e) { toast(e.message); } };
+}
 function ebProd() {
   const c = custosCfg(), sab = EB.prods.filter(p => c.sabores[p.cod]), rend = +c.receitas.find(r => r.id === 'massa')?.rend || 30;
   EB.formas = EB.formas || Object.fromEntries(sab.map(p => [p.cod, 4])); EB.bons = EB.bons || {}; EB.motP = EB.motP || {}; EB.mat = EB.mat || {};
@@ -5176,15 +5211,19 @@ function ebProd() {
       <div style="overflow-x:auto"><table class="dped"><tr><th>Sabor</th><th>Formas</th><th style="text-align:right">Esperado</th><th title="Quantos saíram bons para vender (deixe em branco se foram todos)">Bons</th><th style="text-align:right">Perda</th><th>Motivo da perda</th><th style="text-align:right">Estoque hoje</th></tr>${sab.map(p => { const pd = qt[p.cod] - bons(p.cod); return `<tr><td>${esc(p.nome)}</td><td><input type="number" min="0" step="1" class="opF" data-c="${p.cod}" value="${EB.formas[p.cod] ?? 0}" style="width:64px"></td><td style="text-align:right">${qt[p.cod]}</td>
         <td><input type="number" min="0" step="1" class="opB" data-c="${p.cod}" value="${EB.bons[p.cod] ?? ''}" placeholder="${qt[p.cod]}" style="width:72px"></td><td style="text-align:right;color:${pd ? 'var(--t-bad)' : 'var(--mute)'}"><b>${pd || '—'}</b></td>
         <td>${pd ? `<select class="opM" data-c="${p.cod}">${MOTIVOS_PERDA.slice(0, 4).concat('Outro').map(m => `<option ${EB.motP[p.cod] === m ? 'selected' : ''}>${m}</option>`).join('')}</select>` : ''}</td><td style="text-align:right">${fq3(EB.saldo[p.id]?.[depDe('Produtos para venda')] || 0)}</td></tr>`; }).join('')}
-      <tr style="font-weight:700"><td>Total</td><td>${sab.reduce((a, p) => a + (+EB.formas[p.cod] || 0), 0)} formas</td><td style="text-align:right">${tot}</td><td>${totB}</td><td style="text-align:right;color:${perdaT ? 'var(--t-bad)' : 'inherit'}">${perdaT || '—'}${perdaT && tot ? ` <small>(${(perdaT / tot * 100).toFixed(1).replace('.', ',')}%)</small>` : ''}</td><td></td><td></td></tr></table></div></div>
+      <tr style="font-weight:700"><td>Total</td><td>${sab.reduce((a, p) => a + (+EB.formas[p.cod] || 0), 0)} formas</td><td style="text-align:right">${tot}</td><td>${totB}</td><td style="text-align:right;color:${perdaT ? 'var(--t-bad)' : 'inherit'}">${perdaT || '—'}${perdaT && tot ? ` <small>(${(perdaT / tot * 100).toFixed(1).replace('.', ',')}%)</small>` : ''}</td><td></td><td></td></tr></table></div>
+      <div class="row" style="gap:10px;flex-wrap:wrap;margin-top:10px;align-items:flex-end"><div><label>Ordem nº</label><b style="display:block;padding:8px 0">OP ${proxOP()}</b></div><div><label>Lote</label><input id="opL" value="${esc(EB.lote ?? loteDe('L'))}" style="width:130px"></div>
+       <div><label>Validade</label><input type="date" id="opV" value="${EB.valid ?? (diasValidade() ? somaDias(diasValidade()) : '')}"></div><div style="flex:1;min-width:180px"><label>Observação</label><input id="opO" value="${esc(EB.obsOP || '')}" placeholder="Ex.: forno 2, massa mais úmida" style="width:100%"></div></div></div>
      ${mats.length ? `<div class="panel"><h3>Embalagem e rótulo</h3><p class="psub">Uma embalagem e um rótulo do sabor por brownie bom. Ajuste se usou a mais (rasgou, colou torto). Sai do depósito Materiais.</p>
       <table class="dped"><tr><th>Material</th><th>Usa</th><th style="text-align:right">Tem</th><th style="text-align:right">Sobra / falta</th></tr>${mats.map(m => `<tr><td>${esc(m.p.nome)}</td><td><input type="number" min="0" step="1" class="opMat" data-k="${m.k}" value="${EB.mat[m.k] ?? ''}" placeholder="${m.q}" style="width:80px"></td><td style="text-align:right">${fq3(m.tem)}</td><td style="text-align:right;color:${m.falta ? 'var(--t-bad)' : 'var(--t-ok)'}"><b>${m.falta ? '−' + fq3(m.falta) : '+' + fq3(m.tem - m.q)}</b></td></tr>`).join('')}</table></div>` : ''}
      <div class="panel"><h3>Insumos que vão ser usados</h3>${faltam.length ? `<p style="color:var(--t-bad);font-size:13px">Falta ${faltam.length} insumo${faltam.length > 1 ? 's' : ''} no depósito Insumos: ${faltam.map(l => esc(l.p?.nome || l.cod)).join(', ')}.${faltam.some(l => l.cod === COD_RECHEIO) ? ' Produza o recheio de beijinho lá em cima antes.' : ''} Dá para produzir assim mesmo (o saldo fica negativo) ou comprar antes em Sugestão de compras.</p>` : '<p class="psub">Tem tudo no depósito Insumos.</p>'}
       ${tabIns(linhas)}
-      <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn pri" id="opOk" ${tot ? '' : 'disabled'}>🍫 Produzir · entram ${totB} brownies${perdaT ? ` (${perdaT} de perda)` : ''}</button></div></div>`;
+      <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn pri" id="opOk" ${tot ? '' : 'disabled'}>🍫 Produzir · entram ${totB} brownies${perdaT ? ` (${perdaT} de perda)` : ''}</button></div></div>${historicoOPsHtml()}`;
     document.querySelectorAll('.opF').forEach(i => i.onchange = () => { EB.formas[i.dataset.c] = Math.max(0, +i.value || 0); desenha(); });
     document.querySelectorAll('.opB').forEach(i => i.onchange = () => { EB.bons[i.dataset.c] = i.value === '' ? '' : Math.max(0, Math.round(+i.value || 0)); desenha(); });
     document.querySelectorAll('.opM').forEach(i => i.onchange = () => { EB.motP[i.dataset.c] = i.value; });
+    $('#opL').onchange = e => EB.lote = e.target.value; $('#opV').onchange = e => EB.valid = e.target.value; $('#opO').onchange = e => EB.obsOP = e.target.value;
+    document.querySelectorAll('.opVer').forEach(b => b.onclick = () => verOP(b.dataset.id));
     document.querySelectorAll('.opMat').forEach(i => i.onchange = () => { EB.mat[i.dataset.k] = i.value === '' ? '' : Math.max(0, Math.round(+i.value || 0)); desenha(); });
     if ($('#recG')) $('#recG').onchange = e => { EB.recG = e.target.value === '' ? '' : Math.max(0, Math.round(+e.target.value || 0)); desenha(); };
     if ($('#recSug')) $('#recSug').onclick = () => { EB.recG = gSug; desenha(); };
@@ -5196,16 +5235,23 @@ function ebProd() {
       if (!confirm(`Produzir ${fq3(gProd)} g de recheio de beijinho?\n\nSai do Bling: ${linhasRec.length} insumos do depósito Insumos.\nEntra: ${fq3(gProd)} g de Recheio de beijinho no depósito Insumos.`)) return;
       $('#recOk').disabled = true;
       try { await lancarEB([...linhasRec.filter(l => l.p).map(l => ({ p: l.p, dep: dIns, op: 'S', qtd: l.q, obs: 'consumo do recheio de beijinho' })), { p: pRec, dep: dIns, op: 'E', qtd: gProd, custo: Math.round(custoGRecheio() * 10000) / 10000 || undefined, obs: 'recheio produzido' }], 'Produção recheio ' + dstr(new Date().toISOString()));
+        const num = proxOP(); await salvarOPs([{ id: 'OP-' + num, num, tipo: 'recheio', em: new Date().toISOString(), quem: S.eu?.nome || '', lote: loteDe('R'), gramas: gProd,
+          insumos: linhasRec.filter(l => l.p).map(l => ({ cod: l.cod, nome: l.p.nome, qtd: l.q, un: unidCod(l.cod) })), custo: Math.round(linhasRec.reduce((a, l) => a + (l.p ? l.q * custoEB(l.p) : 0), 0) * 100) / 100 }, ...(S.base.regras.producoes || [])].slice(0, 500)).catch(() => { });
         EB.recG = ''; toast(`Recheio lançado: ${fq3(gProd)} g`); EB.tab = 'prod'; await telaEstoque(); }
       catch (e) { $('#recOk').disabled = false; toast(e.message); } };
     $('#opOk').onclick = async () => { const pS = sab.filter(p => qt[p.cod]);
       if (!confirm(`Produzir?\n\n${pS.map(p => `${p.nome}: ${bons(p.cod)} bons${qt[p.cod] - bons(p.cod) ? ` (perda ${qt[p.cod] - bons(p.cod)})` : ''}`).join('\n')}\n\nSai do Bling: ${linhas.length} insumos do depósito Insumos${mats.filter(m => m.q > 0).map(m => `, ${m.q} ${m.p.nome.toLowerCase()}`).join('')}. Entra: ${totB} brownies em Produtos para venda.`)) return;
-      $('#opOk').disabled = true; const dV = depDe('Produtos para venda'), quando = dstr(new Date().toISOString()), op = 'Produção ' + quando;
+      $('#opOk').disabled = true; const num = proxOP(), opId = 'OP-' + num, lote = ($('#opL').value || '').trim() || loteDe('L'), validade = $('#opV').value || null;
+      const dV = depDe('Produtos para venda'), quando = dstr(new Date().toISOString()), op = `Produção OP ${num} · lote ${lote}`;
       try { await lancarEB([...linhas.filter(l => l.p).map(l => ({ p: l.p, dep: dIns, op: 'S', qtd: l.q, obs: 'consumo da produção' })), ...mats.filter(m => m.q > 0).map(m => ({ p: m.p, dep: m.dep, op: 'S', qtd: m.q, obs: m.rotulo.toLowerCase() + ' da produção' })), ...pS.filter(p => bons(p.cod) > 0).map(p => ({ p, dep: dV, op: 'E', qtd: bons(p.cod), custo: custoEB(p) || undefined, obs: 'produzido' }))], op);
-        const prodLog = [{ em: new Date().toISOString(), quem: S.eu?.nome || '', itens: Object.fromEntries(pS.map(p => [p.cod, { esperado: qt[p.cod], bons: bons(p.cod) }])) }, ...(S.base.regras.producoes || [])].slice(0, 500);
-        await db.salvarRegra('producoes', prodLog).catch(() => { }); S.base.regras.producoes = prodLog;
-        for (const p of pS) { const pd = qt[p.cod] - bons(p.cod); if (pd > 0) await registrarPerda({ origem: 'produção', motivo: EB.motP[p.cod] || MOTIVOS_PERDA[0], itens: [{ cod: p.cod, nome: p.nome, qtd: pd, custo: custoEB(p) }] }).catch(() => { }); }
-        EB.bons = {}; EB.motP = {}; EB.mat = {}; toast(`Produção lançada: ${totB} brownies${perdaT ? ` · ${perdaT} de perda registrada` : ''}`); EB.tab = 'lanc'; await telaEstoque(); }
+        const prodLog = [{ id: opId, num, tipo: 'brownie', em: new Date().toISOString(), quem: S.eu?.nome || '', lote, validade, obs: ($('#opO').value || '').trim(),
+          itens: Object.fromEntries(pS.map(p => [p.cod, { nome: p.nome, esperado: qt[p.cod], bons: bons(p.cod), motivo: qt[p.cod] - bons(p.cod) ? EB.motP[p.cod] || MOTIVOS_PERDA[0] : '' }])),
+          materiais: mats.filter(m => m.q > 0).map(m => ({ cod: m.p.cod, nome: m.p.nome, qtd: m.q })), insumos: linhas.filter(l => l.p).map(l => ({ cod: l.cod, nome: l.p.nome, qtd: l.q, un: unidCod(l.cod) })),
+          custo: Math.round(linhas.reduce((a, l) => a + (l.p ? l.q * custoEB(l.p) : 0), 0) * 100) / 100 }, ...(S.base.regras.producoes || [])].slice(0, 500);
+        await salvarOPs(prodLog).catch(() => { });
+        if (validade) { const dd = Math.round((new Date(validade + 'T12:00') - new Date(hojeISO() + 'T12:00')) / 864e5); if (dd > 0 && dd !== diasValidade()) db.salvarRegra('prod_validade_dias', dd).then(() => S.base.regras.prod_validade_dias = dd).catch(() => { }); }
+        for (const p of pS) { const pd = qt[p.cod] - bons(p.cod); if (pd > 0) await registrarPerda({ origem: 'produção', op: opId, lote, motivo: EB.motP[p.cod] || MOTIVOS_PERDA[0], itens: [{ cod: p.cod, nome: p.nome, qtd: pd, custo: custoEB(p) }] }).catch(() => { }); }
+        EB.bons = {}; EB.motP = {}; EB.mat = {}; EB.lote = EB.valid = EB.obsOP = undefined; toast(`OP ${num} lançada: ${totB} brownies${perdaT ? ` · ${perdaT} de perda registrada` : ''}`); EB.tab = 'prod'; await telaEstoque(); }
       catch (e) { $('#opOk').disabled = false; toast(e.message); } };
   };
   desenha();
@@ -5218,22 +5264,26 @@ function modalPerdaEB(p) {
   modal(`<h3 style="margin-top:0">Registrar perda</h3><p class="psub" style="margin-top:0">Dá baixa no Bling e fica no registro de perdas. Marque só o que se perdeu: o produto, a embalagem, o rótulo ou tudo junto.</p>
    <div style="overflow-x:auto"><table class="dped"><tr><th>Produto</th><th>Qtd.</th><th>Depósito</th><th></th></tr><tbody id="pdItens">${linha({ id: p0?.id, dep: p0 ? depPadraoDe(p0) : '' }, 0)}</tbody></table></div>
    <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"><button class="mini" id="pdAdd">+ outro produto</button>${emb ? '<button class="mini" id="pdEmb">+ embalagem junto</button>' : ''}${rot ? '<button class="mini" id="pdRot">+ rótulo junto</button>' : ''}</div>
+   <label>Ordem de produção (lote) <small style="color:var(--mute)">· obrigatório quando perde brownie</small></label><select id="pdOP"><option value="">— nenhuma (só material) —</option>${opsLista().filter(o => o.tipo !== 'recheio').slice(0, 40).map(o => `<option value="${esc(o.id)}">${o.num ? 'OP ' + o.num : 'Produção'} · ${dstr(o.em)} · lote ${esc(o.lote || '—')}${o.validade ? ' · val. ' + dstr(o.validade + 'T12:00') : ''} · ${Object.keys(o.itens || {}).join(', ')}</option>`).join('')}</select>
    <label>Motivo</label><select id="pdM">${MOTIVOS_PERDA.map(m => `<option>${m}</option>`).join('')}</select><label>Observação</label><input id="pdObs" style="width:100%" placeholder="Ex.: caixa caiu no carro, cliente devolveu vencido">
    <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="pdOk">Registrar perda</button></div>`);
-  const ligar = () => { document.querySelectorAll('#pdItens .pdX').forEach(b => b.onclick = () => b.closest('tr').remove()); document.querySelectorAll('#pdItens .pdP').forEach(sel => sel.onchange = () => { const pp = EB.prods.find(x => String(x.id) === sel.value); if (pp) sel.closest('tr').querySelector('.pdD').value = depPadraoDe(pp); }); };
+  let opMexeu = false; const sugOP = () => { if (opMexeu) return; const pp = EB.prods.find(x => String(x.id) === document.querySelector('#pdItens .pdP')?.value); const o = pp && opsLista().find(o => o.tipo !== 'recheio' && o.itens?.[pp.cod]); $('#pdOP').value = o ? o.id : ''; };
+  const ligar = () => { document.querySelectorAll('#pdItens .pdX').forEach(b => b.onclick = () => b.closest('tr').remove()); document.querySelectorAll('#pdItens .pdP').forEach(sel => sel.onchange = () => { const pp = EB.prods.find(x => String(x.id) === sel.value); if (pp) sel.closest('tr').querySelector('.pdD').value = depPadraoDe(pp); sugOP(); }); };
+  $('#pdOP').onchange = () => opMexeu = true; setTimeout(sugOP);
   const qtd1 = () => +document.querySelector('#pdItens .pdQ')?.value || '';
   const add = pp => { $('#pdItens').insertAdjacentHTML('beforeend', linha({ id: pp?.id, dep: pp ? depPadraoDe(pp) : '', q: pp && pp !== p0 ? qtd1() : '' }, Date.now())); ligar(); };
   $('#pdAdd').onclick = () => add(null); if ($('#pdEmb')) $('#pdEmb').onclick = () => add(emb); if ($('#pdRot')) $('#pdRot').onclick = () => add(rotDe()); ligar();
   $('#pdOk').onclick = async () => { const its = [...document.querySelectorAll('#pdItens tr')].map(tr => ({ p: EB.prods.find(x => String(x.id) === tr.querySelector('.pdP').value), q: +tr.querySelector('.pdQ').value, dep: +tr.querySelector('.pdD').value })).filter(x => x.p && x.q > 0);
-    if (!its.length) return toast('Informe o produto e a quantidade perdida'); const mot = $('#pdM').value, obs = $('#pdObs').value.trim(); $('#pdOk').disabled = true;
-    try { await lancarEB(its.map(x => ({ p: x.p, dep: x.dep, op: 'S', qtd: x.q, obs: 'perda: ' + mot + (obs ? ' · ' + obs : '') })), 'Perda');
-      await registrarPerda({ origem: 'estoque', motivo: mot, obs, itens: its.map(x => ({ cod: x.p.cod, nome: x.p.nome, qtd: x.q, custo: custoEB(x.p) })) }); fecharModal(); toast('Perda registrada e baixada no Bling'); await telaEstoque(); }
+    if (!its.length) return toast('Informe o produto e a quantidade perdida'); const mot = $('#pdM').value, obs = $('#pdObs').value.trim(), opId = $('#pdOP').value, opS = opsLista().find(o => o.id === opId);
+    if (!opId && its.some(x => grupoCod(x.p.cod) === 'Produtos para venda')) return toast('Escolha a ordem de produção (lote) do brownie perdido'); $('#pdOk').disabled = true;
+    try { await lancarEB(its.map(x => ({ p: x.p, dep: x.dep, op: 'S', qtd: x.q, obs: 'perda: ' + mot + (obs ? ' · ' + obs : '') })), 'Perda' + (opS ? ` · OP ${opS.num || ''} lote ${opS.lote || ''}` : ''));
+      await registrarPerda({ origem: 'estoque', ...(opId ? { op: opId, lote: opS?.lote || '' } : {}), motivo: mot, obs, itens: its.map(x => ({ cod: x.p.cod, nome: x.p.nome, qtd: x.q, custo: custoEB(x.p) })) }); fecharModal(); toast('Perda registrada e baixada no Bling'); await telaEstoque(); }
     catch (e) { $('#pdOk').disabled = false; toast(e.message); } };
 }
 // quadro de perdas (mês atual): % sobre o produzido, R$ perdido, por produto e por motivo
 function perdasHtml() {
   const ini = new Date(); ini.setDate(1); ini.setHours(0, 0, 0, 0);
-  const ps = (S.base.regras.perdas || []).filter(x => new Date(x.em) >= ini), prods = (S.base.regras.producoes || []).filter(x => new Date(x.em) >= ini);
+  const ps = (S.base.regras.perdas || []).filter(x => new Date(x.em) >= ini), prods = (S.base.regras.producoes || []).filter(x => new Date(x.em) >= ini && x.tipo !== 'recheio');
   const produzido = prods.reduce((a, x) => a + Object.values(x.itens || {}).reduce((b, i) => b + (+i.esperado || 0), 0), 0);
   const porProd = {}, porMot = {}; let val = 0, unVenda = 0;
   ps.forEach(x => (x.itens || []).forEach(i => { const v = (+i.qtd || 0) * (+i.custo || 0); val += v; const e = porProd[i.cod] = porProd[i.cod] || { nome: i.nome, q: 0, v: 0 }; e.q += +i.qtd || 0; e.v += v; porMot[x.motivo] = (porMot[x.motivo] || 0) + v; if (grupoCod(i.cod) === 'Produtos para venda') unVenda += +i.qtd || 0; }));
