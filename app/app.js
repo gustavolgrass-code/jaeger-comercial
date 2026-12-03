@@ -4976,22 +4976,67 @@ function desenharEB() {
   ({ painel: ebPainel, saldos: ebSaldos, lanc: ebLanc, compras: ebCompras, forn: ebForn, prod: ebProd, sug: ebSug, conf: ebConf })[EB.tab]();
 }
 // ---------- Painel ----------
+// estoque de cada lote: o saldo de cada sabor em Produtos para venda é distribuído do lote mais novo para o mais antigo (o mais antigo sai primeiro)
+function estoquePorLote() {
+  const dV = depDe('Produtos para venda'), ops = opsLista().filter(o => o.tipo !== 'recheio').sort((a, b) => String(b.em).localeCompare(String(a.em)));
+  const cods = Object.keys(ROTULO_SABOR).filter(c => EB.prods.some(p => p.cod === c)), res = ops.map(o => ({ o, q: {}, cap: 0 })), semLote = {};
+  cods.forEach(cod => { const p = EB.prods.find(x => x.cod === cod); let rest = Math.max(0, p ? EB.saldo[p.id]?.[dV] || 0 : 0);
+    res.forEach(r => { const it = r.o.itens?.[cod]; if (!it) return; const perdeu = perdasDaOP(r.o.id).filter(x => x.origem !== 'produção').reduce((a, x) => a + (x.itens || []).filter(i => i.cod === cod).reduce((b, i) => b + (+i.qtd || 0), 0), 0);
+      const q = Math.min(Math.max(0, (+it.bons || 0) - perdeu), rest); r.q[cod] = q; r.cap += +it.bons || 0; rest -= q; });
+    if (rest > 0) semLote[cod] = rest; });
+  return { cods, res, semLote };
+}
+const diasAte = v => v ? Math.round((new Date(v + 'T12:00') - new Date(hojeISO() + 'T12:00')) / 864e5) : null;
+function lotesHtml() {
+  const { cods, res, semLote } = estoquePorLote(), nomeC = c => (EB.prods.find(p => p.cod === c)?.nome || c).replace(/^Brownie /, '');
+  const vivos = res.filter(r => cods.some(c => r.q[c] > 0)), semT = Object.values(semLote).reduce((a, b) => a + b, 0);
+  if (!vivos.length && !semT) return `<div class="panel"><h3>Estoque por lote</h3><p class="empty">Sem brownies em estoque${res.length ? '' : ' e nenhuma ordem de produção'}.</p></div>`;
+  const cor = d => d == null ? 'inherit' : d < 0 ? 'var(--t-bad)' : d <= 15 ? 'var(--car-d)' : 'var(--t-ok)';
+  return `<div class="panel" style="overflow-x:auto"><h3>Estoque por lote</h3><p class="psub">Saldo de Produtos para venda distribuído por lote, considerando que o lote mais antigo sai primeiro. Perdas lançadas no lote já descontadas.</p>
+   <div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:10px">${vivos.map(r => { const t = cods.reduce((a, c) => a + (r.q[c] || 0), 0), d = diasAte(r.o.validade);
+     return `<div class="kpi" style="min-width:190px;flex:1;border-left:4px solid ${cor(d)}"><small>${esc(r.o.lote || 'sem lote')} · ${r.o.num ? 'OP ' + r.o.num : ''}</small><b>${t} <small style="font-size:13px;font-weight:400">brownies</small></b>
+      <small class="sub">produzido ${dstr(r.o.em)} · ${r.o.validade ? `vence ${dstr(r.o.validade + 'T12:00')} <b style="color:${cor(d)}">${d < 0 ? 'vencido' : `(${d} dias)`}</b>` : 'sem validade'}</small>
+      <small class="sub">${r.cap ? Math.round(t / r.cap * 100) + '% do lote ainda em estoque' : ''}</small></div>`; }).join('')}</div>
+   <table class="dped"><tr><th>Lote</th><th>Produção</th><th>Validade</th>${cods.map(c => `<th style="text-align:right">${esc(nomeC(c))}</th>`).join('')}<th style="text-align:right">Total</th></tr>
+    ${vivos.map(r => { const d = diasAte(r.o.validade); return `<tr><td><b>${esc(r.o.lote || '—')}</b></td><td>${dstr(r.o.em)}</td><td style="color:${cor(d)}">${r.o.validade ? dstr(r.o.validade + 'T12:00') + ` · ${d < 0 ? 'vencido' : d + 'd'}` : '—'}</td>${cods.map(c => `<td style="text-align:right">${r.q[c] || '·'}</td>`).join('')}<td style="text-align:right"><b>${cods.reduce((a, c) => a + (r.q[c] || 0), 0)}</b></td></tr>`; }).join('')}
+    ${semT ? `<tr style="color:var(--mute)"><td>Sem lote</td><td colspan="2"><small>estoque anterior às ordens de produção</small></td>${cods.map(c => `<td style="text-align:right">${semLote[c] || '·'}</td>`).join('')}<td style="text-align:right">${semT}</td></tr>` : ''}</table></div>`;
+}
+// quantas formas de cada sabor dá para produzir só com o que tem no depósito Insumos (o recheio de beijinho pronto conta)
+function capacidadeHtml() {
+  const c = custosCfg(), rend = +c.receitas.find(r => r.id === 'massa')?.rend || 30, dIns = depDe('Insumos'), pRec = EB.prods.find(x => x.cod === COD_RECHEIO);
+  const ls = EB.prods.filter(p => c.sabores[p.cod]).map(p => { const cons = consumoProducao({ [p.cod]: rend }, !!pRec); let min = Infinity, lim = '';
+    Object.entries(cons).forEach(([cod, q]) => { const pi = EB.prods.find(x => x.cod === cod); if (!pi || !q) return; const f = Math.floor(Math.max(0, EB.saldo[pi.id]?.[dIns] || 0) / q + 1e-9); if (f < min) { min = f; lim = pi.nome; } });
+    return { p, f: min === Infinity ? 0 : min, lim }; });
+  return `<div class="panel"><h3>Dá para produzir agora</h3><p class="psub">Com os insumos do depósito Insumos, cada sabor sozinho (os sabores dividem a massa)</p><table class="dped"><tr><th>Sabor</th><th style="text-align:right">Formas</th><th style="text-align:right">Brownies</th><th>Acaba primeiro</th></tr>
+   ${ls.map(x => `<tr><td>${esc(x.p.nome)}</td><td style="text-align:right"><b style="color:${x.f < 4 ? 'var(--t-bad)' : 'inherit'}">${x.f}</b></td><td style="text-align:right">${x.f * rend}</td><td><small>${esc(x.lim)}</small></td></tr>`).join('')}</table></div>`;
+}
 function ebPainel() {
   const ps = EB.prods, val = p => Math.max(0, saldoTot(p)) * custoEB(p), tot = ps.reduce((a, p) => a + val(p), 0);
   const porDep = EB.deps.map(d => ({ d, v: ps.reduce((a, p) => a + Math.max(0, EB.saldo[p.id]?.[d.id] || 0) * custoEB(p), 0), n: ps.filter(p => (EB.saldo[p.id]?.[d.id] || 0) > 0).length })).filter(x => x.n || x.v);
   const abaixo = ps.filter(p => minimoDe(p) > 0 && saldoTot(p) < minimoDe(p)), neg = ps.filter(p => saldoTot(p) < 0), zer = ps.filter(p => saldoTot(p) === 0);
-  // cobertura dos produtos de venda: saldo ÷ venda por dia (últimos 30 dias)
+  // vendas dos últimos 30 dias
   const vendas = {}; if (PV.dados) { const ini = new Date(Date.now() - 30 * DIA); PV.dados.pedidos.filter(o => o.data >= ini).forEach(o => (o.itens || []).forEach(i => vendas[i.cod] = (vendas[i.cod] || 0) + i.q)); }
   else db.painelDados().then(raw => { PV.dados = prepararPainel(raw); PV.t = Date.now(); if (EB.tab === 'painel' && $('#ebCorpo')) ebPainel(); }).catch(() => { });
   const venda = ps.filter(p => grupoCod(p.cod) === 'Produtos para venda' && (saldoTot(p) || vendas[p.cod]));
-  $('#ebCorpo').innerHTML = `<div class="kpis"><div class="kpi"><small>Valor em estoque</small><b>${brl(tot)}</b><small class="sub">${ps.filter(p => saldoTot(p) > 0).length} produtos com saldo</small></div>
-     <div class="kpi"><small>Abaixo do mínimo</small><b style="color:${abaixo.length ? 'var(--t-bad)' : 'inherit'}">${abaixo.length}</b><small class="sub">${ps.filter(p => minimoDe(p) > 0).length ? ps.filter(p => minimoDe(p) > 0).length + ' produtos com mínimo definido' : 'defina o mínimo em Saldos'}</small></div>
-     <div class="kpi"><small>Zerados</small><b>${zer.length}</b><small class="sub">de ${ps.length} produtos</small></div>
-     <div class="kpi"><small>Negativos</small><b style="color:${neg.length ? 'var(--t-bad)' : 'inherit'}">${neg.length}</b><small class="sub">${neg.length ? 'saída sem entrada: confira' : 'nenhum'}</small></div></div>
+  const dV = depDe('Produtos para venda'), sabs = ps.filter(p => ROTULO_SABOR[p.cod]), prontos = sabs.reduce((a, p) => a + Math.max(0, EB.saldo[p.id]?.[dV] || 0), 0), vend30 = sabs.reduce((a, p) => a + (vendas[p.cod] || 0), 0), porDia = vend30 / 30;
+  const ini = new Date(); ini.setDate(1); ini.setHours(0, 0, 0, 0); const opsMes = opsLista().filter(o => o.tipo !== 'recheio' && new Date(o.em) >= ini), prodMes = opsMes.reduce((a, o) => a + Object.values(o.itens || {}).reduce((b, i) => b + (+i.bons || 0), 0), 0);
+  const { res } = estoquePorLote(), venc15 = res.filter(r => { const d = diasAte(r.o.validade); return d != null && d <= 15 && Object.values(r.q).some(q => q > 0); }), qVenc = venc15.reduce((a, r) => a + Object.values(r.q).reduce((b, q) => b + q, 0), 0);
+  const vIns = porDep.find(x => /insumo/i.test(x.d.nome))?.v || 0, vVenda = porDep.find(x => /venda/i.test(x.d.nome))?.v || 0;
+  const kpi = (t, v, sub, cor) => `<div class="kpi"><small>${t}</small><b${cor ? ` style="color:${cor}"` : ''}>${v}</b><small class="sub">${sub}</small></div>`;
+  $('#ebCorpo').innerHTML = `<div class="kpis">${kpi('Brownies prontos', prontos, porDia ? `≈ ${Math.round(prontos / porDia)} dias de venda` : 'em Produtos para venda')}
+     ${kpi('Vendidos em 30 dias', vend30, porDia ? porDia.toFixed(1).replace('.', ',') + ' por dia' : 'carregando vendas…')}
+     ${kpi('Produzidos no mês', prodMes, `${opsMes.length} ordem${opsMes.length === 1 ? '' : 's'} de produção`)}
+     ${kpi('Vencendo em 15 dias', qVenc, venc15.length ? venc15.map(r => r.o.lote).join(', ') : 'nenhum lote', qVenc ? 'var(--car-d)' : '')}</div>
+    <div class="kpis">${kpi('Valor em estoque', brl(tot), `${ps.filter(p => saldoTot(p) > 0).length} produtos com saldo`)}${kpi('Em insumos', brl(vIns), `brownies prontos: ${brl(vVenda)}`)}
+     ${kpi('Abaixo do mínimo', abaixo.length, ps.filter(p => minimoDe(p) > 0).length ? ps.filter(p => minimoDe(p) > 0).length + ' com mínimo definido' : 'defina o mínimo em Saldos', abaixo.length ? 'var(--t-bad)' : '')}
+     ${kpi('Zerados / negativos', `${zer.length} / ${neg.length}`, neg.length ? 'saída sem entrada: confira' : `de ${ps.length} produtos`, neg.length ? 'var(--t-bad)' : '')}</div>
+    ${lotesHtml()}
+    <div class="pgrid"><div class="panel"><h3>Produtos de venda · cobertura</h3><p class="psub">Quantos dias o estoque dura pela venda dos últimos 30 dias</p><table class="dped"><tr><th>Produto</th><th style="text-align:right">Estoque</th><th style="text-align:right">Venda/dia</th><th style="text-align:right">Dura</th></tr>
+      ${venda.map(p => { const vd = (vendas[p.cod] || 0) / 30, d = vd ? saldoTot(p) / vd : null; return `<tr><td>${esc(p.nome)}</td><td style="text-align:right">${fq3(saldoTot(p))}</td><td style="text-align:right">${vd ? vd.toFixed(1).replace('.', ',') : '—'}</td><td style="text-align:right"><b style="color:${d == null ? 'inherit' : d < 7 ? 'var(--t-bad)' : d < 14 ? 'var(--car-d)' : 'var(--t-ok)'}">${d == null ? '—' : Math.round(d) + ' dias'}</b></td></tr>`; }).join('')}</table></div>
+     ${capacidadeHtml()}</div>
     ${perdasHtml()}
     <div class="pgrid"><div class="panel"><h3>Valor por depósito</h3>${porDep.map(x => `<div class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)"><span>${esc(x.d.nome)} <small style="color:var(--mute)">· ${x.n} produtos</small></span><b>${brl(x.v)}</b></div>`).join('') || '<p class="empty">Sem saldo.</p>'}</div>
-     <div class="panel"><h3>Produtos de venda · cobertura</h3><p class="psub">Quantos dias o estoque dura pela venda dos últimos 30 dias</p><table class="dped"><tr><th>Produto</th><th style="text-align:right">Estoque</th><th style="text-align:right">Venda/dia</th><th style="text-align:right">Dura</th></tr>
-      ${venda.map(p => { const vd = (vendas[p.cod] || 0) / 30, d = vd ? saldoTot(p) / vd : null; return `<tr><td>${esc(p.nome)}</td><td style="text-align:right">${fq3(saldoTot(p))}</td><td style="text-align:right">${vd ? vd.toFixed(1).replace('.', ',') : '—'}</td><td style="text-align:right"><b style="color:${d == null ? 'inherit' : d < 7 ? 'var(--t-bad)' : d < 14 ? 'var(--car-d)' : 'var(--t-ok)'}">${d == null ? '—' : Math.round(d) + ' dias'}</b></td></tr>`; }).join('')}</table></div></div>
+     <div class="panel"><h3>Últimas produções</h3>${opsLista().sort((a, b) => String(b.em).localeCompare(String(a.em))).slice(0, 5).map(o => `<div class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)"><span>${o.num ? 'OP ' + o.num : ''} · ${dstr(o.em)} · ${o.tipo === 'recheio' ? 'recheio' : esc(o.lote || '')} <small style="color:var(--mute)">· ${esc(equipeTxt(o))}</small></span><b>${o.tipo === 'recheio' ? fq3(o.gramas || 0) + ' g' : Object.values(o.itens || {}).reduce((a, i) => a + (+i.bons || 0), 0) + ' un.'}</b></div>`).join('') || '<p class="empty">Nenhuma ainda.</p>'}</div></div>
     ${abaixo.length || neg.length ? `<div class="panel"><h3>Precisa de atenção</h3><table class="dped"><tr><th>Produto</th><th>Depósito</th><th style="text-align:right">Saldo</th><th style="text-align:right">Mínimo</th><th></th></tr>${[...neg, ...abaixo.filter(p => !neg.includes(p))].map(p => `<tr><td>${esc(p.nome)}</td><td>${esc(grupoCod(p.cod))}</td><td style="text-align:right;color:${saldoTot(p) < 0 ? 'var(--t-bad)' : 'inherit'}">${fq3(saldoTot(p))} ${unidCod(p.cod)}</td><td style="text-align:right">${minimoDe(p) ? fq3(minimoDe(p)) : '—'}</td><td><button class="mini" data-ebl="${p.id}">Lançar</button></td></tr>`).join('')}</table></div>` : ''}`;
   document.querySelectorAll('[data-ebl]').forEach(b => b.onclick = () => modalLancEB(EB.prods.find(p => String(p.id) === b.dataset.ebl)));
   if ($('#ebPerda')) $('#ebPerda').onclick = () => modalPerdaEB(null);
