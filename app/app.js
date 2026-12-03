@@ -2177,6 +2177,32 @@ function painelExpositores() {
   $('#exNovo').onclick = async () => { const cap = parseInt(prompt('Capacidade do novo expositor (unidades)?'), 10); if (!(cap > 0)) return; const custo = parseFloat(String(prompt('Custo (R$)?') || '').replace(',', '.'));
     try { const n = await db.criarExpositor({ nome: `${cap} unidades`, capacidade: cap, custo: isFinite(custo) ? custo : null }); S.base.expositores.push(n); S.base.expositores.sort((a, b) => a.capacidade - b.capacidade); toast('Expositor criado'); painelExpositores(); } catch (e) { erro(e); } };
 }
+// frete por nossa conta → conta a pagar da transportadora (o Bling lança quando o pedido vai para o Bling)
+async function painelFrete() {
+  const el = document.getElementById('fretePanel'); if (!el) return; el.innerHTML = '<h3>Frete por nossa conta</h3><small style="color:var(--mute)">carregando…</small>';
+  try { await finCadastros(); } catch (e) { }
+  const cfg = S.base.regras.frete_cfg || {}, mapa = S.base.regras.frete_contas || {};
+  let peds = []; try { peds = await db.pedidosFreteNosso('2026-11-01'); } catch (e) { }
+  const falta = peds.filter(o => o.bling_id && !mapa[o.id]);
+  el.innerHTML = `<h3>Frete por nossa conta</h3><p style="color:var(--soft);margin-top:0">Quando a entrega terceirizada é por nossa conta, o app cria no Bling uma <b>conta a pagar</b> para a transportadora, com o valor do frete (e atualiza se o pedido for editado).</p>
+   <div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end"><div style="flex:1;min-width:240px"><label>Transportadora (cadastro no Bling)</label><div class="mbusca"><input id="frQ" value="${esc(cfg.contato_nome || '')}" placeholder="Digite o nome e escolha" autocomplete="off"><div class="sugs" id="frS"></div></div><input type="hidden" id="frId" value="${esc(cfg.contato_id || '')}"></div>
+    <div style="flex:1;min-width:200px"><label>Categoria</label><select id="frCat">${opcoes(catsDo('pagar', cfg.categoria_id), cfg.categoria_id || (catsDo('pagar').find(c => /frete|transport|log[ií]st/i.test(c.descricao || ''))?.id || ''), '— sem categoria —')}</select></div>
+    <div><label>Vence quantos dias depois do pedido</label><input type="number" min="0" id="frDias" value="${cfg.dias ?? 0}" style="width:90px"></div>
+    <div style="flex:1;min-width:180px"><label>Conta financeira <small>(opcional)</small></label><select id="frPort">${opcoes(FIN.contas || [], cfg.portador_id || '', '— nenhuma —')}</select></div><button class="btn pri" id="frSalvar">Salvar</button></div>
+   ${falta.length ? `<p style="margin:14px 0 6px"><b>${falta.length} pedido${falta.length > 1 ? 's' : ''} com frete por nossa conta sem conta a pagar:</b></p><table class="dped">${falta.map(o => `<tr><td>Pedido ${esc(String(o.bling_pedido_id || o.numero))}</td><td>${esc(o.pdvs?.nome || '')}</td><td>${dstr(o.criado_em)}</td><td style="text-align:right"><b>${brl(+o.frete)}</b></td></tr>`).join('')}</table>
+     <div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn" id="frLancar" ${cfg.contato_id ? '' : 'disabled title="Escolha e salve a transportadora antes"'}>Lançar essas contas a pagar no Bling</button></div>` : `<p class="psub" style="margin-top:10px">${Object.keys(mapa).length} conta${Object.keys(mapa).length === 1 ? '' : 's'} de frete lançada${Object.keys(mapa).length === 1 ? '' : 's'} pelo app. Nenhum pedido pendente.</p>`}`;
+  let tmr; $('#frQ').oninput = () => { clearTimeout(tmr); $('#frId').value = ''; const q = $('#frQ').value.trim(); if (q.length < 2) { $('#frS').style.display = 'none'; return; }
+    tmr = setTimeout(async () => { try { const r = await finUm('/contatos?pesquisa=' + encodeURIComponent(q) + '&limite=10'); const ls = Array.isArray(r) ? r : [];
+      $('#frS').innerHTML = ls.map(c => `<div data-ci="${c.id}" data-cn="${esc(c.nome)}"><b>${esc(c.nome)}</b>${c.numeroDocumento ? ' <small>' + esc(c.numeroDocumento) + '</small>' : ''}</div>`).join('') || '<div><small>Nada encontrado: cadastre a transportadora no Bling (ou em Estoque → Fornecedores)</small></div>'; $('#frS').style.display = 'block';
+      $('#frS').querySelectorAll('[data-ci]').forEach(d => d.onmousedown = () => { $('#frId').value = d.dataset.ci; $('#frQ').value = d.dataset.cn; $('#frS').style.display = 'none'; }); } catch (e) { } }, 400); };
+  $('#frSalvar').onclick = async () => { if (!$('#frId').value) return toast('Escolha a transportadora na lista');
+    const v = { contato_id: +$('#frId').value, contato_nome: $('#frQ').value.trim(), categoria_id: +$('#frCat').value || null, dias: Math.max(0, +$('#frDias').value || 0), portador_id: +$('#frPort').value || null };
+    try { await db.salvarRegra('frete_cfg', v); S.base.regras.frete_cfg = v; toast('Salvo: os próximos fretes por nossa conta viram conta a pagar'); painelFrete(); } catch (e) { erro(e); } };
+  if ($('#frLancar')) $('#frLancar').onclick = async () => { $('#frLancar').disabled = true; let ok = 0; const avisos = [];
+    for (const o of falta) { try { const r = await db.bling('conta_frete', { pedido_id: o.id }); if (r?.criada || r?.ja) ok++; else if (r?.aviso) avisos.push(r.aviso); } catch (e) { avisos.push(e.message); } }
+    const rg = await db.carregarBase().catch(() => null); if (rg) S.base.regras.frete_contas = rg.regras.frete_contas || {};
+    toast(`${ok} conta${ok === 1 ? '' : 's'} de frete lançada${ok === 1 ? '' : 's'} no Bling`); if (avisos.length) setTimeout(() => alert(avisos.join('\n')), 300); painelFrete(); };
+}
 function painelLogistica() {
   const el = document.getElementById('logPanel'); if (!el) return;
   const P = finPrem(), campo = (k, n, step, u) => `<label>${n}<br><span class="row" style="gap:6px"><input type="number" step="${step}" min="0" class="lgP" data-k="${k}" value="${P[k]}" style="width:100px"> <small>${u}</small></span></label>`;
@@ -2215,12 +2241,13 @@ const pctS2 = v => (Math.round(v * 10000) / 100).toFixed(2).replace('.', ',') + 
 
 function telaRegras() {
   const r = regraAval(), cp = cadPadrao();
-  setTimeout(painelBling, 0); setTimeout(painelCustos, 0); setTimeout(painelLogistica, 0); setTimeout(painelExpositores, 0); setTimeout(painelPortadores, 0); setTimeout(painelTributos, 0);
+  setTimeout(painelBling, 0); setTimeout(painelCustos, 0); setTimeout(painelLogistica, 0); setTimeout(painelFrete, 0); setTimeout(painelExpositores, 0); setTimeout(painelPortadores, 0); setTimeout(painelTributos, 0);
   $('#main').innerHTML = `<section class="view on"><div class="dash">
   <div class="panel" id="custosPanel"></div>
   <div class="panel" id="expPanel"></div>
   <div class="panel" id="portPanel"></div>
   <div class="panel" id="logPanel"></div>
+  <div class="panel" id="fretePanel"></div>
   <div class="panel" id="tribPanel"></div>
   <div class="panel" id="blingPanel"><h3>Integração com o Bling</h3><small style="color:var(--mute)">verificando…</small></div>
   <div class="panel"><h3>Metas do comercial</h3><p style="color:var(--soft);margin-top:0">Aparecem no topo do CRM, com barra de progresso. Os dias de trabalho contam de segunda a sábado.</p>
@@ -3415,7 +3442,8 @@ function editarPedidoModal(o, d, p) {
     try { const r = await db.editarPedido(o.id, { itens, condicao: $('#epF').value, vencimento: $('#epV').value || null });
       let msg = `Pedido editado: ${brl(r.valor)} · ${r.unidades} un.`;
       if (o.bling_id) { try { const ra = await db.bling('atualizar_pedido', { pedido_id: o.id }); estoqueBling(o.id, 'relancar'); msg += ` · atualizado no Bling (nº ${o.bling_pedido_id || o.bling_id})`;
-          if (ra?.contas?.atualizadas) msg += ` · conta${ra.contas.atualizadas > 1 ? 's' : ''} a receber atualizada${ra.contas.atualizadas > 1 ? 's' : ''}`; if (ra?.contas?.aviso) setTimeout(() => alert(ra.contas.aviso), 400); }
+          if (ra?.contas?.atualizadas) msg += ` · conta${ra.contas.atualizadas > 1 ? 's' : ''} a receber atualizada${ra.contas.atualizadas > 1 ? 's' : ''}`; if (ra?.frete?.criada) msg += ' · conta a pagar do frete criada'; else if (ra?.frete?.atualizada) msg += ' · conta do frete atualizada';
+          const av = [ra?.contas?.aviso, ra?.frete?.aviso].filter(Boolean); if (av.length) setTimeout(() => alert(av.join('\n\n')), 400); }
         catch (e) { fecharModal(); await recarregar(); return modal(`<h3>Salvo no app, mas o Bling não aceitou a edição</h3><p style="font-size:13px;color:var(--t-bad)">${esc(e.message)}</p><p style="color:var(--soft)">Se o pedido já foi atendido/faturado no Bling, ele pode não aceitar mudanças. Ajuste por lá ou use "Excluir e refazer".</p><div class="row" style="justify-content:flex-end"><button class="btn pri" onclick="fecharModal()">Ok</button></div>`); } }
       fecharModal(); toast(msg); await recarregar(); if (S.aba === 'pedidos') telaPedidos(); else if (S.aba === 'pedcli') telaPedidosCliente(); }
     catch (e) { $('#epOk').disabled = false; $('#epOk').textContent = 'Salvar'; erro(e); } };
@@ -4871,7 +4899,7 @@ async function enviarAoBling(pedidoId, nome, pago, estoque = true) {
     if (estoque) estoqueBling(pedidoId, 'lancar');
     let pagoTxt = ''; if (!pago) db.bling('contas_pedido', { pedido_id: pedidoId }).then(c => salvarPedFin(pedidoId, { contas: c.contas })).catch(er => console.warn('contas a receber', er));
     if (pago) { try { const { falha, bol, auto } = await baixarNoBling(pedidoId); pagoTxt = falha.length ? `<p style="color:var(--t-bad)">⚠️ Pagamento não baixado no Bling: ${esc(falha[0].erro || '')}. Dá para tentar de novo nos detalhes do pedido.</p>` : `<p style="color:var(--t-ok)">✅ Pagamento registrado: conta a receber lançada no Bling e baixada${bol.length ? ' (o boleto ficou em aberto)' : ''}.</p>`; } catch (e) { await salvarPedFin(pedidoId, { pago_erro: msgBling(e).slice(0, 400) }); pagoTxt = `<p style="color:var(--t-bad)">⚠️ Pagamento não baixado no Bling: ${esc(msgBling(e))}</p>`; } }
-    modal(`<h3>Pedido criado no Bling ✓</h3><p>${esc(nome)} · <b>pedido nº ${esc(r.numero || r.bling_id)}</b>, situação Em aberto.</p>${pagoTxt}<p style="color:var(--soft)">O Moisés já encontra o pedido no Bling para conferir e emitir a nota.</p>${(r.alertas || []).length ? `<p style="color:var(--car-d);font-size:13px">Avisos do Bling: ${esc(JSON.stringify(r.alertas))}</p>` : ''}<div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn pri" onclick="fecharModal()">Ok</button></div>`);
+    modal(`<h3>Pedido criado no Bling ✓</h3><p>${esc(nome)} · <b>pedido nº ${esc(r.numero || r.bling_id)}</b>, situação Em aberto.</p>${pagoTxt}<p style="color:var(--soft)">O Moisés já encontra o pedido no Bling para conferir e emitir a nota.</p>${r.frete?.criada ? `<p style="color:var(--t-ok)">🚚 Conta a pagar do frete (${brl(r.frete.valor)}) lançada no Bling.</p>` : r.frete?.aviso ? `<p style="color:var(--car-d);font-size:13px">🚚 ${esc(r.frete.aviso)}</p>` : ''}${(r.alertas || []).length ? `<p style="color:var(--car-d);font-size:13px">Avisos do Bling: ${esc(JSON.stringify(r.alertas))}</p>` : ''}<div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn pri" onclick="fecharModal()">Ok</button></div>`);
   } catch (e) { modal(`<h3>O Bling não aceitou o pedido</h3><p style="color:var(--soft)">A venda ficou salva no app. Corrija o que o Bling pediu e reenvie pelo perfil do cliente.</p><p style="font-size:13px;color:var(--t-bad)">${esc(e.message)}</p><div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn pri" onclick="fecharModal()">Ok</button></div>`); }
 }
 async function syncBlingAuto() {

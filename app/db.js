@@ -363,3 +363,6 @@ export async function encontradosDosPedidos(peds) {
   const out = {}; Object.entries(visDe).forEach(([pid, vid]) => { if (porVis[vid]) out[pid] = porVis[vid]; }); return out;
 }
 export async function pedidosDasVisitas(ids) { if (!ids.length) return []; return ok(await sb.from('pedidos').select('id, visita_id, pdv_id').in('visita_id', ids)); }
+
+// pedidos com frete por nossa conta (para lançar as contas a pagar do frete)
+export async function pedidosFreteNosso(desde) { return ok(await sb.from('pedidos').select('id, numero, bling_pedido_id, bling_id, frete, criado_em, pdvs(nome)').gt('frete', 0).eq('frete_cobrado', false).gte('criado_em', desde).order('criado_em', { ascending: false })); }

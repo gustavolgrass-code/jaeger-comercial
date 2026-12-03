@@ -612,7 +612,8 @@ async function enviarPedido(pedidoId: string, atualizar = false) { // atualizar:
         throw new Error(`O Bling ficou com R$ ${Number(depois.total).toFixed(2)} em vez de R$ ${quer.toFixed(2)}${sobras.length ? ` · manteve itens que você tirou: ${sobras.join(', ')}` : ''}. Tire esses itens direto no Bling.`); }
       await db.from('pedidos').update({ bling_status: 'enviado', bling_erro: null }).eq('id', pedidoId);
       let contas: any = null; try { contas = await ajustarContasPedido(ped.bling_id, ped.criado_em, parcelas, token); } catch (e) { contas = { aviso: 'Não consegui conferir as contas a receber: ' + (e as Error).message }; }
-      return { ok: true, atualizado: true, bling_id: ped.bling_id, numero: ped.bling_pedido_id, contas };
+      let freteConta: any = null; try { freteConta = await contaFrete(pedidoId, token); } catch (e) { freteConta = { aviso: 'Conta do frete: ' + (e as Error).message }; }
+      return { ok: true, atualizado: true, bling_id: ped.bling_id, numero: ped.bling_pedido_id, contas, frete: freteConta };
     }
     const r = await fetchB(`${API}/pedidos/vendas`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json', 'enable-jwt': '1' }, body: JSON.stringify(corpo) });
     const res = await r.json().catch(() => ({}));
@@ -622,12 +623,44 @@ async function enviarPedido(pedidoId: string, atualizar = false) { // atualizar:
     try { numero = String((await chamar(`/pedidos/vendas/${id}`, token))?.data?.numero ?? ''); } catch { /* sem número */ }
     await db.from('pedidos').update({ bling_id: id, bling_pedido_id: numero, bling_status: 'enviado', bling_erro: null, bling_situacao: 'Em aberto' }).eq('id', pedidoId);
     await db.from('pdvs').update({ bling_contato_id: String(contatoId) }).eq('id', ped.pdvs.id).is('bling_contato_id', null);
-    return { ok: true, bling_id: id, numero, alertas: res?.data?.alertas ?? [], enviado: corpo };
+    let freteConta: any = null; if (frete > 0 && !freteCobrado) { try { freteConta = await contaFrete(pedidoId, token); } catch (e) { freteConta = { aviso: 'Conta do frete: ' + (e as Error).message }; } }
+    return { ok: true, bling_id: id, numero, alertas: res?.data?.alertas ?? [], enviado: corpo, frete: freteConta };
   } catch (e) {
     if (!atualizar) await db.from('pedidos').update({ bling_status: 'erro', bling_erro: String((e as Error).message).slice(0, 900) }).eq('id', pedidoId);
     else await db.from('pedidos').update({ bling_erro: 'Edição não foi para o Bling: ' + String((e as Error).message).slice(0, 860) }).eq('id', pedidoId);
     throw e;
   }
+}
+
+// frete por nossa conta: vira conta a pagar da transportadora (regras.frete_cfg); a ligação pedido → conta fica em regras.frete_contas
+async function contaFrete(pedidoId: string, token?: string) {
+  const { data: ped } = await db.from('pedidos').select('id, numero, bling_pedido_id, bling_id, frete, frete_cobrado, criado_em, pdvs(nome)').eq('id', pedidoId).maybeSingle();
+  if (!ped) throw new Error('Pedido não encontrado');
+  const frete = Math.round((Number(ped.frete) || 0) * 100) / 100, nosso = frete > 0 && ped.frete_cobrado === false;
+  const { data: rc } = await db.from('regras').select('valor').eq('chave', 'frete_cfg').maybeSingle(), cfg: any = rc?.valor ?? {};
+  const { data: rm } = await db.from('regras').select('valor').eq('chave', 'frete_contas').maybeSingle(), mapa: Record<string, any> = rm?.valor ?? {}, ja = mapa[pedidoId];
+  if (!nosso && !ja) return { nada: true };
+  const num = ped.bling_pedido_id || ped.numero, nomeCli = (ped as any).pdvs?.nome || '';
+  if (ja && !nosso) return { aviso: `O frete saiu do pedido ${num}, mas a conta a pagar do frete (R$ ${Number(ja.valor).toFixed(2).replace('.', ',')}) continua no Bling: exclua em Contas a pagar se não for pagar.` };
+  if (!cfg.contato_id) return { aviso: 'Frete por nossa conta: escolha a transportadora em Regras e metas → Frete por nossa conta, para o app lançar a conta a pagar.' };
+  token = token || await tokenValido();
+  const salvar = async (v: any) => { mapa[pedidoId] = v; await db.from('regras').upsert({ chave: 'frete_contas', valor: mapa }, { onConflict: 'chave' }); };
+  if (ja) {
+    if (Math.abs(Number(ja.valor) - frete) < 0.01) return { ja: true, conta: ja.conta };
+    const c: any = (await chamar(`/contas/pagar/${ja.conta}`, token))?.data ?? {};
+    if (Number(c.situacao) !== 1) return { aviso: `O frete do pedido ${num} mudou para R$ ${frete.toFixed(2).replace('.', ',')}, mas a conta a pagar já foi paga: ajuste no Bling.` };
+    const corpo: Record<string, any> = { vencimento: c.vencimento, valor: frete, ...(c.contato?.id ? { contato: { id: c.contato.id } } : {}), dataEmissao: c.dataEmissao, competencia: c.competencia, historico: c.historico || '', numeroDocumento: c.numeroDocumento || '', ...(c.portador?.id ? { portador: { id: c.portador.id } } : {}), ...(c.categoria?.id ? { categoria: { id: c.categoria.id } } : {}) };
+    Object.keys(corpo).forEach(k => corpo[k] === undefined && delete corpo[k]);
+    const r = await enviarBling('PUT', `/contas/pagar/${ja.conta}`, corpo, token); if (!r.ok) return { aviso: `Não consegui atualizar a conta do frete: ${r.status} ${r.txt.slice(0, 200)}` };
+    await salvar({ ...ja, valor: frete }); return { atualizada: true, conta: ja.conta };
+  }
+  const hoje = hojeBR(), dPed = new Date(new Date(ped.criado_em).getTime() - 3 * 3600e3).toISOString().slice(0, 10), venc = new Date(new Date(dPed + 'T12:00Z').getTime() + (Number(cfg.dias) || 0) * 864e5).toISOString().slice(0, 10);
+  const corpo = { contato: { id: Number(cfg.contato_id) }, valor: frete, vencimento: venc < hoje && !cfg.dias ? hoje : venc, competencia: dPed, dataEmissao: dPed, numeroDocumento: `FRETE ${num}`, historico: `Frete do pedido ${num}${nomeCli ? ' · ' + nomeCli : ''} (entrega por nossa conta)`,
+    ...(cfg.categoria_id ? { categoria: { id: Number(cfg.categoria_id) } } : {}), ...(cfg.portador_id ? { portador: { id: Number(cfg.portador_id) } } : {}) };
+  const r = await enviarBling('POST', '/contas/pagar', corpo, token);
+  if (!r.ok) return { aviso: `O Bling não criou a conta a pagar do frete: ${r.status} ${r.txt.slice(0, 200)}` };
+  let id: any = null; try { id = JSON.parse(r.txt)?.data?.id ?? null; } catch { /* */ }
+  await salvar({ conta: id, valor: frete, em: new Date().toISOString() }); return { criada: true, conta: id, valor: frete };
 }
 
 // pedido editado: as contas a receber que o Bling já lançou não mudam sozinhas → atualiza forma, vencimento e valor das que estão em aberto
@@ -798,6 +831,7 @@ Deno.serve(async (req) => {
     if (acao === 'nfe_proximo') return json(await proximoNumeroNfe(await tokenValido(), serie ?? undefined));
     if (acao === 'nfe') return json(await lerNfe(String(nfe_id || ''), await tokenValido()));
     if (acao === 'enviar_pedido') return json(await enviarPedido(String(pedido_id || '')));
+    if (acao === 'conta_frete') return json(await contaFrete(String(pedido_id || '')));
     if (acao === 'atualizar_pedido') return json(await enviarPedido(String(pedido_id || ''), true));
     if (acao === 'excluir_pedido') return json(await excluirPedido(String(pedido_id || '')));
     if (acao === 'atualizar_contato') return json(await atualizarContatoBling(String(contato_id || '')));
