@@ -11,7 +11,7 @@ const dec = n => Number(n || 0).toFixed(1).replace('.', ',');
 const DIA = 864e5;
 function toast(t) { const e = $('#toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(e._t); e._t = setTimeout(() => e.style.display = 'none', 4200); }
 function erro(e) { console.error(e); const m = String(e.message || e); toast(/janela_periodo_check/.test(m) ? 'Para marcar mais de um período, rode o 029_periodos_multiplos.sql no Supabase' : /'(numero|uf|cep)' column|column pdvs\.(numero|uf|cep)|(numero|uf|cep)" of relation/.test(m) ? 'Para salvar número, UF e CEP separados, rode o 033_endereco_campos.sql no Supabase' : /consumidor_final/.test(m) ? 'Para usar consumidor final, rode o 030_consumidor_final.sql no Supabase' : 'Erro: ' + m); }
-function modal(html) { $('#modalBox').innerHTML = html; $('#modal').classList.add('on'); }
+function modal(html, largo) { $('#modalBox').classList.toggle('largo', !!largo || /^<h3[^>]*>(Novo pedido de compra|Receber pedido de compra|Registrar perda|OP |Produção ·)/.test(html.trim())); $('#modalBox').innerHTML = html; $('#modal').classList.add('on'); }
 function fecharModal() { $('#modal').classList.remove('on'); }
 window.fecharModal = fecharModal;
 
@@ -5133,7 +5133,7 @@ async function ebCompras() {
 async function modalPedidoCompra(pre) {
   modal('<div class="loading">Carregando fornecedores…</div>'); try { await lerFornecedores(); await carregarEB(); } catch (e) { }
   const linhas = pre.itens?.length ? pre.itens : [{ id: '', qtd: '', valor: '' }];
-  const linha = (it, k) => `<tr data-k="${k}"><td><select class="pcP" style="max-width:260px"><option value="">— produto —</option>${optProds(it.id)}</select></td><td><input type="number" step="any" min="0" class="pcQ" value="${it.qtd ?? ''}" style="width:90px"></td><td><input type="number" step="0.01" min="0" class="pcV" value="${it.valor ?? ''}" style="width:90px"></td><td class="pcT" style="text-align:right"></td><td><button class="mini pcX">✕</button></td></tr>`;
+  const linha = (it, k) => `<tr data-k="${k}"><td><select class="pcP" style="min-width:340px;max-width:100%"><option value="">— produto —</option>${optProds(it.id)}</select></td><td><input type="number" step="any" min="0" class="pcQ" value="${it.qtd ?? ''}" style="width:90px"></td><td><input type="number" step="0.01" min="0" class="pcV" value="${it.valor ?? ''}" style="width:90px"></td><td class="pcT" style="text-align:right"></td><td><button class="mini pcX">✕</button></td></tr>`;
   modal(`<h3 style="margin-top:0">Novo pedido de compra</h3>
    <div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end"><div style="flex:1;min-width:220px"><label>Fornecedor</label><select id="pcF" style="width:100%"><option value="">— escolha —</option>${(EB.forns || []).map(f => `<option value="${f.id}" ${String(pre.fornecedor) === String(f.id) ? 'selected' : ''}>${esc(f.nome)}</option>`).join('')}</select></div><button class="btn" id="pcNovoF">+ fornecedor</button>
     <div><label>Data</label><input type="date" id="pcD" value="${hojeISO()}"></div><div><label>Previsão de entrega</label><input type="date" id="pcPrev"></div></div>
@@ -5354,7 +5354,7 @@ function ebProd() {
 function modalPerdaEB(p) {
   const vend = EB.prods.filter(x => grupoCod(x.cod) === 'Produtos para venda'), emb = EB.prods.find(x => x.cod === 'MAT-005'), rot = EB.prods.find(x => Object.values(ROTULO_SABOR).includes(x.cod));
   const rotDe = () => { const pp = EB.prods.find(x => String(x.id) === document.querySelector('#pdItens .pdP')?.value); return EB.prods.find(x => x.cod === ROTULO_SABOR[pp?.cod]) || rot; };
-  const p0 = p || vend[0], linha = (it, k) => `<tr data-k="${k}"><td><select class="pdP" style="max-width:240px">${optProds(it.id)}</select></td><td><input type="number" min="0" step="1" class="pdQ" value="${it.q ?? ''}" style="width:80px"></td><td><select class="pdD">${optDeps(it.dep)}</select></td><td><button class="mini pdX">✕</button></td></tr>`;
+  const p0 = p || vend[0], linha = (it, k) => `<tr data-k="${k}"><td><select class="pdP" style="min-width:300px;max-width:100%">${optProds(it.id)}</select></td><td><input type="number" min="0" step="1" class="pdQ" value="${it.q ?? ''}" style="width:80px"></td><td><select class="pdD">${optDeps(it.dep)}</select></td><td><button class="mini pdX">✕</button></td></tr>`;
   modal(`<h3 style="margin-top:0">Registrar perda</h3><p class="psub" style="margin-top:0">Dá baixa no Bling e fica no registro de perdas. Marque só o que se perdeu: o produto, a embalagem, o rótulo ou tudo junto.</p>
    <div style="overflow-x:auto"><table class="dped"><tr><th>Produto</th><th>Qtd.</th><th>Depósito</th><th></th></tr><tbody id="pdItens">${linha({ id: p0?.id, dep: p0 ? depPadraoDe(p0) : '' }, 0)}</tbody></table></div>
    <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"><button class="mini" id="pdAdd">+ outro produto</button>${emb ? '<button class="mini" id="pdEmb">+ embalagem junto</button>' : ''}${rot ? '<button class="mini" id="pdRot">+ rótulo junto</button>' : ''}</div>
