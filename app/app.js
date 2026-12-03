@@ -5520,21 +5520,45 @@ function ebSug() {
   desenha();
 }
 // ---------- Conferência (contagem) ----------
+// último balanço (conferência) do depósito: o que foi contado, o que o sistema tinha e a diferença
+function ultBalancoHtml(dep) {
+  const ls = (S.base.regras.conferencias || []).map((x, i) => ({ ...x, i })).filter(x => String(x.dep) === String(dep)), u = ls[0];
+  if (!u) { // antes do registro de conferências: mostra os últimos ajustes de balanço feitos neste depósito
+    const nome = depNome(dep), bs = (S.base.regras.est_log || []).filter(x => x.op === 'B' && x.dep === nome); if (!bs.length) return `<div class="panel"><h3>Último balanço</h3><p class="psub">Nenhum balanço registrado neste depósito ainda.</p></div>`;
+    const dia = bs[0].em.slice(0, 10), doDia = bs.filter(x => x.em.slice(0, 10) === dia);
+    return `<div class="panel"><h3>Último balanço · ${dstr(bs[0].em)}</h3><p class="psub">${esc((bs[0].quem || '').split(' ')[0])} · ${doDia.length} ite${doDia.length === 1 ? 'm ajustado' : 'ns ajustados'} (antes do registro completo da conferência, só os ajustes)</p>
+     <table class="dped"><tr><th>Produto</th><th style="text-align:right">Saldo ajustado para</th></tr>${doDia.map(x => `<tr><td>${esc(x.nome)}</td><td style="text-align:right">${fq3(x.qtd)} ${unidCod(x.cod)}</td></tr>`).join('')}</table></div>`;
+  }
+  const difs = u.itens.filter(i => Math.abs(i.contado - i.sis) > 1e-6), vDif = difs.reduce((a, i) => a + (i.contado - i.sis) * (+i.custo || 0), 0);
+  return `<div class="panel"><div class="row" style="justify-content:space-between;align-items:baseline"><h3 style="margin:0">Último balanço · ${dstr(u.em)} ${new Date(u.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</h3><button class="mini cbVer" data-i="${u.i}">Ver tudo</button></div>
+   <div class="kpis"><div class="kpi"><small>Itens contados</small><b>${u.itens.length}</b><small class="sub">por ${esc((u.quem || '—').split(' ')[0])}</small></div><div class="kpi"><small>Com diferença</small><b style="color:${difs.length ? 'var(--car-d)' : 'var(--t-ok)'}">${difs.length}</b><small class="sub">${u.itens.length ? Math.round((1 - difs.length / u.itens.length) * 100) + '% batendo' : ''}</small></div><div class="kpi"><small>Valor da diferença</small><b style="color:${vDif < 0 ? 'var(--t-bad)' : 'inherit'}">${brl(vDif)}</b><small class="sub">pelo custo</small></div></div>
+   ${difs.length ? `<table class="dped"><tr><th>Produto</th><th style="text-align:right">Sistema</th><th style="text-align:right">Contado</th><th style="text-align:right">Diferença</th></tr>${difs.map(i => { const d = i.contado - i.sis; return `<tr><td>${esc(i.nome)}</td><td style="text-align:right">${fq3(i.sis)}</td><td style="text-align:right">${fq3(i.contado)}</td><td style="text-align:right;color:${d > 0 ? 'var(--t-ok)' : 'var(--t-bad)'}">${d > 0 ? '+' : ''}${fq3(d)} ${esc(i.un || '')}</td></tr>`; }).join('')}</table>` : '<p class="psub">Tudo batendo com o sistema.</p>'}
+   ${ls.length > 1 ? `<details style="margin-top:8px"><summary>Balanços anteriores deste depósito (${ls.length - 1})</summary><table class="dped">${ls.slice(1, 12).map(x => `<tr><td>${dstr(x.em)}</td><td>${esc((x.quem || '').split(' ')[0])}</td><td>${x.itens.length} contados · ${x.itens.filter(i => Math.abs(i.contado - i.sis) > 1e-6).length} com diferença</td><td><button class="mini cbVer" data-i="${x.i}">Ver</button></td></tr>`).join('')}</table></details>` : ''}</div>`;
+}
+function verBalanco(x) {
+  modal(`<h3 style="margin-top:0">Balanço · ${esc(x.depNome || '')} · ${dstr(x.em)}</h3><p class="psub" style="margin-top:0">por ${esc(x.quem || '—')}</p><div style="overflow-x:auto"><table class="dped"><tr><th>Produto</th><th style="text-align:right">Sistema</th><th style="text-align:right">Contado</th><th style="text-align:right">Diferença</th></tr>
+   ${x.itens.map(i => { const d = i.contado - i.sis; return `<tr><td>${esc(i.nome)}</td><td style="text-align:right">${fq3(i.sis)}</td><td style="text-align:right">${fq3(i.contado)}</td><td style="text-align:right;color:${d > 0 ? 'var(--t-ok)' : d < 0 ? 'var(--t-bad)' : 'var(--mute)'}">${Math.abs(d) > 1e-6 ? (d > 0 ? '+' : '') + fq3(d) : '='} ${esc(i.un || '')}</td></tr>`; }).join('')}</table></div>
+   <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" onclick="fecharModal()">Fechar</button></div>`, true);
+}
 function ebConf() {
   EB.cDep = EB.cDep || depDe('Insumos') || EB.deps[0]?.id; EB.cont = EB.cont || {};
   const grupo = EB.deps.find(d => String(d.id) === String(EB.cDep))?.nome || '', ps = EB.prods.filter(p => grupoCod(p.cod) === grupo || (EB.saldo[p.id]?.[EB.cDep] || 0) !== 0);
   const desenha = () => {
-    const dif = ps.filter(p => EB.cont[p.id] != null && EB.cont[p.id] !== '' && Math.abs(+EB.cont[p.id] - (EB.saldo[p.id]?.[EB.cDep] || 0)) > 1e-6);
+    const cont = ps.filter(p => EB.cont[p.id] != null && EB.cont[p.id] !== ''), dif = cont.filter(p => Math.abs(+EB.cont[p.id] - (EB.saldo[p.id]?.[EB.cDep] || 0)) > 1e-6);
     $('#ebCorpo').innerHTML = `<div class="panel"><h3>Conferência de estoque</h3><p class="psub">Conte o que tem no depósito e digite. Só os itens que você preencher e que estiverem diferentes viram ajuste (balanço) no Bling.</p>
       <label>Depósito</label><select id="cfD">${optDeps(EB.cDep)}</select>
       <div style="overflow-x:auto"><table class="dped" style="margin-top:8px"><tr><th>Produto</th><th>Un.</th><th style="text-align:right">No sistema</th><th style="text-align:right">Contado</th><th style="text-align:right">Diferença</th></tr>
        ${ps.map(p => { const sis = EB.saldo[p.id]?.[EB.cDep] || 0, ct = EB.cont[p.id], d = ct != null && ct !== '' ? +ct - sis : null; return `<tr><td>${esc(p.nome)} <small style="color:var(--mute)">${esc(p.cod)}</small></td><td><small>${unidCod(p.cod)}</small></td><td style="text-align:right">${fq3(sis)}</td><td style="text-align:right"><input type="number" step="any" min="0" class="cfQ" data-p="${p.id}" value="${ct ?? ''}" style="width:90px;text-align:right"></td><td style="text-align:right;color:${d > 0 ? 'var(--t-ok)' : d < 0 ? 'var(--t-bad)' : 'inherit'}">${d == null ? '' : d ? (d > 0 ? '+' : '') + fq3(d) : '='}</td></tr>`; }).join('')}</table></div>
-      <div class="row" style="justify-content:flex-end;margin-top:10px;gap:8px"><button class="btn" id="cfLimpa">Limpar</button><button class="btn pri" id="cfOk" ${dif.length ? '' : 'disabled'}>Ajustar ${dif.length} item${dif.length === 1 ? '' : 's'} no Bling</button></div></div>`;
+      <div class="row" style="justify-content:flex-end;margin-top:10px;gap:8px"><button class="btn" id="cfLimpa">Limpar</button><button class="btn pri" id="cfOk" ${cont.length ? '' : 'disabled'}>${dif.length ? `Registrar e ajustar ${dif.length} item${dif.length === 1 ? '' : 's'} no Bling` : 'Registrar conferência (sem diferenças)'}</button></div></div>${ultBalancoHtml(EB.cDep)}`;
     $('#cfD').onchange = e => { EB.cDep = e.target.value; EB.cont = {}; ebConf(); };
     document.querySelectorAll('.cfQ').forEach(i => i.onchange = () => { EB.cont[i.dataset.p] = i.value; const y = window.scrollY; desenha(); window.scrollTo(0, y); });
     $('#cfLimpa').onclick = () => { EB.cont = {}; desenha(); };
-    $('#cfOk').onclick = async () => { if (!confirm(`Ajustar ${dif.length} item(s) no depósito ${depNome(EB.cDep)}? O saldo de cada um fica igual ao contado.`)) return; $('#cfOk').disabled = true;
-      try { await lancarEB(dif.map(p => ({ p, dep: +EB.cDep, op: 'B', qtd: +EB.cont[p.id], obs: 'conferência' })), 'Conferência ' + dstr(new Date().toISOString())); EB.cont = {}; toast('Conferência lançada no Bling'); await telaEstoque(); }
+    document.querySelectorAll('.cbVer').forEach(b => b.onclick = () => { const x = (S.base.regras.conferencias || [])[+b.dataset.i]; if (x) verBalanco(x); });
+    $('#cfOk').onclick = async () => { if (dif.length && !confirm(`Ajustar ${dif.length} item(s) no depósito ${depNome(EB.cDep)}? O saldo de cada um fica igual ao contado.`)) return; $('#cfOk').disabled = true;
+      try { if (dif.length) await lancarEB(dif.map(p => ({ p, dep: +EB.cDep, op: 'B', qtd: +EB.cont[p.id], obs: 'conferência' })), 'Conferência ' + dstr(new Date().toISOString()));
+        const reg = { em: new Date().toISOString(), quem: S.eu?.nome || '', dep: String(EB.cDep), depNome: depNome(EB.cDep), itens: cont.map(p => ({ cod: p.cod, nome: p.nome, un: unidCod(p.cod), sis: EB.saldo[p.id]?.[EB.cDep] || 0, contado: +EB.cont[p.id], custo: custoEB(p) })) };
+        const ls = [reg, ...(S.base.regras.conferencias || [])].slice(0, 200); await db.salvarRegra('conferencias', ls).catch(() => { }); S.base.regras.conferencias = ls;
+        EB.cont = {}; toast(dif.length ? 'Conferência registrada e ajustada no Bling' : 'Conferência registrada'); await telaEstoque(); }
       catch (e) { $('#cfOk').disabled = false; toast(e.message); } };
   };
   desenha();
