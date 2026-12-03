@@ -5124,10 +5124,11 @@ async function ebCompras() {
   const nomeF = c => c?.nome || EB.forns?.find(f => String(f.id) === String(c?.id))?.nome || 'Fornecedor #' + (c?.id || '?');
   ls.sort((a, b) => String(b.data).localeCompare(String(a.data)));
   $('#ebCorpo').innerHTML = `<div class="row"><button class="btn pri" id="ebNovoPC">+ Novo pedido de compra</button></div>
-   <div class="panel" style="overflow-x:auto;margin-top:10px">${ls.length ? `<table class="dped"><tr><th>Data</th><th>Nº</th><th>Fornecedor</th><th>Previsto</th><th style="text-align:right">Total</th><th>Situação</th><th></th></tr>${ls.map(o => { const sv = +(o.situacao?.valor ?? o.situacao ?? 0); return `<tr class="lnk" data-pc="${o.id}"><td>${o.data ? dstr(o.data + 'T12:00') : '—'}</td><td>${esc(String(o.numero || ''))}</td><td>${esc(nomeF(o.fornecedor || o.contato))}</td><td>${o.dataPrevista && o.dataPrevista !== '0000-00-00' ? dstr(o.dataPrevista + 'T12:00') : '—'}</td><td style="text-align:right"><b>${brl(+o.total || +o.totalProdutos || 0)}</b></td><td><span class="badge" style="background:${SIT_PC[sv]?.[1] || 'var(--sand)'}">${SIT_PC[sv]?.[0] || sv}</span></td><td>${[0, 3].includes(sv) ? `<button class="mini" data-pcrec="${o.id}">Receber</button>` : ''}</td></tr>`; }).join('')}</table>` : '<p class="empty">Nenhum pedido de compra no Bling.</p>'}</div>`;
+   <div class="panel" style="overflow-x:auto;margin-top:10px">${ls.length ? `<table class="dped"><tr><th>Data</th><th>Nº</th><th>Fornecedor</th><th>Previsto</th><th style="text-align:right">Total</th><th>Situação</th><th></th></tr>${ls.map(o => { const sv = +(o.situacao?.valor ?? o.situacao ?? 0); return `<tr class="lnk" data-pc="${o.id}"><td>${o.data ? dstr(o.data + 'T12:00') : '—'}</td><td>${esc(String(o.numero || ''))}</td><td>${esc(nomeF(o.fornecedor || o.contato))}</td><td>${o.dataPrevista && o.dataPrevista !== '0000-00-00' ? dstr(o.dataPrevista + 'T12:00') : '—'}</td><td style="text-align:right"><b>${brl(+o.total || +o.totalProdutos || 0)}</b></td><td><span class="badge" style="background:${SIT_PC[sv]?.[1] || 'var(--sand)'}">${SIT_PC[sv]?.[0] || sv}</span></td><td>${[0, 3].includes(sv) ? `<button class="mini" data-pcrec="${o.id}">Receber</button>` : pcPagos()[o.id] ? `<small style="color:var(--t-ok)">${pcPagos()[o.id].modo === 'pago' ? '✓ pago' : pcPagos()[o.id].modo === 'aberto' ? 'a pagar' : '✓'}</small>` : sv === 1 ? `<button class="mini" data-pcpag="${o.id}">💸 Lançar pagamento</button>` : ''}</td></tr>`; }).join('')}</table>` : '<p class="empty">Nenhum pedido de compra no Bling.</p>'}</div>`;
   $('#ebNovoPC').onclick = () => modalPedidoCompra({});
-  document.querySelectorAll('[data-pc]').forEach(tr => tr.onclick = e => { if (e.target.closest('[data-pcrec]')) return; verPedidoCompra(tr.dataset.pc); });
+  document.querySelectorAll('[data-pc]').forEach(tr => tr.onclick = e => { if (e.target.closest('[data-pcrec],[data-pcpag]')) return; verPedidoCompra(tr.dataset.pc); });
   document.querySelectorAll('[data-pcrec]').forEach(b => b.onclick = () => receberPedidoCompra(b.dataset.pcrec));
+  document.querySelectorAll('[data-pcpag]').forEach(b => b.onclick = () => pagarPedidoCompra(b.dataset.pcpag));
 }
 async function modalPedidoCompra(pre) {
   modal('<div class="loading">Carregando fornecedores…</div>'); try { await lerFornecedores(); await carregarEB(); } catch (e) { }
@@ -5163,15 +5164,51 @@ async function verPedidoCompra(id) {
   if ($('#vpcDel')) $('#vpcDel').onclick = async () => { if (!confirm(`Excluir o pedido de compra ${o.numero || ''} no Bling? Não dá para desfazer.`)) return; try { await finEsc('DELETE', '/pedidos/compras/' + id); fecharModal(); toast('Pedido de compra excluído'); ebCompras(); } catch (e) { toast('O Bling não excluiu: ' + msgBling(e)); } };
 }
 // receber = lançar a entrada no estoque (no depósito de cada grupo) e marcar o pedido como Atendido
+// financeiro do pedido de compra: cria a conta a pagar do fornecedor e, se já foi pago, dá baixa (sai em Caixas e bancos)
+const pcPagos = () => S.base.regras.pc_pagos || {};
+const totalPC = o => +o.total || +o.totalProdutos || (o.itens || []).reduce((a, i) => a + (+i.quantidade || 0) * (+i.valor || 0), 0);
+function blocoPagtoPC(o) {
+  const cats = catsDo('pagar'), catSug = cats.find(c => /insumo|mat[eé]ria|compra|mercadoria/i.test(c.descricao || c.nome || ''))?.id || '';
+  return `<div style="margin-top:12px;padding:10px;border:1px solid var(--line);border-radius:10px"><b>💸 Pagamento</b>
+   <div class="row" style="gap:12px;flex-wrap:wrap;margin-top:6px">${[['pago', 'Já paguei (sai em Caixas e bancos)'], ['aberto', 'Fica a pagar (conta em aberto)'], ['nada', 'Não lançar (já lancei)']].map(([v, t], k) => `<label class="chkcomp" style="margin:0"><input type="radio" name="pgM" value="${v}" ${k === 0 ? 'checked' : ''}> ${t}</label>`).join('')}</div>
+   <div class="row pgCampos" style="gap:10px;flex-wrap:wrap"><div><label>Valor (R$)</label><input type="number" step="0.01" min="0" id="pgV" value="${totalPC(o).toFixed(2)}" style="width:110px"></div><div><label id="pgDl">Data do pagamento</label><input type="date" id="pgD" value="${hojeISO()}"></div>
+    <div style="flex:1;min-width:180px"><label>Conta financeira</label><select id="pgC">${opcoes(FIN.contas || [], '', '— escolha —')}</select></div>
+    <div style="flex:1;min-width:200px"><label>Categoria</label><select id="pgCat">${opcoes(cats, catSug, '— sem categoria —')}</select></div></div></div>`;
+}
+function ligarPagtoPC() { const muda = () => { const m = document.querySelector('[name=pgM]:checked')?.value; document.querySelector('.pgCampos').style.display = m === 'nada' ? 'none' : ''; $('#pgDl').textContent = m === 'aberto' ? 'Vencimento' : 'Data do pagamento'; };
+  document.querySelectorAll('[name=pgM]').forEach(r => r.onchange = muda); muda(); }
+function lerPagtoPC() { const modo = document.querySelector('[name=pgM]:checked')?.value || 'nada'; if (modo === 'nada') return { modo };
+  const v = +$('#pgV').value; if (!(v > 0)) throw new Error('Coloque o valor do pagamento'); if (modo === 'pago' && !$('#pgC').value) throw new Error('Escolha a conta financeira de onde saiu o pagamento');
+  return { modo, valor: Math.round(v * 100) / 100, data: $('#pgD').value || hojeISO(), conta: $('#pgC').value, cat: $('#pgCat').value }; }
+async function lancarPagtoPC(o, pg) {
+  if (!pg || pg.modo === 'nada') return null; const forn = o.fornecedor?.id || o.contato?.id; if (!forn) throw new Error('O pedido de compra não tem fornecedor');
+  const hist = `Pedido de compra nº ${o.numero || o.id}`;
+  const r = await finEsc('POST', '/contas/pagar', { contato: { id: +forn }, valor: pg.valor, vencimento: pg.data, competencia: pg.data, dataEmissao: o.data && o.data !== '0000-00-00' ? o.data : hojeISO(), numeroDocumento: 'PC ' + (o.numero || o.id), historico: hist,
+    ...(pg.cat ? { categoria: { id: +pg.cat } } : {}), ...(pg.conta ? { portador: { id: +pg.conta } } : {}) });
+  const cid = r?.data?.id; if (!cid) throw new Error('O Bling não devolveu a conta a pagar');
+  if (pg.modo === 'pago') { const nomeC = (FIN.contas || []).find(x => String(x.id) === String(pg.conta))?.descricao || '';
+    const corpo = { data: pg.data, valor: pg.valor, valorPago: pg.valor, ...(/bling conta/i.test(nomeC) ? {} : { portador: { id: +pg.conta } }), ...(pg.cat ? { categoria: { id: +pg.cat } } : {}), historico: hist };
+    try { await finEsc('POST', `/contas/pagar/${cid}/baixar`, corpo); await marcarBaixa([cid]); } catch (e) { throw new Error(`A conta a pagar foi criada, mas o Bling não deu baixa (${msgBling(e)}). Dê baixa em Contas a pagar.`); } }
+  const t = { ...pcPagos(), [o.id]: { conta: cid, modo: pg.modo, valor: pg.valor, data: pg.data, em: new Date().toISOString() } }; S.base.regras.pc_pagos = t; await db.salvarRegra('pc_pagos', t).catch(() => { });
+  return cid;
+}
+async function pagarPedidoCompra(id) {
+  modal('<div class="loading">Abrindo o pedido…</div>'); let o; try { o = await finUm('/pedidos/compras/' + id); await finCadastros(); } catch (e) { fecharModal(); return erro(e); }
+  modal(`<h3 style="margin-top:0">Lançar pagamento · pedido de compra ${esc(String(o.numero || ''))}</h3>${blocoPagtoPC(o)}
+   <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="ppOk">Lançar</button></div>`); ligarPagtoPC();
+  $('#ppOk').onclick = async () => { let pg; try { pg = lerPagtoPC(); } catch (e) { return toast(e.message); } if (pg.modo === 'nada') { const t = { ...pcPagos(), [o.id]: { modo: 'nada', em: new Date().toISOString() } }; S.base.regras.pc_pagos = t; await db.salvarRegra('pc_pagos', t).catch(() => { }); fecharModal(); return ebCompras(); }
+    $('#ppOk').disabled = true; try { await lancarPagtoPC(o, pg); fecharModal(); toast(pg.modo === 'pago' ? `Pagamento de ${brl(pg.valor)} lançado em Caixas e bancos` : `Conta a pagar de ${brl(pg.valor)} criada`); ebCompras(); } catch (e) { $('#ppOk').disabled = false; toast(e.message); } };
+}
 async function receberPedidoCompra(id) {
-  modal('<div class="loading">Abrindo o pedido…</div>'); let o; try { o = await finUm('/pedidos/compras/' + id); await carregarEB(); } catch (e) { fecharModal(); return erro(e); }
+  modal('<div class="loading">Abrindo o pedido…</div>'); let o; try { o = await finUm('/pedidos/compras/' + id); await carregarEB(); await finCadastros().catch(() => { }); } catch (e) { fecharModal(); return erro(e); }
   const its = (o.itens || []).map(i => ({ i, p: EB.prods.find(p => String(p.id) === String(i.produto?.id) || p.cod === i.produto?.codigo) }));
   const depSug = (its.find(x => x.p)?.p ? depPadraoDe(its.find(x => x.p).p) : null) || EB.deps.find(d => d.padrao)?.id;
   modal(`<h3 style="margin-top:0">Receber pedido de compra ${esc(String(o.numero || ''))}</h3><p style="margin:0">Dá entrada no estoque do Bling e marca o pedido como <b>Atendido</b>.</p>
    <label>Depósito de entrada</label><select id="rpD">${optDeps(depSug)}</select>
    <table class="dped" style="margin-top:8px"><tr><th>Produto</th><th style="text-align:right">Qtd.</th></tr>${its.map(x => `<tr><td>${esc(x.i.descricao || x.p?.nome || '')}</td><td style="text-align:right">${fq3(+x.i.quantidade)}</td></tr>`).join('')}</table>
-   <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="rpOk">Receber</button></div>`);
-  $('#rpOk').onclick = async () => { $('#rpOk').disabled = true; const dep = +$('#rpD').value;
+   ${pcPagos()[o.id] ? '' : blocoPagtoPC(o)}
+   <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="rpOk">Receber</button></div>`); if (!pcPagos()[o.id]) ligarPagtoPC();
+  $('#rpOk').onclick = async () => { let pg = null; if (!pcPagos()[o.id]) { try { pg = lerPagtoPC(); } catch (e) { return toast(e.message); } } $('#rpOk').disabled = true; const dep = +$('#rpD').value;
     // o Bling só lança a compra no depósito padrão; depois o app transfere para o depósito escolhido
     try { await finEsc('POST', `/pedidos/compras/${id}/lancar-estoque`, {});
       const padrao = EB.deps.find(d => d.padrao)?.id;
@@ -5180,7 +5217,9 @@ async function receberPedidoCompra(id) {
       const atend = (Array.isArray(sits) ? sits : sits?.data || []).find(x => /atendid/i.test(x.nome))?.id || 31;
       await finEsc('PATCH', `/pedidos/compras/${id}/situacoes/${atend}`, {}).catch(() => { });
       const log = [...its.filter(x => x.p).map(x => ({ em: new Date().toISOString(), quem: S.eu?.nome || '', cod: x.p.cod, nome: x.p.nome, dep: depNome(dep), op: 'E', qtd: +x.i.quantidade, motivo: 'Pedido de compra ' + (o.numero || ''), obs: '' })), ...(S.base.regras.est_log || [])].slice(0, 500);
-      await db.salvarRegra('est_log', log).catch(() => { }); S.base.regras.est_log = log; EB.ts = 0; fecharModal(); toast('Entrada lançada e pedido atendido'); ebCompras(); }
+      await db.salvarRegra('est_log', log).catch(() => { }); S.base.regras.est_log = log; EB.ts = 0;
+      let aviso = ''; try { if (pg?.modo === 'nada') { const t = { ...pcPagos(), [o.id]: { modo: 'nada', em: new Date().toISOString() } }; S.base.regras.pc_pagos = t; await db.salvarRegra('pc_pagos', t).catch(() => { }); } else await lancarPagtoPC(o, pg); } catch (e) { aviso = e.message; }
+      fecharModal(); toast('Entrada lançada e pedido atendido' + (pg?.modo === 'pago' && !aviso ? ` · pagamento de ${brl(pg.valor)} em Caixas e bancos` : pg?.modo === 'aberto' && !aviso ? ' · conta a pagar criada' : '')); if (aviso) setTimeout(() => alert(aviso), 300); ebCompras(); }
     catch (e) { $('#rpOk').disabled = false; toast('O Bling não aceitou: ' + msgBling(e)); } };
 }
 // ---------- Produção (ordem de produção pela ficha técnica) ----------
