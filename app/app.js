@@ -824,21 +824,26 @@ const ETAPAS_CAD = ['mapeado', 'visitado', 'negociacao', 'avaliacao', 'ativo'];
 function abrirCadastro(loc, etapaIni) {
   let pos = loc; if (etapaIni !== undefined) S.cadEtapa = etapaIni; const et0 = ETAPAS_CAD.includes(S.cadEtapa) ? S.cadEtapa : 'mapeado';
   modal(`<h3>${et0 === 'mapeado' ? 'Novo ponto de venda' : 'Novo negócio'}</h3>
+  <label class="chkcomp" style="margin-top:4px"><input type="checkbox" id="cCF"> 🙋 <b>Consumidor final</b> <small style="color:var(--mute)">(pessoa física: só nome e contato; localização, CPF e o resto ficam opcionais)</small></label>
   <label>Status</label><select id="cEt">${ETAPAS_CAD.map(k => `<option value="${k}" ${k === et0 ? 'selected' : ''}>${esc(etapa(k).n)}</option>`).join('')}</select>
-  <label>Link do Google Maps</label><input id="cLink" placeholder="Cole o link do lugar no Google Maps">
+  <div id="cLocBox"><label>Link do Google Maps</label><input id="cLink" placeholder="Cole o link do lugar no Google Maps">
   <div class="linkmsg" id="cMsg"></div>
   <label>ou Endereço</label><div class="row" style="gap:6px"><input id="cEnd" placeholder="Rua, número" style="flex:1"><button class="btn" id="cBuscaEnd">📍 Localizar</button></div>
-  <div class="row" style="margin-top:8px"><button class="btn" id="cGps" style="flex:1">Usar minha localização</button><button class="btn" id="cMarcar" style="flex:1">Marcar no mapa</button></div>
-  <label>Nome fantasia</label><input id="cNome">
-  ${campoEmpresa('c')}
-  <label>Canal</label>${campoCanal('cCanal', 'Minimercado')}
+  <div class="row" style="margin-top:8px"><button class="btn" id="cGps" style="flex:1">Usar minha localização</button><button class="btn" id="cMarcar" style="flex:1">Marcar no mapa</button></div></div>
+  <label id="cNomeL">Nome fantasia</label><input id="cNome">
+  <div id="cCpfBox" hidden><label>CPF <small style="color:var(--mute)">(opcional; precisa se pedir nota)</small></label><input id="cCpf" inputmode="numeric" placeholder="só números"></div>
+  <div id="cPjBox">${campoEmpresa('c')}
+  <label>Canal</label>${campoCanal('cCanal', 'Minimercado')}</div>
   ${campoContato()}
   <div class="row"><div style="flex:1"><label>Bairro</label><input id="cBairro"></div><div style="flex:1"><label>Cidade</label><input id="cCidade"></div></div>
-  <label>Potencial (1 a 5)</label>${campoPot('cPot')}
-  <label>Melhor horário para visita</label>${campoJanela('cj', {})}<input id="cHor" placeholder="Observação do horário (opcional)" style="width:100%;margin-top:6px">
+  <div id="cPjBox2"><label>Potencial (1 a 5)</label>${campoPot('cPot')}
+  <label>Melhor horário para visita</label>${campoJanela('cj', {})}<input id="cHor" placeholder="Observação do horário (opcional)" style="width:100%;margin-top:6px"></div>
   <label>Observação</label><textarea id="cObs" rows="2" placeholder="Quem decide, espaço no caixa…"></textarea>
   <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="cSalvar">Salvar no funil</button></div>`);
   ligarCanal('cCanal'); ligarEmpresa('c', 'cNome'); ligarJanela('cj');
+  // consumidor final: esconde o que é de ponto de venda; salvar já abre a venda
+  const ehCF = () => $('#cCF').checked;
+  $('#cCF').onchange = () => { const cf = ehCF(); $('#cLocBox').hidden = cf; $('#cPjBox').hidden = cf; $('#cPjBox2').hidden = cf; $('#cCpfBox').hidden = !cf; $('#cNomeL').textContent = cf ? 'Nome do cliente' : 'Nome fantasia'; $('#cSalvar').textContent = cf ? 'Salvar e gerar a venda' : 'Salvar no funil'; };
   const msg = (t, okk) => { const m = $('#cMsg'); m.style.display = 'block'; m.style.background = okk ? 'var(--bg-ok)' : 'var(--bg-warn)'; m.style.color = okk ? '#1F5A37' : '#7A4A16'; m.innerHTML = t; };
   let rua = '', linkG = null;
   const marcarPos = async (lng, lat, origem) => { pos = [lng, lat]; msg(`Localização ${origem}: ${lat.toFixed(5)}, ${lng.toFixed(5)} · buscando endereço…`, true);
@@ -867,6 +872,8 @@ function abrirCadastro(loc, etapaIni) {
     msg(`Endereço localizado${g.precisao === 'exata' ? '' : g.precisao === 'rua' ? ' (pela rua, confira o pino depois)' : ' (só pela cidade: use Marcar no mapa)'}: ${esc(end)}, ${esc(g.bairro || '')} ${esc(g.cidade || '')} · região ${z ? z + ' · ' + esc(regNome(z)) : '—'}`, g.precisao !== 'cidade'); };
   $('#cBuscaEnd').onclick = buscaEnd; $('#cEnd').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); buscaEnd(); } };
   $('#cSalvar').onclick = async () => {
+    const cf = ehCF();
+    if (cf) return salvarCF();
     if (!pos && $('#cEnd').value.trim()) await buscaEnd();
     if (!pos) return msg('Informe a localização: link, endereço, localização do aparelho ou marcar no mapa.', false);
     const nome = $('#cNome').value.trim(); if (!nome) return msg('Coloque o nome do estabelecimento.', false);
@@ -880,6 +887,19 @@ function abrirCadastro(loc, etapaIni) {
       const n = await db.criarPdv({ contato_id, etapa: etC, ...(etC === 'avaliacao' ? { avaliacao_inicio: hojeISO() } : {}), geo_precisao: 'exata', nome, ...lerEmpresa('c'), canal: lerCanal('cCanal'), endereco: rua || $('#cEnd').value.trim() || null, bairro: $('#cBairro').value.trim() || null, cidade, lng: pos[0], lat: pos[1], ...(linkG ? { link_maps: linkG } : {}), regiao: await garantirRegiao(pos[0], pos[1], cidade), potencial: +$('#cPot').value, observacao: $('#cObs').value.trim() || null, melhor_horario: $('#cHor').value.trim() || null, ...lerJanela('cj'), origem: $('#cLink').value ? 'link_maps' : 'manual', link_maps: $('#cLink').value.trim() || null, criado_por: S.eu.id });
       fecharModal(); await atualizarUm(n.id); S.sel = n.id; if (S.aba === 'mapa') { desenhar(); painel(); } if (S.aba === 'abertura') { S.abPdv = n.id; telaAbertura(); } if (S.aba === 'carteira') telaCarteira(); toast(nome + ' entrou no funil como ' + etapa(etC).n);
     } catch (e) { erro(e); $('#cSalvar').disabled = false; }
+  };
+  // consumidor final: só o nome é obrigatório; sem localização não aparece no mapa, mas vende e vai para o Bling
+  const salvarCF = async () => {
+    const nome = $('#cNome').value.trim(); if (!nome) { $('#cMsg').style.display = 'block'; $('#cMsg').style.background = 'var(--bg-warn)'; $('#cMsg').innerHTML = 'Coloque o nome do cliente.'; $('#cNome').focus(); return; }
+    const cpf = $('#cCpf').value.replace(/\D/g, ''); if (cpf && cpf.length !== 11) return toast('CPF tem 11 números');
+    const dup = S.pdvs.find(x => x.consumidor_final && x.nome.trim().toLowerCase() === nome.toLowerCase());
+    if (dup && !$('#cSalvar').dataset.forca) { toast(`Já existe o consumidor final ${dup.nome}. Toque em Salvar de novo para cadastrar mesmo assim.`); $('#cSalvar').dataset.forca = 1; return; }
+    $('#cSalvar').disabled = true;
+    try { const cidade = $('#cCidade').value.trim() || null, contato_id = await contatoDoForm(nome), etC = $('#cEt').value || 'mapeado'; S.cadEtapa = null;
+      const n = await db.criarPdv({ contato_id, etapa: etC, consumidor_final: true, nome, canal: 'Consumidor final', ...(cpf ? { cnpj: cpf } : {}), endereco: $('#cEnd').value.trim() || null, bairro: $('#cBairro').value.trim() || null, cidade,
+        ...(pos ? { lng: pos[0], lat: pos[1], geo_precisao: 'exata', regiao: await garantirRegiao(pos[0], pos[1], cidade) } : {}), observacao: $('#cObs').value.trim() || null, criado_por: S.eu?.id });
+      fecharModal(); await atualizarUm(n.id); S.sel = n.id; S.abPdv = n.id; toast(nome + ' cadastrado como consumidor final'); irPara('abertura'); }
+    catch (e) { erro(e); $('#cSalvar').disabled = false; }
   };
 }
 
