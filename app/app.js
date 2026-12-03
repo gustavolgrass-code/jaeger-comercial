@@ -5047,7 +5047,7 @@ function estoquePorLote() {
   const dV = depDe('Produtos para venda'), ops = opsLista().filter(o => o.tipo !== 'recheio').sort((a, b) => String(b.em).localeCompare(String(a.em)));
   const cods = Object.keys(ROTULO_SABOR).filter(c => EB.prods.some(p => p.cod === c)), res = ops.map(o => ({ o, q: {}, cap: 0 })), semLote = {};
   cods.forEach(cod => { const p = EB.prods.find(x => x.cod === cod); let rest = Math.max(0, p ? EB.saldo[p.id]?.[dV] || 0 : 0);
-    res.forEach(r => { const it = r.o.itens?.[cod]; if (!it) return; const perdeu = perdasDaOP(r.o.id).filter(x => x.origem !== 'produção').reduce((a, x) => a + (x.itens || []).filter(i => i.cod === cod).reduce((b, i) => b + (+i.qtd || 0), 0), 0);
+    res.forEach(r => { const it = r.o.itens?.[cod]; if (!it) return; const perdeu = [...perdasDaOP(r.o.id).filter(x => x.origem !== 'produção'), ...(S.base.regras.bonificacoes || []).filter(x => x.op === r.o.id)].reduce((a, x) => a + (x.itens || []).filter(i => i.cod === cod).reduce((b, i) => b + (+i.qtd || 0), 0), 0);
       const q = Math.min(Math.max(0, (+it.bons || 0) - perdeu), rest); r.q[cod] = q; r.cap += +it.bons || 0; rest -= q; });
     if (rest > 0) semLote[cod] = rest; });
   return { cods, res, semLote };
@@ -5100,12 +5100,13 @@ function ebPainel() {
     <div class="pgrid"><div class="panel"><h3>Produtos de venda · cobertura</h3><p class="psub">Quantos dias o estoque dura pela venda dos últimos 30 dias</p><table class="dped"><tr><th>Produto</th><th style="text-align:right">Estoque</th><th style="text-align:right">Venda/dia</th><th style="text-align:right">Dura</th></tr>
       ${venda.map(p => { const vd = (vendas[p.cod] || 0) / 30, d = vd ? saldoTot(p) / vd : null; return `<tr><td>${esc(p.nome)}</td><td style="text-align:right">${fq3(saldoTot(p))}</td><td style="text-align:right">${vd ? vd.toFixed(1).replace('.', ',') : '—'}</td><td style="text-align:right"><b style="color:${d == null ? 'inherit' : d < 7 ? 'var(--t-bad)' : d < 14 ? 'var(--car-d)' : 'var(--t-ok)'}">${d == null ? '—' : Math.round(d) + ' dias'}</b></td></tr>`; }).join('')}</table></div>
      ${capacidadeHtml()}</div>
-    ${perdasHtml()}
+    <div class="pgrid">${perdasHtml()}${bonifHtml()}</div>
     <div class="pgrid"><div class="panel"><h3>Valor por depósito</h3>${porDep.map(x => `<div class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)"><span>${esc(x.d.nome)} <small style="color:var(--mute)">· ${x.n} produtos</small></span><b>${brl(x.v)}</b></div>`).join('') || '<p class="empty">Sem saldo.</p>'}</div>
      <div class="panel"><h3>Últimas produções</h3>${opsLista().sort((a, b) => String(b.em).localeCompare(String(a.em))).slice(0, 5).map(o => `<div class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)"><span>${o.num ? 'OP ' + o.num : ''} · ${dstr(o.em)} · ${o.tipo === 'recheio' ? 'recheio' : esc(o.lote || '')} <small style="color:var(--mute)">· ${esc(equipeTxt(o))}</small></span><b>${o.tipo === 'recheio' ? fq3(o.gramas || 0) + ' g' : Object.values(o.itens || {}).reduce((a, i) => a + (+i.bons || 0), 0) + ' un.'}</b></div>`).join('') || '<p class="empty">Nenhuma ainda.</p>'}</div></div>
     ${abaixo.length || neg.length ? `<div class="panel"><h3>Precisa de atenção</h3><table class="dped"><tr><th>Produto</th><th>Depósito</th><th style="text-align:right">Saldo</th><th style="text-align:right">Mínimo</th><th></th></tr>${[...neg, ...abaixo.filter(p => !neg.includes(p))].map(p => `<tr><td>${esc(p.nome)}</td><td>${esc(grupoCod(p.cod))}</td><td style="text-align:right;color:${saldoTot(p) < 0 ? 'var(--t-bad)' : 'inherit'}">${fq3(saldoTot(p))} ${unidCod(p.cod)}</td><td style="text-align:right">${minimoDe(p) ? fq3(minimoDe(p)) : '—'}</td><td><button class="mini" data-ebl="${p.id}">Lançar</button></td></tr>`).join('')}</table></div>` : ''}`;
   document.querySelectorAll('[data-ebl]').forEach(b => b.onclick = () => modalLancEB(EB.prods.find(p => String(p.id) === b.dataset.ebl)));
   if ($('#ebPerda')) $('#ebPerda').onclick = () => modalPerdaEB(null);
+  if ($('#ebBon')) $('#ebBon').onclick = () => modalBonifEB();
 }
 // ---------- Saldos ----------
 function ebSaldos() {
@@ -5158,10 +5159,10 @@ function modalTransfEB(p) {
 // ---------- Lançamentos ----------
 function ebLanc() {
   const log = S.base.regras.est_log || [], OP = { E: ['Entrada', 'var(--t-ok)'], S: ['Saída', 'var(--t-bad)'], B: ['Balanço', 'var(--soft)'] };
-  $('#ebCorpo').innerHTML = `<div class="row" style="gap:8px"><button class="btn pri" id="ebNovoL">+ Lançamento</button><button class="btn" id="ebTransf">⇄ Transferir entre depósitos</button><button class="btn" id="ebPerdaL" style="color:var(--t-bad)">⚠ Registrar perda</button></div>
+  $('#ebCorpo').innerHTML = `<div class="row" style="gap:8px"><button class="btn pri" id="ebNovoL">+ Lançamento</button><button class="btn" id="ebTransf">⇄ Transferir entre depósitos</button><button class="btn" id="ebPerdaL" style="color:var(--t-bad)">⚠ Registrar perda</button><button class="btn" id="ebBonL">🎁 Saída para bonificação</button></div>
    <div class="panel" style="overflow-x:auto;margin-top:10px"><p class="psub">Lançamentos feitos pelo app (contagem, produção, compras, ajustes). Vendas e compras lançadas no Bling aparecem no estoque de cada produto lá.</p>
     ${log.length ? `<table class="dped"><tr><th>Quando</th><th>Produto</th><th>Depósito</th><th>Tipo</th><th style="text-align:right">Qtd.</th><th>Motivo</th><th>Quem</th></tr>${log.slice(0, 200).map(l => `<tr><td><small>${dstr(l.em)} ${new Date(l.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</small></td><td>${esc(l.nome)} <small style="color:var(--mute)">${esc(l.cod)}</small></td><td>${esc(l.dep)}</td><td><b style="color:${OP[l.op]?.[1]}">${OP[l.op]?.[0] || l.op}</b></td><td style="text-align:right">${fq3(l.qtd)}</td><td><small>${esc([l.motivo, l.obs].filter(Boolean).join(' · '))}</small></td><td><small>${esc(l.quem || '')}</small></td></tr>`).join('')}</table>` : '<p class="empty">Nenhum lançamento feito pelo app ainda.</p>'}</div>`;
-  $('#ebNovoL').onclick = () => modalLancEB(null); $('#ebTransf').onclick = () => modalTransfEB(null); $('#ebPerdaL').onclick = () => modalPerdaEB(null);
+  $('#ebNovoL').onclick = () => modalLancEB(null); $('#ebTransf').onclick = () => modalTransfEB(null); $('#ebPerdaL').onclick = () => modalPerdaEB(null); if ($('#ebBonL')) $('#ebBonL').onclick = () => modalBonifEB();
 }
 // ---------- Fornecedores ----------
 async function tipoFornecedor() { if (EB.tipoForn !== undefined) return EB.tipoForn; const r = await finUm('/contatos/tipos').catch(() => null); const ls = Array.isArray(r) ? r : r?.data || []; EB.tipoForn = ls.find(t => /fornecedor/i.test(t.descricao))?.id || null; return EB.tipoForn; }
@@ -5439,6 +5440,43 @@ function modalPerdaEB(p) {
     try { await lancarEB(its.map(x => ({ p: x.p, dep: x.dep, op: 'S', qtd: x.q, obs: 'perda: ' + mot + (obs ? ' · ' + obs : '') })), 'Perda' + (opS ? ` · OP ${opS.num || ''} lote ${opS.lote || ''}` : ''));
       await registrarPerda({ origem: 'estoque', ...(opId ? { op: opId, lote: opS?.lote || '' } : {}), motivo: mot, obs, itens: its.map(x => ({ cod: x.p.cod, nome: x.p.nome, qtd: x.q, custo: custoEB(x.p) })) }); fecharModal(); toast('Perda registrada e baixada no Bling'); await telaEstoque(); }
     catch (e) { $('#pdOk').disabled = false; toast(e.message); } };
+}
+// saída para bonificação (degustação, brinde, amostra): baixa no Bling e fica em regras.bonificacoes, ligada ao lote quando é brownie
+const MOTIVOS_BONIF = ['Degustação no ponto', 'Brinde para cliente', 'Amostra para prospecção', 'Ação / evento', 'Outro'];
+function modalBonifEB(p) {
+  const vend = EB.prods.filter(x => grupoCod(x.cod) === 'Produtos para venda'), p0 = p || vend[0];
+  const linha = (it, k) => `<tr data-k="${k}"><td><select class="bfP" style="min-width:300px;max-width:100%">${optProds(it.id)}</select></td><td><input type="number" min="0" step="1" class="bfQ" value="${it.q ?? ''}" style="width:80px"></td><td><select class="bfD">${optDeps(it.dep)}</select></td><td><button class="mini bfX">✕</button></td></tr>`;
+  const cli = S.pdvs.filter(x => CART.includes(x.etapa) || x.etapa === 'visitado' || x.etapa === 'fechado').sort((a, b) => a.nome.localeCompare(b.nome));
+  modal(`<h3 style="margin-top:0">Saída para bonificação</h3><p class="psub" style="margin-top:0">Dá baixa no Bling e fica no registro de bonificações (não é perda nem venda).</p>
+   <div style="overflow-x:auto"><table class="dped"><tr><th>Produto</th><th>Qtd.</th><th>Depósito</th><th></th></tr><tbody id="bfItens">${linha({ id: p0?.id, dep: p0 ? depPadraoDe(p0) : '' }, 0)}</tbody></table></div>
+   <button class="mini" id="bfAdd" style="margin-top:6px">+ outro produto</button>
+   <div class="row" style="gap:10px;flex-wrap:wrap"><div style="flex:1;min-width:200px"><label>Motivo</label><select id="bfM">${MOTIVOS_BONIF.map(m => `<option>${m}</option>`).join('')}</select></div>
+    <div style="flex:1;min-width:220px"><label>Para quem <small style="color:var(--mute)">(opcional)</small></label><input id="bfC" list="bfCl" placeholder="Cliente ou nome" style="width:100%"><datalist id="bfCl">${cli.map(x => `<option value="${esc(x.nome)}">`).join('')}</datalist></div></div>
+   <label>Lote (ordem de produção) <small style="color:var(--mute)">· para brownie</small></label><select id="bfOP"><option value="">— sem lote —</option>${opsLista().filter(o => o.tipo !== 'recheio').sort((a, b) => String(a.em).localeCompare(String(b.em))).map(o => `<option value="${esc(o.id)}">${o.num ? 'OP ' + o.num : 'Produção'} · ${dstr(o.em)} · lote ${esc(o.lote || '—')}${o.validade ? ' · val. ' + dstr(o.validade + 'T12:00') : ''}</option>`).join('')}</select>
+   <label>Observação</label><input id="bfObs" style="width:100%" placeholder="Ex.: degustação na abertura do Mercado X">
+   <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="bfOk">Lançar saída</button></div>`, true);
+  // sugere o lote mais antigo que ainda tem o sabor em estoque (o que deve sair primeiro)
+  let opMexeu = false; const sugOP = () => { if (opMexeu) return; const pp = EB.prods.find(x => String(x.id) === document.querySelector('#bfItens .bfP')?.value); const { res } = estoquePorLote(); const r = pp && [...res].reverse().find(r => (r.q[pp.cod] || 0) > 0); $('#bfOP').value = r ? r.o.id : ''; };
+  const ligar = () => { document.querySelectorAll('#bfItens .bfX').forEach(b => b.onclick = () => b.closest('tr').remove()); document.querySelectorAll('#bfItens .bfP').forEach(sel => sel.onchange = () => { const pp = EB.prods.find(x => String(x.id) === sel.value); if (pp) sel.closest('tr').querySelector('.bfD').value = depPadraoDe(pp); sugOP(); }); };
+  $('#bfOP').onchange = () => opMexeu = true; setTimeout(sugOP);
+  $('#bfAdd').onclick = () => { $('#bfItens').insertAdjacentHTML('beforeend', linha({ id: '', dep: '' }, Date.now())); ligar(); }; ligar();
+  $('#bfOk').onclick = async () => { const its = [...document.querySelectorAll('#bfItens tr')].map(tr => ({ p: EB.prods.find(x => String(x.id) === tr.querySelector('.bfP').value), q: +tr.querySelector('.bfQ').value, dep: +tr.querySelector('.bfD').value })).filter(x => x.p && x.q > 0);
+    if (!its.length) return toast('Informe o produto e a quantidade'); const mot = $('#bfM').value, obs = $('#bfObs').value.trim(), para = $('#bfC').value.trim(), opId = $('#bfOP').value, opS = opsLista().find(o => o.id === opId), pdv = S.pdvs.find(x => x.nome === para);
+    $('#bfOk').disabled = true;
+    try { await lancarEB(its.map(x => ({ p: x.p, dep: x.dep, op: 'S', qtd: x.q, obs: 'bonificação: ' + mot + (para ? ' · ' + para : '') + (obs ? ' · ' + obs : '') })), 'Bonificação' + (opS ? ` · lote ${opS.lote || ''}` : ''));
+      const reg = { em: new Date().toISOString(), quem: S.eu?.nome || '', motivo: mot, para, ...(pdv ? { pdv_id: pdv.id } : {}), ...(opId ? { op: opId, lote: opS?.lote || '' } : {}), obs, itens: its.map(x => ({ cod: x.p.cod, nome: x.p.nome, qtd: x.q, custo: custoEB(x.p) })) };
+      const ls = [reg, ...(S.base.regras.bonificacoes || [])].slice(0, 1000); await db.salvarRegra('bonificacoes', ls); S.base.regras.bonificacoes = ls;
+      fecharModal(); toast('Bonificação lançada e baixada no Bling'); await telaEstoque(); }
+    catch (e) { $('#bfOk').disabled = false; toast(e.message); } };
+}
+function bonifHtml() {
+  const ini = new Date(); ini.setDate(1); ini.setHours(0, 0, 0, 0); const ls = (S.base.regras.bonificacoes || []).filter(x => new Date(x.em) >= ini);
+  const un = ls.reduce((a, x) => a + (x.itens || []).reduce((b, i) => b + (+i.qtd || 0), 0), 0), val = ls.reduce((a, x) => a + (x.itens || []).reduce((b, i) => b + (+i.qtd || 0) * (+i.custo || 0), 0), 0);
+  const porMot = {}; ls.forEach(x => porMot[x.motivo] = (porMot[x.motivo] || 0) + (x.itens || []).reduce((b, i) => b + (+i.qtd || 0), 0));
+  return `<div class="panel"><div class="row" style="justify-content:space-between;align-items:baseline"><h3 style="margin:0">Bonificações · ${ini.toLocaleDateString('pt-BR', { month: 'long' })}</h3><button class="mini" id="ebBon">+ Saída para bonificação</button></div>
+   <div class="kpis"><div class="kpi"><small>Unidades</small><b>${un}</b><small class="sub">${ls.length} saída${ls.length === 1 ? '' : 's'}</small></div><div class="kpi"><small>Custo</small><b>${brl(val)}</b><small class="sub">pelo custo de produção</small></div></div>
+   ${ls.length ? `<table class="dped">${Object.entries(porMot).sort((a, b) => b[1] - a[1]).map(([m, q]) => `<tr><td>${esc(m)}</td><td style="text-align:right">${q} un.</td></tr>`).join('')}</table>
+   <details style="margin-top:8px"><summary>Últimas saídas</summary><table class="dped">${ls.slice(0, 15).map(x => `<tr><td>${dstr(x.em)}</td><td>${esc(x.motivo)}${x.para ? ' · ' + esc(x.para) : ''}</td><td>${(x.itens || []).map(i => `${i.qtd} ${esc(i.nome)}`).join(', ')}</td><td>${esc(x.lote || '')}</td><td>${esc((x.quem || '').split(' ')[0])}</td></tr>`).join('')}</table></details>` : '<p class="psub">Nenhuma bonificação no mês.</p>'}</div>`;
 }
 // quadro de perdas (mês atual): % sobre o produzido, R$ perdido, por produto e por motivo
 function perdasHtml() {
