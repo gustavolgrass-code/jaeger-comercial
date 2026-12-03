@@ -4923,6 +4923,8 @@ const INS_BLING = { 'INS-001': ['farinha_de_trigo', 'G', 1], 'INS-002': ['sal', 
   'INS-015': ['benzoato_de_sodio', 'G', 1], 'INS-016': ['leite_em_po', 'G', 1], 'INS-017': ['acucar_invertido', 'G', 1], 'INS-018': ['leite_condensado', 'G', 1],
   'INS-019': ['xarope_de_glucose', 'G', 1], 'INS-020': ['acido_citrico', 'G', 1], 'INS-021': ['acido_sorbico', 'G', 1], 'INS-022': ['__recheio', 'G', 1] };
 // recheio de beijinho: é produzido à parte e vira o insumo INS-022 (em gramas); o brownie de beijinho gasta o recheio pronto
+// rótulo de cada sabor (depósito Materiais)
+const ROTULO_SABOR = { B1: 'MAT-004', B2: 'MAT-008', B3: 'MAT-009', B4: 'MAT-010' };
 const COD_RECHEIO = 'INS-022', REC_RECHEIO = 'rec:recheio';
 const custoGRecheio = () => { const c = custosCfg(), r = recDe(c, 'recheio'); return r && +r.rend ? custoReceita(c, 'recheio') / +r.rend : 0; };
 const UN_EXTRA = { 'LIM-003': 'PCT', 'LIM-006': 'PCT' };
@@ -5151,7 +5153,7 @@ async function registrarPerda(reg) { const ls = [{ em: new Date().toISOString(),
 function ebProd() {
   const c = custosCfg(), sab = EB.prods.filter(p => c.sabores[p.cod]), rend = +c.receitas.find(r => r.id === 'massa')?.rend || 30;
   EB.formas = EB.formas || Object.fromEntries(sab.map(p => [p.cod, 4])); EB.bons = EB.bons || {}; EB.motP = EB.motP || {}; EB.mat = EB.mat || {};
-  const pRec = EB.prods.find(x => x.cod === COD_RECHEIO), emb = EB.prods.find(x => x.cod === 'MAT-005'), rot = EB.prods.find(x => x.cod === 'MAT-004'), recRend = +recDe(c, 'recheio')?.rend || 1500;
+  const pRec = EB.prods.find(x => x.cod === COD_RECHEIO), emb = EB.prods.find(x => x.cod === 'MAT-005'), recRend = +recDe(c, 'recheio')?.rend || 1500;
   const linhaIns = (cod, q, dep) => { const p = EB.prods.find(x => x.cod === cod); const tem = p ? (EB.saldo[p.id]?.[dep] || 0) : 0; return { cod, p, q, tem, falta: Math.max(0, q - tem) }; };
   const tabIns = ls => `<table class="dped"><tr><th>Insumo</th><th style="text-align:right">Usa</th><th style="text-align:right">Tem</th><th style="text-align:right">Sobra / falta</th></tr>${ls.map(l => `<tr><td>${esc(l.p?.nome || l.cod)}</td><td style="text-align:right">${fq3(l.q)} ${unidCod(l.cod)}</td><td style="text-align:right">${fq3(l.tem)}</td><td style="text-align:right;color:${l.falta ? 'var(--t-bad)' : 'var(--t-ok)'}"><b>${l.falta ? '−' + fq3(l.falta) : '+' + fq3(l.tem - l.q)}</b></td></tr>`).join('')}</table>`;
   const desenha = () => {
@@ -5164,7 +5166,7 @@ function ebProd() {
     const linhas = Object.entries(cons).map(([cod, q]) => linhaIns(cod, q, dIns)).sort((a, b) => b.falta - a.falta || a.cod.localeCompare(b.cod));
     const faltam = linhas.filter(l => l.falta > 0), tot = Object.values(qt).reduce((a, b) => a + b, 0), totB = sab.reduce((a, p) => a + bons(p.cod), 0), perdaT = tot - totB;
     // embalagem e rótulo: um de cada por brownie bom (dá para ajustar se rasgou algum)
-    const mats = [['emb', emb, 'Embalagem'], ['rot', rot, 'Rótulo']].filter(m => m[1]).map(([k, p, rotulo]) => { const dep = depPadraoDe(p), q = EB.mat[k] == null || EB.mat[k] === '' ? totB : Math.max(0, +EB.mat[k] || 0), tem = EB.saldo[p.id]?.[dep] || 0; return { k, p, rotulo, dep, q, tem, falta: Math.max(0, q - tem) }; });
+    const mats = [['emb', emb, 'Embalagem', totB], ...sab.map(sp => ['rot_' + sp.cod, EB.prods.find(x => x.cod === ROTULO_SABOR[sp.cod]), 'Rótulo', bons(sp.cod)])].filter(m => m[1]).map(([k, p, rotulo, padrao]) => { const dep = depPadraoDe(p), q = EB.mat[k] == null || EB.mat[k] === '' ? padrao : Math.max(0, +EB.mat[k] || 0), tem = EB.saldo[p.id]?.[dep] || 0; return { k, p, rotulo, dep, q, tem, falta: Math.max(0, q - tem) }; });
     $('#ebCorpo').innerHTML = `<div class="panel"><h3>🥥 Recheio de beijinho</h3>${!pRec ? `<p class="psub">O recheio é produzido à parte. Crie o insumo <b>Recheio de beijinho</b> (INS-022, em gramas) no Bling: a produção do recheio tira os insumos da receita e dá entrada no recheio pronto, e o brownie de beijinho passa a gastar o recheio pronto.</p><button class="btn pri" id="recCriar">Criar o insumo Recheio de beijinho no Bling</button>`
       : `<p class="psub">Produza o recheio antes dos brownies: os insumos da receita saem do depósito Insumos e entram os gramas de Recheio de beijinho. Na ordem de produção abaixo, o brownie de beijinho gasta o recheio pronto. 1 receita = ${fq3(recRend)} g.</p>
       <div class="kpis"><div class="kpi"><small>Recheio pronto</small><b>${fq3(gTem)} g</b></div><div class="kpi"><small>A produção abaixo usa</small><b>${fq3(gUsa)} g</b></div><div class="kpi"><small>${gUsa > gTem ? 'Falta' : 'Sobra'}</small><b style="color:${gUsa > gTem ? 'var(--t-bad)' : 'var(--t-ok)'}">${fq3(Math.abs(gTem - gUsa))} g</b></div></div>
@@ -5175,7 +5177,7 @@ function ebProd() {
         <td><input type="number" min="0" step="1" class="opB" data-c="${p.cod}" value="${EB.bons[p.cod] ?? ''}" placeholder="${qt[p.cod]}" style="width:72px"></td><td style="text-align:right;color:${pd ? 'var(--t-bad)' : 'var(--mute)'}"><b>${pd || '—'}</b></td>
         <td>${pd ? `<select class="opM" data-c="${p.cod}">${MOTIVOS_PERDA.slice(0, 4).concat('Outro').map(m => `<option ${EB.motP[p.cod] === m ? 'selected' : ''}>${m}</option>`).join('')}</select>` : ''}</td><td style="text-align:right">${fq3(EB.saldo[p.id]?.[depDe('Produtos para venda')] || 0)}</td></tr>`; }).join('')}
       <tr style="font-weight:700"><td>Total</td><td>${sab.reduce((a, p) => a + (+EB.formas[p.cod] || 0), 0)} formas</td><td style="text-align:right">${tot}</td><td>${totB}</td><td style="text-align:right;color:${perdaT ? 'var(--t-bad)' : 'inherit'}">${perdaT || '—'}${perdaT && tot ? ` <small>(${(perdaT / tot * 100).toFixed(1).replace('.', ',')}%)</small>` : ''}</td><td></td><td></td></tr></table></div></div>
-     ${mats.length ? `<div class="panel"><h3>Embalagem e rótulo</h3><p class="psub">Um de cada por brownie bom. Ajuste se usou a mais (rasgou, colou torto). Sai do depósito Materiais.</p>
+     ${mats.length ? `<div class="panel"><h3>Embalagem e rótulo</h3><p class="psub">Uma embalagem e um rótulo do sabor por brownie bom. Ajuste se usou a mais (rasgou, colou torto). Sai do depósito Materiais.</p>
       <table class="dped"><tr><th>Material</th><th>Usa</th><th style="text-align:right">Tem</th><th style="text-align:right">Sobra / falta</th></tr>${mats.map(m => `<tr><td>${esc(m.p.nome)}</td><td><input type="number" min="0" step="1" class="opMat" data-k="${m.k}" value="${EB.mat[m.k] ?? ''}" placeholder="${m.q}" style="width:80px"></td><td style="text-align:right">${fq3(m.tem)}</td><td style="text-align:right;color:${m.falta ? 'var(--t-bad)' : 'var(--t-ok)'}"><b>${m.falta ? '−' + fq3(m.falta) : '+' + fq3(m.tem - m.q)}</b></td></tr>`).join('')}</table></div>` : ''}
      <div class="panel"><h3>Insumos que vão ser usados</h3>${faltam.length ? `<p style="color:var(--t-bad);font-size:13px">Falta ${faltam.length} insumo${faltam.length > 1 ? 's' : ''} no depósito Insumos: ${faltam.map(l => esc(l.p?.nome || l.cod)).join(', ')}.${faltam.some(l => l.cod === COD_RECHEIO) ? ' Produza o recheio de beijinho lá em cima antes.' : ''} Dá para produzir assim mesmo (o saldo fica negativo) ou comprar antes em Sugestão de compras.</p>` : '<p class="psub">Tem tudo no depósito Insumos.</p>'}
       ${tabIns(linhas)}
@@ -5197,7 +5199,7 @@ function ebProd() {
         EB.recG = ''; toast(`Recheio lançado: ${fq3(gProd)} g`); EB.tab = 'prod'; await telaEstoque(); }
       catch (e) { $('#recOk').disabled = false; toast(e.message); } };
     $('#opOk').onclick = async () => { const pS = sab.filter(p => qt[p.cod]);
-      if (!confirm(`Produzir?\n\n${pS.map(p => `${p.nome}: ${bons(p.cod)} bons${qt[p.cod] - bons(p.cod) ? ` (perda ${qt[p.cod] - bons(p.cod)})` : ''}`).join('\n')}\n\nSai do Bling: ${linhas.length} insumos do depósito Insumos${mats.filter(m => m.q > 0).map(m => `, ${m.q} ${m.rotulo.toLowerCase()}${m.q > 1 ? 's' : ''}`).join('')}. Entra: ${totB} brownies em Produtos para venda.`)) return;
+      if (!confirm(`Produzir?\n\n${pS.map(p => `${p.nome}: ${bons(p.cod)} bons${qt[p.cod] - bons(p.cod) ? ` (perda ${qt[p.cod] - bons(p.cod)})` : ''}`).join('\n')}\n\nSai do Bling: ${linhas.length} insumos do depósito Insumos${mats.filter(m => m.q > 0).map(m => `, ${m.q} ${m.p.nome.toLowerCase()}`).join('')}. Entra: ${totB} brownies em Produtos para venda.`)) return;
       $('#opOk').disabled = true; const dV = depDe('Produtos para venda'), quando = dstr(new Date().toISOString()), op = 'Produção ' + quando;
       try { await lancarEB([...linhas.filter(l => l.p).map(l => ({ p: l.p, dep: dIns, op: 'S', qtd: l.q, obs: 'consumo da produção' })), ...mats.filter(m => m.q > 0).map(m => ({ p: m.p, dep: m.dep, op: 'S', qtd: m.q, obs: m.rotulo.toLowerCase() + ' da produção' })), ...pS.filter(p => bons(p.cod) > 0).map(p => ({ p, dep: dV, op: 'E', qtd: bons(p.cod), custo: custoEB(p) || undefined, obs: 'produzido' }))], op);
         const prodLog = [{ em: new Date().toISOString(), quem: S.eu?.nome || '', itens: Object.fromEntries(pS.map(p => [p.cod, { esperado: qt[p.cod], bons: bons(p.cod) }])) }, ...(S.base.regras.producoes || [])].slice(0, 500);
@@ -5210,7 +5212,8 @@ function ebProd() {
 }
 // registrar perda de produtos que já estão no estoque (o brownie e, se quiser, a embalagem e o rótulo junto)
 function modalPerdaEB(p) {
-  const vend = EB.prods.filter(x => grupoCod(x.cod) === 'Produtos para venda'), emb = EB.prods.find(x => x.cod === 'MAT-005'), rot = EB.prods.find(x => x.cod === 'MAT-004');
+  const vend = EB.prods.filter(x => grupoCod(x.cod) === 'Produtos para venda'), emb = EB.prods.find(x => x.cod === 'MAT-005'), rot = EB.prods.find(x => Object.values(ROTULO_SABOR).includes(x.cod));
+  const rotDe = () => { const pp = EB.prods.find(x => String(x.id) === document.querySelector('#pdItens .pdP')?.value); return EB.prods.find(x => x.cod === ROTULO_SABOR[pp?.cod]) || rot; };
   const p0 = p || vend[0], linha = (it, k) => `<tr data-k="${k}"><td><select class="pdP" style="max-width:240px">${optProds(it.id)}</select></td><td><input type="number" min="0" step="1" class="pdQ" value="${it.q ?? ''}" style="width:80px"></td><td><select class="pdD">${optDeps(it.dep)}</select></td><td><button class="mini pdX">✕</button></td></tr>`;
   modal(`<h3 style="margin-top:0">Registrar perda</h3><p class="psub" style="margin-top:0">Dá baixa no Bling e fica no registro de perdas. Marque só o que se perdeu: o produto, a embalagem, o rótulo ou tudo junto.</p>
    <div style="overflow-x:auto"><table class="dped"><tr><th>Produto</th><th>Qtd.</th><th>Depósito</th><th></th></tr><tbody id="pdItens">${linha({ id: p0?.id, dep: p0 ? depPadraoDe(p0) : '' }, 0)}</tbody></table></div>
@@ -5220,7 +5223,7 @@ function modalPerdaEB(p) {
   const ligar = () => { document.querySelectorAll('#pdItens .pdX').forEach(b => b.onclick = () => b.closest('tr').remove()); document.querySelectorAll('#pdItens .pdP').forEach(sel => sel.onchange = () => { const pp = EB.prods.find(x => String(x.id) === sel.value); if (pp) sel.closest('tr').querySelector('.pdD').value = depPadraoDe(pp); }); };
   const qtd1 = () => +document.querySelector('#pdItens .pdQ')?.value || '';
   const add = pp => { $('#pdItens').insertAdjacentHTML('beforeend', linha({ id: pp?.id, dep: pp ? depPadraoDe(pp) : '', q: pp && pp !== p0 ? qtd1() : '' }, Date.now())); ligar(); };
-  $('#pdAdd').onclick = () => add(null); if ($('#pdEmb')) $('#pdEmb').onclick = () => add(emb); if ($('#pdRot')) $('#pdRot').onclick = () => add(rot); ligar();
+  $('#pdAdd').onclick = () => add(null); if ($('#pdEmb')) $('#pdEmb').onclick = () => add(emb); if ($('#pdRot')) $('#pdRot').onclick = () => add(rotDe()); ligar();
   $('#pdOk').onclick = async () => { const its = [...document.querySelectorAll('#pdItens tr')].map(tr => ({ p: EB.prods.find(x => String(x.id) === tr.querySelector('.pdP').value), q: +tr.querySelector('.pdQ').value, dep: +tr.querySelector('.pdD').value })).filter(x => x.p && x.q > 0);
     if (!its.length) return toast('Informe o produto e a quantidade perdida'); const mot = $('#pdM').value, obs = $('#pdObs').value.trim(); $('#pdOk').disabled = true;
     try { await lancarEB(its.map(x => ({ p: x.p, dep: x.dep, op: 'S', qtd: x.q, obs: 'perda: ' + mot + (obs ? ' · ' + obs : '') })), 'Perda');
