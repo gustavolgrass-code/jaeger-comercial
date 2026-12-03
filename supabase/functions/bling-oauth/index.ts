@@ -611,7 +611,8 @@ async function enviarPedido(pedidoId: string, atualizar = false) { // atualizar:
       if (Math.abs(Number(depois.total) - quer) > 0.05) { const sobras = (depois.itens ?? []).filter((x: any) => !(corpo.itens as any[]).some((i: any) => i.id === x.id)).map((x: any) => `${x.descricao || x.codigo} (${x.quantidade})`);
         throw new Error(`O Bling ficou com R$ ${Number(depois.total).toFixed(2)} em vez de R$ ${quer.toFixed(2)}${sobras.length ? ` · manteve itens que você tirou: ${sobras.join(', ')}` : ''}. Tire esses itens direto no Bling.`); }
       await db.from('pedidos').update({ bling_status: 'enviado', bling_erro: null }).eq('id', pedidoId);
-      return { ok: true, atualizado: true, bling_id: ped.bling_id, numero: ped.bling_pedido_id };
+      let contas: any = null; try { contas = await ajustarContasPedido(ped.bling_id, ped.criado_em, parcelas, token); } catch (e) { contas = { aviso: 'Não consegui conferir as contas a receber: ' + (e as Error).message }; }
+      return { ok: true, atualizado: true, bling_id: ped.bling_id, numero: ped.bling_pedido_id, contas };
     }
     const r = await fetchB(`${API}/pedidos/vendas`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json', 'enable-jwt': '1' }, body: JSON.stringify(corpo) });
     const res = await r.json().catch(() => ({}));
@@ -627,6 +628,28 @@ async function enviarPedido(pedidoId: string, atualizar = false) { // atualizar:
     else await db.from('pedidos').update({ bling_erro: 'Edição não foi para o Bling: ' + String((e as Error).message).slice(0, 860) }).eq('id', pedidoId);
     throw e;
   }
+}
+
+// pedido editado: as contas a receber que o Bling já lançou não mudam sozinhas → atualiza forma, vencimento e valor das que estão em aberto
+async function ajustarContasPedido(bid: any, criado: string, parcelas: any[], token: string) {
+  if (!parcelas?.length) return { atualizadas: 0 };
+  const pv: any = (await chamar(`/pedidos/vendas/${bid}`, token))?.data ?? {}, nfId = pv.notaFiscal?.id ? String(pv.notaFiscal.id) : '';
+  const contas = await contasDoPedido(String(bid), token, criado, nfId);
+  if (!contas.length) return { atualizadas: 0 }; // ainda não lançou contas: quando lançar, já sai com a forma nova
+  const abertas = contas.filter((c: any) => Number(c.situacao) === 1 && (c.saldo == null || Math.abs(Number(c.saldo) - Number(c.valor)) < 0.01));
+  if (abertas.length !== contas.length) return { atualizadas: 0, aviso: 'Uma conta a receber deste pedido já foi recebida (total ou parcial): ajuste a forma de pagamento direto no Bling.' };
+  if (contas.length !== parcelas.length) return { atualizadas: 0, aviso: `No Bling há ${contas.length} conta(s) a receber deste pedido e agora ele tem ${parcelas.length} parcela(s): ajuste as contas a receber no Bling (ou exclua e lance de novo).` };
+  const cs = [...contas].sort((a: any, b: any) => String(a.vencimento).localeCompare(String(b.vencimento)) || Number(a.id) - Number(b.id)), ps = [...parcelas].sort((a, b) => String(a.dataVencimento).localeCompare(String(b.dataVencimento)));
+  let n = 0; const erros: string[] = [];
+  for (let i = 0; i < cs.length; i++) {
+    const c: any = (await chamar(`/contas/receber/${cs[i].id}`, token))?.data ?? {}, p = ps[i];
+    if (Number(c.formaPagamento?.id) === Number(p.formaPagamento?.id) && c.vencimento === p.dataVencimento && Math.abs(Number(c.valor) - Number(p.valor)) < 0.01) continue;
+    const corpo: Record<string, any> = { vencimento: p.dataVencimento, valor: p.valor, formaPagamento: { id: p.formaPagamento.id }, ...(c.contato?.id ? { contato: { id: c.contato.id } } : {}),
+      dataEmissao: c.dataEmissao, competencia: c.competencia, historico: c.historico || '', numeroDocumento: c.numeroDocumento || '', ...(c.portador?.id ? { portador: { id: c.portador.id } } : {}), ...(c.categoria?.id ? { categoria: { id: c.categoria.id } } : {}) };
+    Object.keys(corpo).forEach(k => corpo[k] === undefined && delete corpo[k]);
+    const r = await enviarBling('PUT', `/contas/receber/${c.id}`, corpo, token); if (r.ok) n++; else erros.push(`${r.status}: ${r.txt.slice(0, 200)}`);
+  }
+  return { atualizadas: n, ...(erros.length ? { aviso: 'O Bling não aceitou mudar a conta a receber: ' + erros[0] } : {}) };
 }
 
 // atualiza no Bling o contato dos negócios em que esta pessoa é o contato principal:

@@ -3414,7 +3414,8 @@ function editarPedidoModal(o, d, p) {
     $('#epOk').disabled = true; $('#epOk').textContent = 'Salvando…';
     try { const r = await db.editarPedido(o.id, { itens, condicao: $('#epF').value, vencimento: $('#epV').value || null });
       let msg = `Pedido editado: ${brl(r.valor)} · ${r.unidades} un.`;
-      if (o.bling_id) { try { await db.bling('atualizar_pedido', { pedido_id: o.id }); estoqueBling(o.id, 'relancar'); msg += ` · atualizado no Bling (nº ${o.bling_pedido_id || o.bling_id})`; }
+      if (o.bling_id) { try { const ra = await db.bling('atualizar_pedido', { pedido_id: o.id }); estoqueBling(o.id, 'relancar'); msg += ` · atualizado no Bling (nº ${o.bling_pedido_id || o.bling_id})`;
+          if (ra?.contas?.atualizadas) msg += ` · conta${ra.contas.atualizadas > 1 ? 's' : ''} a receber atualizada${ra.contas.atualizadas > 1 ? 's' : ''}`; if (ra?.contas?.aviso) setTimeout(() => alert(ra.contas.aviso), 400); }
         catch (e) { fecharModal(); await recarregar(); return modal(`<h3>Salvo no app, mas o Bling não aceitou a edição</h3><p style="font-size:13px;color:var(--t-bad)">${esc(e.message)}</p><p style="color:var(--soft)">Se o pedido já foi atendido/faturado no Bling, ele pode não aceitar mudanças. Ajuste por lá ou use "Excluir e refazer".</p><div class="row" style="justify-content:flex-end"><button class="btn pri" onclick="fecharModal()">Ok</button></div>`); } }
       fecharModal(); toast(msg); await recarregar(); if (S.aba === 'pedidos') telaPedidos(); else if (S.aba === 'pedcli') telaPedidosCliente(); }
     catch (e) { $('#epOk').disabled = false; $('#epOk').textContent = 'Salvar'; erro(e); } };
