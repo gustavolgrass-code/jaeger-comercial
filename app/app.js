@@ -2937,6 +2937,12 @@ async function telaReposicao() {
     const contagens = linhas().map(r => ({ produto_id: +r.dataset.p, deixado_anterior: +r.dataset.ant, encontrado: +r.querySelector('.enc').value, troca: +r.querySelector('.trc').value || 0, reposto: (+r.querySelector('.rep').value || 0) + (+r.querySelector('.trc').value || 0) + bonDe(r) }));
     const itens = cons ? linhas().map(r => ({ produto_id: +r.dataset.p, quantidade: Math.max(0, +r.dataset.ant - +r.querySelector('.enc').value), preco_unit: +r.dataset.pre, bonificado: bonDe(r) }))
                        : linhas().map(r => ({ produto_id: +r.dataset.p, quantidade: +r.querySelector('.rep').value || 0, preco_unit: +r.dataset.pre, bonificado: bonDe(r) }));
+    // entrega com nota fiscal já emitida: o pedido não deve mudar (só o encontrado é registrado)
+    if (enc?.pedido_id && nfeOk(pedFin(enc.pedido_id).nfe)) {
+      const a0 = JSON.stringify(Object.entries(enc.linhas || {}).map(([k, x]) => [+k, x.rep || 0, x.bon || 0]).filter(x => x[1] || x[2]).sort((a, b) => a[0] - b[0]));
+      const a1 = JSON.stringify(itens.filter(i => i.quantidade || i.bonificado).map(i => [i.produto_id, i.quantidade, i.bonificado]).sort((a, b) => a[0] - b[0]));
+      if (a0 !== a1 && !confirm('A nota fiscal deste pedido já foi emitida com outras quantidades.\n\nSe continuar, o pedido muda e fica diferente da nota. Para registrar só o encontrado, cancele e deixe o "Repor" como estava no pedido.\n\nContinuar mesmo assim?')) return;
+    }
     $('#fechar').disabled = true;
     try {
       const pedidoNovo = { tipo: cons ? 'reposicao_consignado' : 'reposicao', condicao: pg, unidades: cons ? t.so : t.un, valor: g.total, pago_na_hora: pg === 'Dinheiro', vencimento: venc, ...g.extra };
