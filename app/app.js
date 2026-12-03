@@ -5161,7 +5161,7 @@ async function ebCompras() {
 async function modalPedidoCompra(pre) {
   modal('<div class="loading">Carregando fornecedores…</div>'); try { await lerFornecedores(); await carregarEB(); } catch (e) { }
   const linhas = pre.itens?.length ? pre.itens : [{ id: '', qtd: '', valor: '' }];
-  const linha = (it, k) => `<tr data-k="${k}"><td><select class="pcP" style="min-width:340px;max-width:100%"><option value="">— produto —</option>${optProds(it.id)}</select></td><td><input type="number" step="any" min="0" class="pcQ" value="${it.qtd ?? ''}" style="width:90px"></td><td><input type="number" step="0.01" min="0" class="pcV" value="${it.valor ?? ''}" style="width:90px"></td><td class="pcT" style="text-align:right"></td><td><button class="mini pcX">✕</button></td></tr>`;
+  const linha = (it, k) => `<tr data-k="${k}"><td><select class="pcP" style="min-width:340px;max-width:100%"><option value="">— produto —</option>${optProds(it.id)}</select></td><td><input type="number" step="any" min="0" class="pcQ" value="${it.qtd ?? ''}" style="width:90px"></td><td><input type="number" step="any" min="0" class="pcV" value="${it.valor ?? ''}" style="width:90px"></td><td class="pcT" style="text-align:right"></td><td><button class="mini pcX">✕</button></td></tr>`;
   modal(`<h3 style="margin-top:0">Novo pedido de compra</h3>
    <div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end"><div style="flex:1;min-width:220px"><label>Fornecedor</label><select id="pcF" style="width:100%"><option value="">— escolha —</option>${(EB.forns || []).map(f => `<option value="${f.id}" ${String(pre.fornecedor) === String(f.id) ? 'selected' : ''}>${esc(f.nome)}</option>`).join('')}</select></div><button class="btn" id="pcNovoF">+ fornecedor</button>
     <div><label>Data</label><input type="date" id="pcD" value="${hojeISO()}"></div><div><label>Previsão de entrega</label><input type="date" id="pcPrev"></div></div>
@@ -5177,7 +5177,11 @@ async function modalPedidoCompra(pre) {
   $('#pcOk').onclick = async () => { const forn = +$('#pcF').value; if (!forn) return toast('Escolha o fornecedor');
     const itens = [...document.querySelectorAll('#pcItens tr')].map(tr => ({ p: EB.prods.find(p => String(p.id) === tr.querySelector('.pcP').value), q: +tr.querySelector('.pcQ').value, v: +tr.querySelector('.pcV').value || 0 })).filter(x => x.p && x.q > 0);
     if (!itens.length) return toast('Adicione pelo menos um produto com quantidade'); $('#pcOk').disabled = true;
-    const corpo = { data: $('#pcD').value, ...($('#pcPrev').value ? { dataPrevista: $('#pcPrev').value } : {}), fornecedor: { id: forn }, situacao: { valor: 0 }, observacoes: $('#pcObs').value.trim(), itens: itens.map(x => ({ produto: { id: x.p.id, codigo: x.p.cod }, descricao: x.p.nome, codigoFornecedor: '', unidade: unidCod(x.p.cod), quantidade: x.q, valor: x.v })) };
+    const corpo = { data: $('#pcD').value, ...($('#pcPrev').value ? { dataPrevista: $('#pcPrev').value } : {}), fornecedor: { id: forn }, situacao: { valor: 0 }, observacoes: $('#pcObs').value.trim(), itens: itens.map(x => ({ produto: { id: x.p.id, codigo: x.p.cod }, descricao: x.p.nome, codigoFornecedor: '', unidade: unidCod(x.p.cod), quantidade: x.q, valor: Math.round(x.v * 100) / 100 })) };
+    // o Bling guarda o valor unitário com 2 casas: a diferença (ex.: R$ 0,1087 × 8.000) vai como desconto para o total bater
+    const real = Math.round(itens.reduce((a, x) => a + x.q * x.v, 0) * 100) / 100, arred = Math.round(itens.reduce((a, x) => a + x.q * Math.round(x.v * 100) / 100, 0) * 100) / 100;
+    if (arred > real + 0.004) { corpo.desconto = { valor: Math.round((arred - real) * 100) / 100, unidade: 'REAL' }; corpo.observacoesInternas = `Valores unitários com mais de 2 casas: total real ${brl(real)} (diferença do arredondamento do Bling lançada como desconto)`; }
+    else if (real > arred + 0.004) corpo.observacoesInternas = `Atenção: total real ${brl(real)}; o Bling arredondou os valores unitários para ${brl(arred)}`;
     try { await finEsc('POST', '/pedidos/compras', corpo); fecharModal(); toast('Pedido de compra criado no Bling'); EB.tab = 'compras'; desenharEB(); }
     catch (e) { $('#pcOk').disabled = false; toast('O Bling não aceitou: ' + msgBling(e)); } };
 }
