@@ -147,9 +147,27 @@ async function iniciar() {
     avaliarRisco();
     limparPedidook();
     setTimeout(gerarLigacoesEstoque, 4000);
+    abrirPeloLink();
     if (location.hash.startsWith('#bling=')) { const h = new URLSearchParams(location.hash.slice(1)); history.replaceState(null, '', location.pathname); if (h.get('bling') === 'ok') { toast('Bling conectado! Lendo os pedidos…'); irPara('regras'); try { const r = await db.bling('sincronizar'); S.blingSync = Date.now(); await recarregar(); toast('Bling: ' + resumoSync(r)); irPara('regras'); } catch (e) { erro(e); } } else { irPara('regras'); toast('Não conectou ao Bling: ' + (h.get('msg') || 'erro')); } }
     else setTimeout(syncBlingAuto, 3000);
   } catch (e) { $('#raiz').innerHTML = `<div class="loading">Não foi possível carregar: ${esc(e.message)}</div>`; }
+}
+// Ctrl+clique (ou botão do meio) num negócio ou num item do menu abre em outra aba do navegador
+const ATTR_PDV = ['perfil', 'pdv', 'cli', 'gper', 'alab', 'ab', 'id', 'abrir', 'sel'];
+function alvoNovaAba(t) {
+  for (let el = t; el && el !== document.body; el = el.parentElement) {
+    if (el.dataset?.a && el.classList?.contains('sb-it')) return '#aba=' + el.dataset.a;
+    for (const k of ATTR_PDV) { const v = el.dataset?.[k]; if (v && S.pdvs?.some(p => p.id === v)) return '#perfil=' + v; }
+  }
+  return null;
+}
+function novaAba(e) { if (!(e.ctrlKey || e.metaKey || e.button === 1)) return; const h = alvoNovaAba(e.target); if (!h) return; e.preventDefault(); e.stopImmediatePropagation(); window.open(location.pathname + h, '_blank'); }
+document.addEventListener('click', novaAba, true); document.addEventListener('auxclick', novaAba, true);
+document.addEventListener('mousedown', e => { if (e.button === 1 && alvoNovaAba(e.target)) e.preventDefault(); }, true); // sem o "rolar" do botão do meio
+function abrirPeloLink() {
+  const h = new URLSearchParams(location.hash.slice(1)), per = h.get('perfil'), aba = h.get('aba'); if (!per && !aba) return;
+  history.replaceState(null, '', location.pathname);
+  if (per && S.pdvs.some(p => p.id === per)) abrirPerfil(per); else if (aba) { try { irPara(aba); } catch (e) { } }
 }
 function telaLogin() {
   $('#raiz').innerHTML = `<div class="login"><form class="box" id="fLogin"><h3>Jaeger’s Administração</h3>
