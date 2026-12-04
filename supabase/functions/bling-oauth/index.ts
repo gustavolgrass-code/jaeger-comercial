@@ -285,7 +285,7 @@ async function criarDepositos(nomes: string[]) {
 async function contasDetalhes(tipo: string, ids: (string | number)[]) {
   const t = tipo === 'receber' ? 'receber' : 'pagar', token = await tokenValido(), out: Record<string, any> = {};
   for (const id of (ids || []).slice(0, 40)) { const k = String(id).replace(/\D/g, ''); if (!k) continue;
-    try { const d: any = (await chamar(`/contas/${t}/${k}`, token))?.data ?? {}; out[k] = { categoria: d.categoria?.id || null, historico: d.historico || '', documento: d.numeroDocumento || '', competencia: d.competencia || null }; }
+    try { const d: any = (await chamar(`/contas/${t}/${k}`, token))?.data ?? {}; out[k] = { categoria: d.categoria?.id || null, historico: d.historico || '', documento: d.numeroDocumento || '', competencia: d.competencia || null, forma: d.formaPagamento?.id || null }; }
     catch (e) { if (/\(404\)/.test((e as Error).message)) out[k] = null; } }
   return out;
 }
