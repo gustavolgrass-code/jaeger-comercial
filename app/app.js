@@ -2372,7 +2372,11 @@ function prever(raw, data) {
         r.dias = inter - (agora - new Date(ps[ps.length - 1].criado_em)) / DIA; r.fonte = 'ritmo de pedidos'; } }
     const sel = (S.sellouts[p.id] || []).slice(-6), u = ult[p.id];
     if (sel.length >= 2) { const d = (new Date(sel[sel.length - 1].em) - new Date(sel[0].em)) / DIA; if (d > 0) r.vd = sel.slice(1).reduce((a, s) => a + s.sellout, 0) / d; }
-    if (u && r.vd) { const tot = Object.values(u.por).reduce((a, b) => a + b, 0); r.estoque = Math.max(0, tot - r.vd * (agora - new Date(u.em)) / DIA); r.dias = r.estoque / r.vd; r.fonte = 'contagem'; }
+    if (u && r.vd) { // contagem + o que foi vendido depois dela sem contar o expositor (reposição por fora, pedido pelo WhatsApp)
+      let est = Object.values(u.por).reduce((a, b) => a + b, 0), t0 = new Date(u.em).getTime();
+      ps.filter(o => new Date(o.criado_em).getTime() > t0 + 6e5).forEach(o => { const t = new Date(o.criado_em).getTime(), q = (pi[o.id] || []).reduce((a, i) => a + (+i.quantidade || 0), 0) || +o.unidades || 0;
+        est = Math.max(0, est - r.vd * (t - t0) / DIA) + q; t0 = t; });
+      r.estoque = Math.max(0, est - r.vd * (agora - t0) / DIA); r.dias = r.estoque / r.vd; r.fonte = 'contagem'; }
     if (r.dias === null && ps.length === 1) { const inter = p.cadencia_efetiva || 14; r.vd = (ps[0].unidades || 0) / inter; r.dias = inter - (agora - new Date(ps[0].criado_em)) / DIA; r.fonte = 'cadência'; }
     if (r.dias === null && p.proxima_reposicao) r.dias = (new Date(p.proxima_reposicao) - agora) / DIA;
     if (r.dias === null) { r.dias = 99; r.fonte = 'sem histórico'; }
@@ -2896,7 +2900,7 @@ async function telaReposicao() {
   const formaIni = re?.condicao && FORMAS.includes(re.condicao) ? re.condicao : FORMAS.includes(p.condicao) ? p.condicao : 'Boleto';
   let h = `<section class="view on"><div class="count"><div class="toolbar"><h2 style="font-family:var(--fh);margin:0">${esc(p.nome)}</h2><span class="badge">Expositor ${esc(ex.nome)} · ${ex.capacidade} un.</span>${re ? '<span class="badge" style="background:var(--bg-warn)">Reabrindo a reposição</span>' : ''}${enc ? `<span class="badge" style="background:var(--bg-ok)">📦 Encomenda de ${dstr(enc.em)}${enc.por ? ' · ' + esc(enc.por) : ''}</span>` : ''}</div>
   <div class="atalhos"><b>Atalhos do pedido</b>${KITS.map((k, i) => `<button class="mini" type="button" data-kit="${i}">+ ${k.n} <b class="kq" data-kq="${i}"></b></button>`).join('')}<span class="atsep"></span><button class="mini" type="button" id="kUlt">↻ Último pedido</button><button class="mini" type="button" id="kZerar">Zerar repor</button><button class="mini" type="button" id="kZerEnc">Zerar encontrados</button><button class="mini" type="button" id="kZerTudo">Zerar tudo</button></div>
-  ${enc ? `<div class="esteira" style="margin-bottom:10px"><b>📦 Pedido para entrega${enc.data ? ' em ' + dstr(enc.data + 'T12:00') : ''}${entregaTxt(enc) ? ' · ' + esc(entregaTxt(enc)) : ''}${enc.obs ? ': ' + esc(enc.obs) : ''}.</b><p style="margin:4px 0 0">O pedido e o pagamento já estão preenchidos. Conte o expositor e toque em <b>Fechar reposição</b> para lançar e mandar ao Bling. <a href="#" id="encDesc">descartar a encomenda</a></p></div>` : ''}
+  ${enc ? `<div class="esteira" style="margin-bottom:10px"><b>📦 Pedido para entrega${enc.data ? ' em ' + dstr(enc.data + 'T12:00') : ''}${entregaTxt(enc) ? ' · ' + esc(entregaTxt(enc)) : ''}${enc.obs ? ': ' + esc(enc.obs) : ''}.</b><p style="margin:4px 0 0">O pedido e o pagamento já estão preenchidos. Conte o expositor e toque em <b>Fechar reposição</b> para lançar e mandar ao Bling. <a href="#" id="encFora">já foi entregue por fora</a> · <a href="#" id="encDesc">descartar a encomenda</a></p></div>` : ''}
   <p style="color:var(--soft);margin-top:0">Conte o que tem de cada sabor no expositor, inclusive o que vai ser trocado. O sistema sugere quanto repor e calcula o sell-out.<br><small>Deixado: ${re ? 'o mesmo da reposição reaberta' : dx.fonte === 'contagem' ? `contagem de ${dstr(dx.em)}` : dx.fonte === 'pedido' ? `o que foi entregue no último pedido (${dstr(dx.em)}), pelo histórico` : 'sem histórico deste cliente'}${Object.keys(precos).length ? ' · preços combinados com o cliente aplicados' : ''}</small></p>
   ${rasc ? `<div class="esteira" style="margin-bottom:10px"><b>💾 Edição salva${rasc.em ? ' em ' + new Date(rasc.em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''}${rasc.por ? ' por ' + esc(rasc.por) : ''}.</b> A tela abriu como você deixou. <a href="#" id="rascDesc">Descartar e começar do zero</a></div>` : ''}
   <div id="ct" class="contagem">`;
@@ -2954,6 +2958,10 @@ async function telaReposicao() {
   // pedido para entrega: em vez de fechar, guarda como encomenda para o dia escolhido
   const ent = re ? null : ligarEntrega('rp', on => { $('#fechar').textContent = on ? '📦 Salvar para entrega' : 'Fechar reposição'; });
   atualizaPix();
+  // entregue sem passar pela rota (outra pessoa levou, cliente buscou): tira da agenda, baixa o estoque e a próxima reposição conta a partir dessa venda
+  if ($('#encFora')) $('#encFora').onclick = async e => { e.preventDefault(); const pid = enc?.pedido_id;
+    if (!confirm('Marcar a entrega como feita por fora?\n\nO cliente sai da rota, o estoque do pedido sai do Bling e a próxima reposição passa a contar a partir desta venda.')) return;
+    try { if (pid) await estoqueBling(pid, 'lancar'); await apagarEncomenda(p.id); await atualizarUm(p.id).catch(() => { }); toast(p.nome + ': entrega marcada como feita'); telaReposicao(); } catch (er) { erro(er); } };
   if ($('#encDesc')) $('#encDesc').onclick = async e => { e.preventDefault(); const todas = { ...(S.base.regras.encomendas || {}) }, pid = todas[p.id]?.pedido_id; delete todas[p.id];
     // pedido com nota autorizada ou já pago nunca é excluído junto: só a entrega sai da agenda
     const F = pid ? pedFin(pid) : {}, protegido = pid && (nfeOk(F.nfe) || F.pago);
