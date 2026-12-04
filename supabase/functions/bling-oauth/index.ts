@@ -648,6 +648,32 @@ async function enviarPedido(pedidoId: string, atualizar = false) { // atualizar:
   }
 }
 
+// NFC-e (cupom de supermercado): lê a consulta pública da Sefaz pelo link do QR code (portal SVRS, usado pelo RS) e devolve os itens
+async function consultarNfce(url: string) {
+  const m = url.match(/[?&]p=([^&\s]+)/); if (!m) throw new Error('Esse link não é o QR code de uma NFC-e');
+  const p = decodeURIComponent(m[1]), chave = p.split('|')[0].replace(/\D/g, '');
+  const ua = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36', Accept: 'text/html' };
+  const tenta = [`https://dfe-portal.svrs.rs.gov.br/Dfe/QrCodeNFce?p=${encodeURIComponent(p)}`, url.startsWith('http') ? url : 'https://' + url];
+  let html = '';
+  for (const x of tenta) { try { const r = await fetch(x, { headers: ua }); const t = await r.text(); if (/txtTit|tabResult/i.test(t)) { html = t; break; }
+      const ifr = t.match(/<iframe[^>]+src=["']([^"']+)["']/i); if (ifr) { const r2 = await fetch(new URL(ifr[1].replace(/&amp;/g, '&'), x).toString(), { headers: ua }); const t2 = await r2.text(); if (/txtTit|tabResult/i.test(t2)) { html = t2; break; } } } catch (_) { /* tenta o próximo */ } }
+  if (!html) throw new Error('A Sefaz não devolveu a nota agora. Tente de novo em alguns minutos ou use o XML.');
+  const txt = (s: string) => s.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/\s+/g, ' ').trim();
+  const num = (s: string) => Number(String(s).replace(/[^\d,.-]/g, '').replace(/\./g, '').replace(',', '.')) || 0;
+  const pega = (re: RegExp) => (html.match(re) || [])[1] || '';
+  const itens: any[] = []; const blocos = html.split(/<tr[^>]*id=["']Item/i).slice(1);
+  for (const b0 of blocos) { const b = b0.split(/<\/tr>/i)[0], g = (cls: string) => txt((b.match(new RegExp(`class=["']${cls}["'][^>]*>([\\s\\S]*?)<\\/span>`, 'i')) || [])[1] || '');
+    itens.push({ descricao: g('txtTit2?'), codigo: g('RCod').replace(/[^\dA-Za-z]/g, '').replace(/^C[oó]digo/i, ''), qtd: num(g('Rqtd').replace(/Qtde\.?:?/i, '')), un: g('RUN').replace(/UN:?/i, '').trim(), vUnit: num(g('RvlUnit').replace(/Vl\.?\s*Unit\.?:?/i, '')), vTotal: num(g('valor')) }); }
+  const emit = txt(pega(/id=["']u20["'][^>]*>([\s\S]*?)<\/div>/i)) || txt(pega(/class=["']txtTopo["'][^>]*>([\s\S]*?)<\/div>/i));
+  const cnpj = pega(/CNPJ:\s*([\d./-]{14,18})/i).replace(/\D/g, '') || chave.slice(6, 20);
+  const total = num(txt(pega(/Valor a pagar R\$:?\s*<\/label>\s*<span[^>]*>([\s\S]*?)<\/span>/i))) || num(txt(pega(/Valor total R\$:?\s*<\/label>\s*<span[^>]*>([\s\S]*?)<\/span>/i)));
+  const desconto = num(txt(pega(/Descontos R\$:?\s*<\/label>\s*<span[^>]*>([\s\S]*?)<\/span>/i)));
+  const dt = pega(/Emiss[ãa]o:?\s*<\/strong>\s*([\d/]{10})/i) || pega(/(\d{2}\/\d{2}\/\d{4})\s+\d{2}:\d{2}/);
+  const numero = pega(/N[úu]mero:?\s*<\/strong>\s*(\d+)/i) || String(Number(chave.slice(25, 34)) || '');
+  if (!itens.length) return { erro: 'Não achei os itens na página da Sefaz', trecho: txt(html).slice(0, 600) };
+  return { fonte: 'nfce', chave, emitente: { nome: emit, cnpj }, numero, data: dt ? dt.split('/').reverse().join('-') : null, itens, desconto, total };
+}
+
 // frete por nossa conta: vira conta a pagar da transportadora (regras.frete_cfg); a ligação pedido → conta fica em regras.frete_contas
 async function contaFrete(pedidoId: string, token?: string) {
   const { data: ped } = await db.from('pedidos').select('id, numero, bling_pedido_id, bling_id, frete, frete_cobrado, criado_em, pdvs(nome)').eq('id', pedidoId).maybeSingle();
@@ -809,7 +835,7 @@ Deno.serve(async (req) => {
   const jwt = (req.headers.get('Authorization') ?? '').replace('Bearer ', '');
   const { data: u } = await db.auth.getUser(jwt);
   if (!u?.user) return json({ erro: 'não autorizado' }, 401);
-  const { acao, inicio, caminho, pedido_id, contato_id, metodo, corpo, paginas, itens, nfe_id, numero, serie } = await req.json().catch(() => ({}));
+  const { acao, inicio, caminho, pedido_id, contato_id, metodo, corpo, paginas, itens, nfe_id, numero, serie, url: linkNfce } = await req.json().catch(() => ({}));
   try {
     if (acao === 'status') {
       const { data } = await db.from('bling_conexao').select('conectado_em, ultima_sync, ultimo_resultado, ultimo_erro, refresh_token').eq('id', 1).maybeSingle();
@@ -848,6 +874,7 @@ Deno.serve(async (req) => {
     if (acao === 'nfe') return json(await lerNfe(String(nfe_id || ''), await tokenValido()));
     if (acao === 'enviar_pedido') return json(await enviarPedido(String(pedido_id || '')));
     if (acao === 'conta_frete') return json(await contaFrete(String(pedido_id || '')));
+    if (acao === 'nfce') return json(await consultarNfce(String(linkNfce || '')));
     if (acao === 'atualizar_pedido') return json(await enviarPedido(String(pedido_id || ''), true));
     if (acao === 'excluir_pedido') return json(await excluirPedido(String(pedido_id || '')));
     if (acao === 'atualizar_contato') return json(await atualizarContatoBling(String(contato_id || '')));

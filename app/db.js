@@ -369,3 +369,7 @@ export async function pedidosFreteNosso(desde) { return ok(await sb.from('pedido
 
 // rotas já montadas num intervalo de datas (para o calendário de escolher o dia da rota)
 export async function rotasEntre(d1, d2) { return ok(await sb.from('rotas').select('data, motorista, incluir, tirar, paradas').gte('data', d1).lte('data', d2)); }
+
+// fotos das notas de compra (bucket "notas" do Supabase Storage)
+export async function enviarFotoNota(caminho, blob) { const { error } = await sb.storage.from('notas').upload(caminho, blob, { contentType: blob.type || 'image/jpeg', upsert: true }); if (error) throw error; return caminho; }
+export async function linkFotoNota(caminho) { const { data, error } = await sb.storage.from('notas').createSignedUrl(caminho, 3600); if (error) throw error; return data.signedUrl; }

@@ -5263,12 +5263,129 @@ async function ebCompras() {
   let ls; try { ls = await finLer('/pedidos/compras', 3); await lerFornecedores().catch(() => []); } catch (e) { return $('#ebCorpo').innerHTML = `<div class="panel"><p style="color:var(--t-bad)">${esc(e.message)}</p>${/scope|403/.test(e.message) ? '<p>Falta a permissão <b>Pedidos de compra</b> no aplicativo do Bling (Escopos) e reconectar em Regras e metas.</p>' : ''}</div>`; }
   const nomeF = c => c?.nome || EB.forns?.find(f => String(f.id) === String(c?.id))?.nome || 'Fornecedor #' + (c?.id || '?');
   ls.sort((a, b) => String(b.data).localeCompare(String(a.data)));
-  $('#ebCorpo').innerHTML = `<div class="row"><button class="btn pri" id="ebNovoPC">+ Novo pedido de compra</button></div>
+  $('#ebCorpo').innerHTML = `<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn pri" id="ebNovoPC">+ Novo pedido de compra</button><button class="btn" id="ebNotaPC">📷 Lançar pela nota</button></div>
    <div class="panel" style="overflow-x:auto;margin-top:10px">${ls.length ? `<table class="dped"><tr><th>Data</th><th>Nº</th><th>Fornecedor</th><th>Previsto</th><th style="text-align:right">Total</th><th>Situação</th><th></th></tr>${ls.map(o => { const sv = +(o.situacao?.valor ?? o.situacao ?? 0); return `<tr class="lnk" data-pc="${o.id}"><td>${o.data ? dstr(o.data + 'T12:00') : '—'}</td><td>${esc(String(o.numero || ''))}</td><td>${esc(nomeF(o.fornecedor || o.contato))}</td><td>${o.dataPrevista && o.dataPrevista !== '0000-00-00' ? dstr(o.dataPrevista + 'T12:00') : '—'}</td><td style="text-align:right"><b>${brl(+o.total || +o.totalProdutos || 0)}</b></td><td><span class="badge" style="background:${SIT_PC[sv]?.[1] || 'var(--sand)'}">${SIT_PC[sv]?.[0] || sv}</span></td><td>${[0, 3].includes(sv) ? `<button class="mini" data-pcrec="${o.id}">Receber</button>` : pcPagos()[o.id] ? `<small style="color:var(--t-ok)">${pcPagos()[o.id].modo === 'pago' ? '✓ pago' : pcPagos()[o.id].modo === 'aberto' ? 'a pagar' : '✓'}</small>` : sv === 1 ? `<button class="mini" data-pcpag="${o.id}">💸 Lançar pagamento</button>` : ''}</td></tr>`; }).join('')}</table>` : '<p class="empty">Nenhum pedido de compra no Bling.</p>'}</div>`;
-  $('#ebNovoPC').onclick = () => modalPedidoCompra({});
+  $('#ebNovoPC').onclick = () => modalPedidoCompra({}); $('#ebNotaPC').onclick = () => modalNotaCompra();
   document.querySelectorAll('[data-pc]').forEach(tr => tr.onclick = e => { if (e.target.closest('[data-pcrec],[data-pcpag]')) return; verPedidoCompra(tr.dataset.pc); });
   document.querySelectorAll('[data-pcrec]').forEach(b => b.onclick = () => receberPedidoCompra(b.dataset.pcrec));
   document.querySelectorAll('[data-pcpag]').forEach(b => b.onclick = () => pagarPedidoCompra(b.dataset.pcpag));
+}
+// ---------- Pedido de compra pela nota: QR code da NFC-e (consulta pública da Sefaz) ou XML da NF-e ----------
+const nrmN = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const ABREV_NF = { cond: 'condensado', choc: 'chocolate', choco: 'chocolate', acuc: 'acucar', acu: 'acucar', far: 'farinha', trig: 'trigo', marg: 'margarina', lte: 'leite', lt: 'leite', cr: 'creme', cul: 'culinario', ref: 'refinado', det: 'detergente', pap: 'papel', toal: 'toalha', ferm: 'fermento', bco: 'branco', amarg: 'amargo', gluc: 'glucose', xar: 'xarope', inv: 'invertido', manteig: 'manteiga', emb: 'embalagem', aguas: 'agua' };
+const toksN = s => nrmN(s).replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(t => t.length >= 2 && !/^\d/.test(t)).map(t => ABREV_NF[t] || t);
+function sugerirProdNota(desc) { const dt = toksN(desc); let best = null, sc = 0;
+  EB.prods.forEach(p => { if (grupoCod(p.cod) === 'Produtos para venda') return; const pt = toksN(p.nome).filter(t => t.length >= 3 && !['de', 'com', 'para'].includes(t)); if (!pt.length) return;
+    const hit = pt.filter(t => dt.some(d => d.length >= 3 && (d.startsWith(t.slice(0, 5)) || t.startsWith(d.slice(0, 5))))).length, v = hit / pt.length; if (v > sc) { sc = v; best = p; } });
+  return sc >= 0.5 ? best : null; }
+// quanto 1 unidade da nota vale na unidade do estoque (ex.: 1 lata de 395 g = 395 G; 1 KG = 1000 G); null quando não dá para saber
+function fatorNota(p, it) { const u = unidCod(p.cod), d = nrmN(it.descricao).replace(/(\d),(\d)/g, '$1.$2'), un = nrmN(it.un);
+  const m = d.match(/(\d+(?:\.\d+)?)\s*(kg|kgs|g|gr|grs|l|lt|lts|ml)\b/), pk = +(d.match(/(\d{1,3})\s*x\s*\d/) || d.match(/c\/\s*(\d{1,3})\b/) || [])[1] || 1;
+  const tam = m ? +m[1] * ({ kg: 1000, kgs: 1000, l: 1000, lt: 1000, lts: 1000 }[m[2]] || 1) : null; // em g ou ml
+  if (u === 'G' || u === 'ML') { if (/^(kg|l|lt)$/.test(un)) return 1000; if (/^(g|gr|ml)$/.test(un)) return 1; return tam ? tam * pk : null; }
+  if (u === 'KG' || u === 'L') { if (/^(kg|l|lt)$/.test(un)) return 1; return tam ? tam * pk / 1000 : null; }
+  return 1; }
+function lerXmlNfe(txt) { const x = new DOMParser().parseFromString(txt, 'text/xml'), g = (el, t) => el?.getElementsByTagName(t)[0]?.textContent || '';
+  const emit = x.getElementsByTagName('emit')[0], ide = x.getElementsByTagName('ide')[0], tot = x.getElementsByTagName('ICMSTot')[0];
+  const itens = [...x.getElementsByTagName('det')].map(d => { const pr = d.getElementsByTagName('prod')[0]; return { descricao: g(pr, 'xProd'), codigo: g(pr, 'cProd'), qtd: +g(pr, 'qCom'), un: g(pr, 'uCom'), vUnit: +g(pr, 'vUnCom'), vTotal: Math.round((+g(pr, 'vProd') - (+g(pr, 'vDesc') || 0) + (+g(pr, 'vFrete') || 0) + (+g(pr, 'vOutro') || 0)) * 100) / 100 }; });
+  if (!emit || !itens.length) throw new Error('Esse arquivo não é o XML de uma NF-e');
+  return { fonte: 'xml', chave: (x.getElementsByTagName('infNFe')[0]?.getAttribute('Id') || '').replace(/\D/g, ''), emitente: { nome: g(emit, 'xNome'), cnpj: g(emit, 'CNPJ') || g(emit, 'CPF') }, numero: g(ide, 'nNF'), data: (g(ide, 'dhEmi') || g(ide, 'dEmi')).slice(0, 10), itens, desconto: 0, total: +g(tot, 'vNF') }; }
+async function lerQRFoto(file) {
+  const img = await createImageBitmap(file);
+  if ('BarcodeDetector' in window) { try { const r = await new BarcodeDetector({ formats: ['qr_code'] }).detect(img); if (r[0]?.rawValue) return r[0].rawValue; } catch (e) { } }
+  if (!window.jsQR) await new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js'; sc.onload = ok; sc.onerror = () => no(new Error('Não carregou o leitor de QR code')); document.head.appendChild(sc); });
+  for (const w of [1400, 1000, 2200, 700]) { const k = Math.min(1, w / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    const cx = c.getContext('2d'); cx.drawImage(img, 0, 0, c.width, c.height); const r = window.jsQR(cx.getImageData(0, 0, c.width, c.height).data, c.width, c.height, { inversionAttempts: 'attemptBoth' }); if (r?.data) return r.data; }
+  return null; }
+async function fotoComprimida(file) { const img = await createImageBitmap(file), k = Math.min(1, 1800 / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); return new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.75)); }
+function modalNotaCompra() {
+  let foto = null;
+  modal(`<h3 style="margin-top:0">Lançar compra pela nota</h3>
+   <p class="psub" style="margin-top:0"><b>Cupom de supermercado (NFC-e):</b> tire uma foto com o <b>QR code inteiro e nítido</b>. Os itens vêm da consulta oficial da Sefaz.<br><b>Nota de fornecedor (NF-e):</b> anexe o <b>XML</b> que vem no e-mail (e, se quiser, a foto da nota).</p>
+   <div class="row" style="gap:8px;flex-wrap:wrap"><label class="btn pri" style="margin:0;cursor:pointer">📷 Foto da nota<input type="file" id="nfFoto" accept="image/*" capture="environment" hidden></label><label class="btn" style="margin:0;cursor:pointer">📄 XML da NF-e<input type="file" id="nfXml" accept=".xml,text/xml" hidden></label></div>
+   <label>Ou cole o link do QR code</label><div class="row" style="gap:8px"><input id="nfLink" placeholder="https://www.sefaz.rs.gov.br/NFCE/NFCE-COM.aspx?p=…" style="flex:1"><button class="btn" id="nfLer">Ler</button></div>
+   <div id="nfMsg" style="margin-top:10px;font-size:13px"></div>
+   <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn" onclick="fecharModal()">Cancelar</button></div>`);
+  const msg = (t, ruim) => { $('#nfMsg').innerHTML = `<span style="color:${ruim ? 'var(--t-bad)' : 'var(--soft)'}">${t}</span>`; };
+  const porLink = async link => { msg('Buscando a nota na Sefaz…'); try { const r = await db.bling('nfce', { url: link }); if (r?.erro) throw new Error(r.erro); revisarNota(r, foto); } catch (e) { msg('Não deu para ler pela Sefaz: ' + esc(e.message) + '. Tente de novo, ou use o XML.', true); } };
+  $('#nfFoto').onchange = async e => { const f = e.target.files[0]; if (!f) return; msg('Procurando o QR code na foto…');
+    try { foto = await fotoComprimida(f); const q = await lerQRFoto(f); if (!q) return msg('Não achei o QR code nessa foto. Tire outra mais de perto, com o QR inteiro e sem reflexo, ou cole o link. A foto fica guardada para o pedido.', true);
+      if (!/[?&]p=/.test(q)) return msg('O QR code lido não é de NFC-e: ' + esc(q.slice(0, 80)), true); porLink(q); } catch (er) { msg(esc(er.message), true); } };
+  $('#nfXml').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { revisarNota(lerXmlNfe(await f.text()), foto); } catch (er) { msg(esc(er.message), true); } };
+  $('#nfLer').onclick = () => { const l = $('#nfLink').value.trim(); if (!l) return toast('Cole o link do QR code'); porLink(l); };
+}
+// fornecedor da nota: procura pelo CNPJ; se não tiver, pergunta se cadastra (com o endereço da consulta pública de CNPJ)
+async function fornecedorDaNota(em) {
+  const doc = String(em.cnpj || '').replace(/\D/g, ''); await lerFornecedores().catch(() => []);
+  let f = (EB.forns || []).find(x => String(x.numeroDocumento || '').replace(/\D/g, '') === doc);
+  if (!f && doc) { const r = await finUm('/contatos?numeroDocumento=' + doc).catch(() => null); const ls = Array.isArray(r) ? r : r?.data || []; f = ls[0] || null; }
+  if (f) return { id: f.id, nome: f.nome };
+  return new Promise(ok => {
+    modal(`<h3 style="margin-top:0">Fornecedor novo</h3><p><b>${esc(em.nome || 'Sem nome')}</b><br><small>CNPJ ${esc(doc.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5'))}</small></p><p>Esse CNPJ não está cadastrado no Bling. Quer cadastrar como fornecedor?</p>
+     <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" id="nfFNao">Agora não</button><button class="btn pri" id="nfFSim">Cadastrar no Bling</button></div>`);
+    $('#nfFNao').onclick = () => ok(null);
+    $('#nfFSim').onclick = async () => { $('#nfFSim').disabled = true; $('#nfFSim').textContent = 'Cadastrando…';
+      let end = {}; try { const b = await (await fetch('https://brasilapi.com.br/api/cnpj/v1/' + doc)).json(); if (b?.cnpj) end = { endereco: { geral: { endereco: [b.descricao_tipo_de_logradouro, b.logradouro].filter(Boolean).join(' '), numero: b.numero || '', complemento: b.complemento || '', bairro: b.bairro || '', cep: String(b.cep || '').replace(/\D/g, ''), municipio: b.municipio || '', uf: b.uf || '' } }, ...(b.nome_fantasia ? { fantasia: b.nome_fantasia } : {}) }; } catch (e) { }
+      try { const t = await tipoFornecedor(), r = await finEsc('POST', '/contatos', { nome: em.nome || 'Fornecedor ' + doc, situacao: 'A', tipo: doc.length === 11 ? 'F' : 'J', numeroDocumento: doc, ...end, ...(t ? { tiposContato: [{ id: t }] } : {}) });
+        const id = r?.data?.id; if (!id) throw new Error('o Bling não devolveu o cadastro'); EB.forns = null; await lerFornecedores(true).catch(() => { }); toast((em.nome || 'Fornecedor') + ' cadastrado no Bling'); ok({ id, nome: em.nome }); }
+      catch (e) { toast('O Bling não aceitou: ' + msgBling(e)); ok(null); } };
+  });
+}
+// entrada no estoque de um pedido de compra: o Bling lança no depósito padrão, o app transfere cada item para o depósito dele e marca Atendido
+async function darEntradaPC(id, numero, linhas) {
+  await finEsc('POST', `/pedidos/compras/${id}/lancar-estoque`, {}); const padrao = EB.deps.find(d => d.padrao)?.id;
+  const tr = linhas.filter(x => x.p && x.qtd > 0 && x.dep && padrao && +x.dep !== +padrao);
+  if (tr.length) await db.bling('lancar_estoque', { itens: tr.flatMap(x => [{ id: x.p.id, deposito: +padrao, quantidade: x.qtd, operacao: 'S', obs: `transferência para ${depNome(x.dep)} (pedido de compra ${numero || ''})` }, { id: x.p.id, deposito: +x.dep, quantidade: x.qtd, operacao: 'E', custo: x.valor || undefined, obs: `transferência do ${depNome(padrao)} (pedido de compra ${numero || ''})` }]) });
+  const sits = await finUm('/situacoes/modulos').then(ms => (Array.isArray(ms) ? ms : ms?.data || []).find(m => /compra/i.test(m.nome + m.descricao))).then(m => m ? finUm('/situacoes/modulos/' + m.id) : []).catch(() => []);
+  const atend = (Array.isArray(sits) ? sits : sits?.data || []).find(x => /atendid/i.test(x.nome))?.id || 31; await finEsc('PATCH', `/pedidos/compras/${id}/situacoes/${atend}`, {}).catch(() => { });
+  const log = [...linhas.filter(x => x.p && x.qtd > 0).map(x => ({ em: new Date().toISOString(), quem: S.eu?.nome || '', cod: x.p.cod, nome: x.p.nome, dep: depNome(x.dep || padrao), op: 'E', qtd: x.qtd, motivo: 'Pedido de compra ' + (numero || ''), obs: '' })), ...(S.base.regras.est_log || [])].slice(0, 500);
+  await db.salvarRegra('est_log', log).catch(() => { }); S.base.regras.est_log = log; EB.ts = 0;
+}
+async function revisarNota(nota, foto) {
+  modal('<div class="loading">Conferindo fornecedor e produtos…</div>'); try { await carregarEB(); await finCadastros().catch(() => { }); } catch (e) { }
+  const forn = await fornecedorDaNota(nota.emitente || {}); const doc = String(nota.emitente?.cnpj || '').replace(/\D/g, ''), dePara = S.base.regras.nf_depara || {}, chaveIt = it => doc + '|' + (it.codigo || nrmN(it.descricao));
+  const ls = nota.itens.map(it => { const mem = dePara[chaveIt(it)]; let p = mem?.cod === 'x' ? null : EB.prods.find(x => x.cod === mem?.cod) || (mem ? null : sugerirProdNota(it.descricao)); const fat = mem?.fator || (p ? fatorNota(p, it) : null);
+    return { it, ign: mem?.cod === 'x', p, fat, qtd: p && fat ? Math.round(it.qtd * fat * 1000) / 1000 : '', dep: p ? depPadraoDe(p) : '', memo: !!mem }; });
+  const opP = sel => `<option value="">— escolha o produto —</option><option value="x" ${sel === 'x' ? 'selected' : ''}>✕ não é estoque (ignorar)</option>${EB.prods.filter(p => grupoCod(p.cod) !== 'Produtos para venda').map(p => `<option value="${p.id}" ${String(sel) === String(p.id) ? 'selected' : ''}>${esc(p.cod + ' · ' + p.nome)} (${unidCod(p.cod)})</option>`).join('')}`;
+  const somaItens = () => ls.filter(x => !x.ign).reduce((a, x) => a + x.it.vTotal, 0);
+  const pcFake = { id: 'novo', numero: nota.numero, total: Math.max(0, somaItens() - (nota.desconto || 0)), fornecedor: { id: forn?.id }, data: nota.data };
+  modal(`<h3 style="margin-top:0">Nota ${esc(String(nota.numero || ''))} · ${esc(forn?.nome || nota.emitente?.nome || '')}</h3>
+   <p class="psub" style="margin-top:0">${nota.data ? dstr(nota.data + 'T12:00') : ''} · total da nota <b>${brl(nota.total || 0)}</b>${nota.desconto ? ` · desconto ${brl(nota.desconto)}` : ''} · ${nota.fonte === 'xml' ? 'lida do XML' : 'lida da Sefaz (QR code)'}${foto ? ' · 📎 foto anexada' : ''}${forn ? '' : ' · <b style="color:var(--t-bad)">sem fornecedor cadastrado</b>'}</p>
+   <div style="overflow-x:auto"><table class="dped"><tr><th>Na nota</th><th style="text-align:right">Valor</th><th>Produto no estoque</th><th>Qtd. no estoque</th><th>Depósito</th></tr>
+    ${ls.map((x, k) => `<tr data-k="${k}"><td><small>${esc(x.it.descricao)}</small><br><small style="color:var(--mute)">${fq3(x.it.qtd)} ${esc(x.it.un || '')} × ${brl(x.it.vUnit || 0)}${x.memo ? ' · ✓ lembrado' : ''}</small></td><td style="text-align:right">${brl(x.it.vTotal)}</td>
+     <td><select class="nfP" style="min-width:240px;max-width:100%">${opP(x.ign ? 'x' : x.p?.id || '')}</select></td><td><input type="number" step="any" min="0" class="nfQ" value="${x.qtd}" style="width:100px"> <small class="nfU">${x.p ? unidCod(x.p.cod) : ''}</small>${x.p && !x.fat ? '<br><small style="color:var(--car-d)">confira a quantidade</small>' : ''}</td>
+     <td><select class="nfD"><option value="">—</option>${optDeps(x.dep)}</select></td></tr>`).join('')}</table></div>
+   <p id="nfSoma" style="text-align:right;margin:6px 0"></p>
+   <label class="chkcomp"><input type="checkbox" id="nfRec" checked> Dar entrada no estoque agora (cada item no depósito escolhido)</label>
+   ${blocoPagtoPC(pcFake)}
+   <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="nfOk" ${forn ? '' : 'disabled title="Cadastre o fornecedor"'}>Lançar no Bling</button></div>`, true);
+  ligarPagtoPC(); if (nota.data) $('#pgD').value = nota.data;
+  const soma = () => { const t = Math.max(0, somaItens() - (nota.desconto || 0)), ign = ls.filter(x => x.ign).reduce((a, x) => a + x.it.vTotal, 0);
+    $('#nfSoma').innerHTML = `Pedido de compra: <b>${brl(t)}</b>${ign ? ` · ignorados ${brl(ign)}` : ''}${Math.abs(t + ign - (nota.total || 0)) > 0.05 && nota.total ? ` · <span style="color:var(--car-d)">a nota diz ${brl(nota.total)}</span>` : ''}`; if ($('#pgV')) $('#pgV').value = (t + 0).toFixed(2); };
+  document.querySelectorAll('#modalBox tr[data-k]').forEach(tr => { const x = ls[+tr.dataset.k];
+    tr.querySelector('.nfP').onchange = e => { const v = e.target.value; x.ign = v === 'x'; x.p = x.ign ? null : EB.prods.find(p => String(p.id) === v) || null; x.fat = x.p ? fatorNota(x.p, x.it) : null;
+      tr.querySelector('.nfQ').value = x.p && x.fat ? Math.round(x.it.qtd * x.fat * 1000) / 1000 : ''; tr.querySelector('.nfU').textContent = x.p ? unidCod(x.p.cod) : ''; if (x.p) tr.querySelector('.nfD').value = depPadraoDe(x.p) || ''; soma(); };
+    tr.querySelector('.nfQ').oninput = e => { x.qtd = +e.target.value || 0; }; tr.querySelector('.nfD').onchange = e => { x.dep = e.target.value; }; });
+  soma();
+  $('#nfOk').onclick = async () => {
+    document.querySelectorAll('#modalBox tr[data-k]').forEach(tr => { const x = ls[+tr.dataset.k]; x.qtd = +tr.querySelector('.nfQ').value || 0; x.dep = tr.querySelector('.nfD').value; });
+    const usa = ls.filter(x => !x.ign), sem = usa.filter(x => !x.p || !(x.qtd > 0)); if (sem.length) return toast(`Escolha o produto e a quantidade de ${sem.length} item(ns), ou marque "não é estoque"`);
+    const rec = $('#nfRec').checked; if (rec && usa.some(x => !x.dep)) return toast('Escolha o depósito de cada item (ou desmarque a entrada no estoque)');
+    let pg; try { pg = lerPagtoPC(); } catch (e) { return toast(e.message); } $('#nfOk').disabled = true; $('#nfOk').textContent = 'Lançando…';
+    // memória: o que cada descrição desse fornecedor é no estoque (e quanto vale 1 unidade da nota)
+    const mem = { ...(S.base.regras.nf_depara || {}) }; ls.forEach(x => { mem[chaveIt(x.it)] = x.ign ? { cod: 'x' } : { cod: x.p.cod, fator: x.it.qtd ? Math.round(x.qtd / x.it.qtd * 1e6) / 1e6 : 1 }; });
+    db.salvarRegra('nf_depara', mem).then(() => S.base.regras.nf_depara = mem).catch(() => { });
+    const itens = usa.map(x => ({ p: x.p, qtd: x.qtd, valor: Math.round(x.it.vTotal / x.qtd * 1e6) / 1e6, dep: x.dep }));
+    const corpo = { data: nota.data || hojeISO(), fornecedor: { id: +forn.id }, situacao: { valor: 0 }, observacoes: `NF ${nota.numero || ''}${nota.chave ? ' · chave ' + nota.chave : ''}`.trim(), ...(nota.desconto ? { desconto: { valor: nota.desconto, unidade: 'REAL' } } : {}),
+      itens: itens.map(x => ({ produto: { id: x.p.id, codigo: x.p.cod }, descricao: x.p.nome, codigoFornecedor: '', unidade: unidCod(x.p.cod), quantidade: x.qtd, valor: x.valor })) };
+    let pcId, numero; try { const r = await finEsc('POST', '/pedidos/compras', corpo); pcId = r?.data?.id; numero = r?.data?.numero; if (!pcId) throw new Error('o Bling não devolveu o pedido'); }
+    catch (e) { $('#nfOk').disabled = false; $('#nfOk').textContent = 'Lançar no Bling'; return toast('O Bling não aceitou: ' + msgBling(e)); }
+    const avisos = [];
+    if (foto) { try { const cam = await db.enviarFotoNota(`pc/${pcId}.jpg`, foto); const t = { ...(S.base.regras.pc_notas || {}), [pcId]: { foto: cam, numero: nota.numero, chave: nota.chave, em: new Date().toISOString() } }; await db.salvarRegra('pc_notas', t); S.base.regras.pc_notas = t; } catch (e) { avisos.push('A foto não foi guardada: ' + e.message + (/bucket|not found/i.test(e.message) ? ' (rode o arquivo 036_notas_compra.sql no Supabase)' : '')); } }
+    if (rec) { try { await darEntradaPC(pcId, numero, itens); } catch (e) { avisos.push('O pedido foi criado, mas a entrada no estoque falhou: ' + msgBling(e) + '. Use Receber no pedido.'); } }
+    try { if (pg.modo === 'nada') { const t = { ...pcPagos(), [pcId]: { modo: 'nada', em: new Date().toISOString() } }; S.base.regras.pc_pagos = t; await db.salvarRegra('pc_pagos', t).catch(() => { }); } else await lancarPagtoPC({ id: pcId, numero, data: corpo.data, fornecedor: { id: +forn.id } }, pg); } catch (e) { avisos.push(e.message); }
+    fecharModal(); toast(`Pedido de compra ${numero || ''} lançado${rec ? ' e recebido' : ''}`); if (avisos.length) setTimeout(() => alert(avisos.join('\n\n')), 300); EB.tab = 'compras'; desenharEB(); };
 }
 async function modalPedidoCompra(pre) {
   modal('<div class="loading">Carregando fornecedores…</div>'); try { await lerFornecedores(); await carregarEB(); } catch (e) { }
@@ -5300,6 +5417,8 @@ async function verPedidoCompra(id) {
    <table class="dped" style="margin-top:8px"><tr><th>Produto</th><th style="text-align:right">Qtd.</th><th style="text-align:right">Valor</th><th style="text-align:right">Total</th></tr>${(o.itens || []).map(i => `<tr><td>${esc(i.descricao || i.produto?.codigo || '')}</td><td style="text-align:right">${fq3(+i.quantidade)}</td><td style="text-align:right">${brl(+i.valor)}</td><td style="text-align:right">${brl(+i.quantidade * +i.valor)}</td></tr>`).join('')}
    <tr style="font-weight:700"><td>Total</td><td></td><td></td><td style="text-align:right">${brl(+o.total || 0)}</td></tr></table>${o.observacoes ? `<p style="font-size:13px;color:var(--soft)">${esc(o.observacoes)}</p>` : ''}
    <div class="row" style="margin-top:12px;justify-content:space-between"><span class="row" style="gap:6px">${[0, 3].includes(sv) ? `<button class="btn car" id="vpcRec">📦 Receber (dar entrada no estoque)</button><button class="btn" id="vpcDel" style="color:var(--t-bad)">🗑 Excluir</button>` : ''}</span><button class="btn pri" onclick="fecharModal()">Fechar</button></div>`);
+  const nf = (S.base.regras.pc_notas || {})[id]; if (nf?.foto) { $('#modalBox').insertAdjacentHTML('beforeend', `<p style="margin:8px 0 0"><a href="#" id="vpcFoto">📎 Ver a foto da nota${nf.numero ? ' nº ' + esc(String(nf.numero)) : ''}</a></p>`);
+    $('#vpcFoto').onclick = async e => { e.preventDefault(); try { window.open(await db.linkFotoNota(nf.foto), '_blank'); } catch (er) { toast('Não abriu a foto: ' + er.message); } }; }
   if ($('#vpcRec')) $('#vpcRec').onclick = () => receberPedidoCompra(id);
   if ($('#vpcDel')) $('#vpcDel').onclick = async () => { if (!confirm(`Excluir o pedido de compra ${o.numero || ''} no Bling? Não dá para desfazer.`)) return; try { await finEsc('DELETE', '/pedidos/compras/' + id); fecharModal(); toast('Pedido de compra excluído'); ebCompras(); } catch (e) { toast('O Bling não excluiu: ' + msgBling(e)); } };
 }
@@ -5320,8 +5439,15 @@ function ligarPagtoPC() { const muda = () => { const m = document.querySelector(
 function lerPagtoPC() { const modo = document.querySelector('[name=pgM]:checked')?.value || 'nada'; if (modo === 'nada') return { modo };
   const v = +$('#pgV').value; if (!(v > 0)) throw new Error('Coloque o valor do pagamento'); if (modo === 'pago' && !$('#pgC').value) throw new Error('Escolha a conta financeira de onde saiu o pagamento');
   return { modo, valor: Math.round(v * 100) / 100, data: $('#pgD').value || hojeISO(), conta: $('#pgC').value, cat: $('#pgCat').value }; }
+// procura em Caixas e bancos uma saída com o mesmo valor (3 dias para cada lado): se já foi lançada à mão, não lança de novo
+async function acharNoCaixa(valor, data, conta) { const d = new Date((data || hojeISO()) + 'T12:00'), ini = isoDe(new Date(d.getTime() - 3 * DIA)), fim = isoDe(new Date(d.getTime() + 3 * DIA));
+  const ls = await finLer(`/caixas?dataInicial=${ini}&dataFinal=${fim}${conta ? '&idContaFinanceira=' + conta : ''}`, 5).catch(() => []);
+  return (ls || []).filter(x => (String(x.debCred ?? '').toUpperCase().startsWith('D') || +x.valor < 0) && Math.abs(Math.abs(+x.valor) - valor) < 0.011); }
 async function lancarPagtoPC(o, pg) {
-  if (!pg || pg.modo === 'nada') return null; const forn = o.fornecedor?.id || o.contato?.id; if (!forn) throw new Error('O pedido de compra não tem fornecedor');
+  if (!pg || pg.modo === 'nada') return null;
+  if (pg.modo === 'pago') { const dup = await acharNoCaixa(pg.valor, pg.data, pg.conta);
+    if (dup.length && confirm(`Já existe em Caixas e bancos uma saída de ${brl(pg.valor)} em ${dstr(String(dup[0].data).slice(0, 10) + 'T12:00')}${dup[0].observacoes || dup[0].historico ? ` (${String(dup[0].observacoes || dup[0].historico).slice(0, 60)})` : ''}.\n\nÉ este pagamento?\nOK: usa esse lançamento e não lança de novo\nCancelar: lança um pagamento novo`)) {
+      const t = { ...pcPagos(), [o.id]: { modo: 'pago', manual: true, caixa: dup[0].id, valor: pg.valor, data: pg.data, em: new Date().toISOString() } }; S.base.regras.pc_pagos = t; await db.salvarRegra('pc_pagos', t).catch(() => { }); return 'caixa'; } } const forn = o.fornecedor?.id || o.contato?.id; if (!forn) throw new Error('O pedido de compra não tem fornecedor');
   const hist = `Pedido de compra nº ${o.numero || o.id}`;
   const r = await finEsc('POST', '/contas/pagar', { contato: { id: +forn }, valor: pg.valor, vencimento: pg.data, competencia: pg.data, dataEmissao: o.data && o.data !== '0000-00-00' ? o.data : hojeISO(), numeroDocumento: 'PC ' + (o.numero || o.id), historico: hist,
     ...(pg.cat ? { categoria: { id: +pg.cat } } : {}), ...(pg.conta ? { portador: { id: +pg.conta } } : {}) });
