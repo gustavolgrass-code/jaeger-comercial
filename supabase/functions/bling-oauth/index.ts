@@ -611,8 +611,17 @@ async function enviarPedido(pedidoId: string, atualizar = false) { // atualizar:
       // estoque já lançado trava a mudança dos itens: estorna antes e lança de novo depois
       const pfE = (await lerPF())[pedidoId]?.estoque; if (pfE) { await enviarBling('POST', `/pedidos/vendas/${ped.bling_id}/estornar-estoque`, {}, token).catch(() => null); }
       let tent = await put(), depois: any = (await chamar(`/pedidos/vendas/${ped.bling_id}`, token))?.data ?? {};
+      // o Bling trava os itens quando o pedido já tem contas a receber lançadas: estorna as contas (só se nenhuma foi recebida), edita e lança de novo
+      let contasRefeitas = false;
+      if (Math.abs(Number(depois.total) - quer) > 0.05) {
+        const nfId = depois.notaFiscal?.id ? String(depois.notaFiscal.id) : '', cts = await contasDoPedido(String(ped.bling_id), token, ped.criado_em, nfId).catch(() => []);
+        if (cts.length && cts.some((c: any) => Number(c.situacao) !== 1 || (c.saldo != null && Math.abs(Number(c.saldo) - Number(c.valor)) > 0.01))) throw new Error('A conta a receber deste pedido já foi recebida (total ou parcial), e o Bling não deixa mudar os itens. Estorne o recebimento no Bling e edite de novo.');
+        if (cts.length) { const e = await enviarBling('POST', `/pedidos/vendas/${ped.bling_id}/estornar-contas`, {}, token);
+          if (e.ok || /n[aã]o.*lan[cç]ad|estornad/i.test(e.txt)) { contasRefeitas = true; tent = await put(); depois = (await chamar(`/pedidos/vendas/${ped.bling_id}`, token))?.data ?? {}; } }
+      }
       if (Math.abs(Number(depois.total) - quer) > 0.05) { // segunda tentativa: itens sem id (o Bling troca a lista inteira)
         corpo.observacoesInternas = String(corpo.observacoesInternas) + '.'; (corpo.itens as any[]).forEach((it: any) => delete it.id); tent = await put(); depois = (await chamar(`/pedidos/vendas/${ped.bling_id}`, token))?.data ?? {}; }
+      if (contasRefeitas) { const l = await enviarBling('POST', `/pedidos/vendas/${ped.bling_id}/lancar-contas`, {}, token); if (!l.ok && !/j[aá].*lan[cç]ad/i.test(l.txt)) console.warn('lancar-contas', l.status, l.txt); }
       if (pfE) { const dep = await depositoVenda(token); await enviarBling('POST', dep ? `/pedidos/vendas/${ped.bling_id}/lancar-estoque/${dep}` : `/pedidos/vendas/${ped.bling_id}/lancar-estoque`, {}, token).catch(() => null); }
       const resTxt = tent.ok ? '' : ` · resposta do Bling: ${JSON.stringify(tent.res?.error ?? tent.res).slice(0, 300)}`;
       if (Math.abs(Number(depois.total) - quer) > 0.05) { const sobras = (depois.itens ?? []).filter((x: any) => !(corpo.itens as any[]).some((i: any) => i.id === x.id)).map((x: any) => `${x.descricao || x.codigo} (${x.quantidade})`);
