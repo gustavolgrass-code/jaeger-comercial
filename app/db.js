@@ -366,3 +366,6 @@ export async function pedidosDasVisitas(ids) { if (!ids.length) return []; retur
 
 // pedidos com frete por nossa conta (para lançar as contas a pagar do frete)
 export async function pedidosFreteNosso(desde) { return ok(await sb.from('pedidos').select('id, numero, bling_pedido_id, bling_id, frete, criado_em, pdvs(nome)').gt('frete', 0).eq('frete_cobrado', false).gte('criado_em', desde).order('criado_em', { ascending: false })); }
+
+// rotas já montadas num intervalo de datas (para o calendário de escolher o dia da rota)
+export async function rotasEntre(d1, d2) { return ok(await sb.from('rotas').select('data, motorista, incluir, tirar, paradas').gte('data', d1).lte('data', d2)); }

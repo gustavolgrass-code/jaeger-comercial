@@ -820,7 +820,7 @@ function painel() {
   s.querySelectorAll('[data-pot]').forEach(b => b.onclick = () => salvarPdv(p.id, { potencial: +b.dataset.pot }, 'Potencial atualizado'));
   $('#sEt').onchange = e => mudarEtapa(p.id, e.target.value, () => { desenhar(); painel(); });
   if ($('#sCad')) $('#sCad').onchange = e => salvarPdv(p.id, { cadencia_dias: e.target.value ? +e.target.value : null }, 'Frequência atualizada');
-  if ($('#bRota')) $('#bRota').onclick = () => porNaRotaHoje(p.id, false);
+  if ($('#bRota')) $('#bRota').onclick = () => porNaRotaHoje(p.id, false); if ($('#bRotaDia')) $('#bRotaDia').onclick = () => escolherDiaRota(p.id);
   if ($('#bReat')) $('#bReat').onclick = async () => { await porNaRotaHoje(p.id, true); desenhar(); painel(); };
   if ($('#bRepor')) $('#bRepor').onclick = () => { S.contando = p.id; S.repVolta = { aba: 'mapa', id: p.id }; irPara('reposicao'); };
   if ($('#bComprar')) $('#bComprar').onclick = () => { S.abPdv = p.id; S.vendaVolta = { aba: 'mapa', id: p.id }; irPara('abertura'); };
@@ -1004,17 +1004,38 @@ async function mudarEtapa(id, nova, depois) {
 }
 window.mudarEtapa = mudarEtapa;
 // põe qualquer cliente (até inativo ou perdido) na sua rota de hoje; "reativar" também volta a etapa para Ativo
-async function porNaRotaHoje(id, reativar) {
+async function porNaRotaHoje(id, reativar, dia) {
   const p = S.pdvs.find(x => x.id === id); if (!p) return;
   try {
     if (reativar && !['ativo', 'avaliacao', 'revisao', 'consignado'].includes(p.etapa)) { await db.atualizarPdv(id, { etapa: 'ativo', etapa_motivo: 'Reativado: voltou para a rota', ...(p.etapa === 'perdido' ? { motivo_perda: null, retomar_em: null } : {}) }); await atualizarUm(id); }
-    const d = hojeISO(), r = await db.obterRota(d, S.eu.id).catch(() => null) || { data: d, motorista: S.eu.id, tipo: 'reposicao', inicio: '08:00', fim: '18:00', incluir: [], tirar: [], paradas: [] };
+    const d = dia || hojeISO(), r = await db.obterRota(d, S.eu.id).catch(() => null) || { data: d, motorista: S.eu.id, tipo: 'reposicao', inicio: '08:00', fim: '18:00', incluir: [], tirar: [], paradas: [] };
     await db.salvarRota({ data: d, motorista: S.eu.id, tipo: r.tipo || 'reposicao', inicio: r.inicio || '08:00', fim: r.fim || '18:00', incluir: [...new Set([...(r.incluir || []), id])], tirar: (r.tirar || []).filter(x => x !== id), paradas: r.paradas || [] });
     if (reativar) { const ad = { ...(S.base.regras.adiados || {}) }; if (ad[id]) { delete ad[id]; await db.salvarRegra('adiados', ad).catch(() => { }); S.base.regras.adiados = ad; } }
-    toast(`${p.nome} ${reativar ? 'reativado e ' : ''}entrou na sua rota de hoje`);
+    toast(`${p.nome} ${reativar ? 'reativado e ' : ''}entrou na sua rota ${d === hojeISO() ? 'de hoje' : 'de ' + dstr(d + 'T12:00')}`);
   } catch (e) { erro(/motorista|rotas_pkey|null value/.test(e.message || '') ? new Error('Rode o 031_rota_por_pessoa.sql no Supabase para salvar a rota') : e); }
 }
-const botoesRota = (p, px) => `<div class="row" style="gap:6px;flex-wrap:wrap">${!['ativo', 'avaliacao', 'revisao', 'consignado'].includes(p.etapa) && !['mapeado', 'visitado', 'negociacao'].includes(p.etapa) ? `<button class="btn car" id="${px}Reat" style="flex:1">♻ Reativar e pôr na rota de hoje</button>` : ''}<button class="btn" id="${px}Rota" style="flex:1">➕ Pôr na rota de hoje</button></div>`;
+const botoesRota = (p, px) => `<div class="row" style="gap:6px;flex-wrap:wrap">${!['ativo', 'avaliacao', 'revisao', 'consignado'].includes(p.etapa) && !['mapeado', 'visitado', 'negociacao'].includes(p.etapa) ? `<button class="btn car" id="${px}Reat" style="flex:1">♻ Reativar e pôr na rota de hoje</button>` : ''}<button class="btn" id="${px}Rota" style="flex:1">➕ Pôr na rota de hoje</button><button class="btn" id="${px}RotaDia" title="Escolher o dia da rota">📅 Outro dia</button></div>`;
+// calendário para escolher o dia da rota: embaixo de cada data, a região mais atendida naquele dia (reposições previstas, adiadas, entregas e paradas já incluídas)
+async function escolherDiaRota(id) {
+  const p = S.pdvs.find(x => x.id === id); if (!p) return;
+  const hoje0 = hojeISO(), ini = new Date(hoje0 + 'T12:00'); ini.setDate(ini.getDate() - ((ini.getDay() + 6) % 7)); // segunda desta semana
+  const dias = Array.from({ length: 42 }, (_, k) => { const d = new Date(ini); d.setDate(d.getDate() + k); return d.toISOString().slice(0, 10); });
+  modal('<div class="loading">Montando o calendário…</div>');
+  let rotas = []; try { rotas = await db.rotasEntre(dias[0], dias[41]); } catch (e) { }
+  const porDia = {}; const add = (d, pid) => { if (!porDia[d]) porDia[d] = new Set(); porDia[d].add(pid); };
+  S.pdvs.forEach(x => { const d = adiadoAte(x) || (x.proxima_reposicao ? String(x.proxima_reposicao).slice(0, 10) : null); if (d && repoe(x)) add(d < hoje0 ? hoje0 : d, x.id); });
+  Object.entries(S.base.regras.encomendas || {}).forEach(([pid, e]) => { const d = e?.data || e?.entrega; if (d) add(String(d).slice(0, 10), pid); });
+  rotas.forEach(r => { [...(r.incluir || []), ...(r.paradas || []).map(x => x?.id || x?.pdv || x).filter(v => typeof v === 'string')].forEach(pid => add(r.data, pid)); (r.tirar || []).forEach(pid => porDia[r.data]?.delete(pid)); });
+  const resumo = d => { const cont = {}; [...(porDia[d] || [])].forEach(pid => { const x = S.pdvs.find(y => y.id === pid); const g = x?.regiao || '—'; cont[g] = (cont[g] || 0) + 1; }); const ord = Object.entries(cont).sort((a, b) => b[1] - a[1]); return { top: ord[0]?.[0] || '', n: (porDia[d] || new Set()).size, ord }; };
+  const semana = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
+  modal(`<h3 style="margin-top:0">Pôr ${esc(p.nome)} na rota</h3><p class="psub" style="margin-top:0">Embaixo de cada dia: a região com mais clientes previstos e quantos são. ${p.regiao ? `Em verde, os dias em que a região dele (<b>${esc(p.regiao)}</b>) é a principal.` : ''}</p>
+   <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center">${semana.map(w => `<small style="color:var(--mute)">${w}</small>`).join('')}
+    ${dias.map(d => { const r = resumo(d), passado = d < hoje0, dele = p.regiao && r.top === p.regiao, dt = new Date(d + 'T12:00');
+      return `<button class="calDia" data-d="${d}" ${passado ? 'disabled' : ''} title="${r.ord.map(([g, n]) => `${g}: ${n}`).join(' · ') || 'nada previsto'}" style="padding:6px 2px;border-radius:8px;border:1px solid ${dele ? 'var(--t-ok)' : 'var(--line)'};background:${d === hoje0 ? 'var(--sand)' : dele ? 'var(--bg-ok)' : 'transparent'};opacity:${passado ? .35 : 1};cursor:${passado ? 'default' : 'pointer'};color:inherit">
+        <b style="font-size:15px">${dt.getDate()}</b>${dt.getDate() === 1 ? `<small style="display:block;font-size:9px">${dt.toLocaleDateString('pt-BR', { month: 'short' })}</small>` : ''}<small style="display:block;font-size:10px;font-weight:700;color:${dele ? 'var(--t-ok)' : 'var(--soft)'}">${esc(r.top)}</small><small style="display:block;font-size:9px;color:var(--mute)">${r.n ? r.n + ' cli.' : ''}</small></button>`; }).join('')}</div>
+   <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn" onclick="fecharModal()">Cancelar</button></div>`, true);
+  document.querySelectorAll('.calDia:not([disabled])').forEach(b => b.onclick = async () => { fecharModal(); await porNaRotaHoje(id, false, b.dataset.d); });
+}
 
 // "Em risco" automático e recuperação
 async function avaliarRisco() {
@@ -3275,7 +3296,7 @@ async function telaPerfil() {
   $('#pNovaTar').onclick = $('#pTarTopo').onclick = () => modalTarefa({ data: hojeISO(), pdv_id: p.id, contato_id: p.contato_id });
   document.querySelectorAll('[data-tid]').forEach(el => el.onclick = () => modalTarefa(tars.find(t => t.id === el.dataset.tid)));
   if ($('#pRetomar')) $('#pRetomar').onclick = async e => { e.preventDefault(); const ad = { ...(S.base.regras.adiados || {}) }; delete ad[p.id]; try { await db.salvarRegra('adiados', ad); S.base.regras.adiados = ad; toast('Reposição retomada'); abrirPerfil(p.id); } catch (er) { erro(er); } };
-  if ($('#pRota')) $('#pRota').onclick = () => porNaRotaHoje(p.id, false);
+  if ($('#pRota')) $('#pRota').onclick = () => porNaRotaHoje(p.id, false); if ($('#pRotaDia')) $('#pRotaDia').onclick = () => escolherDiaRota(p.id);
   if ($('#pReat')) $('#pReat').onclick = async () => { await porNaRotaHoje(p.id, true); telaPerfil(); };
   if ($('#pRepor')) $('#pRepor').onclick = () => { S.contando = p.id; S.repVolta = { aba: 'perfil', id: p.id }; irPara('reposicao'); };
   if ($('#pComprar')) $('#pComprar').onclick = () => { S.abPdv = p.id; S.vendaVolta = { aba: 'perfil', id: p.id }; irPara('abertura'); };
