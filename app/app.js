@@ -4251,6 +4251,20 @@ async function telaCaixas() {
     return !!c && ([3, 4, 5].includes(+c.tipo) || /transfer[eê]ncias? entre contas/i.test(c.descricao) || (pai && /transfer[eê]ncias? entre contas/i.test(pai.descricao))); };
   const tr = f.filter(ehTransf), trV = tr.reduce((s, x) => s + absV(x), 0);
   const ent = f.filter(x => sinal(x) > 0 && !ehTransf(x)).reduce((s, x) => s + absV(x), 0), sai = f.filter(x => sinal(x) < 0 && !ehTransf(x)).reduce((s, x) => s + absV(x), 0);
+  // transferências entre contas: cada uma precisa dos dois lados (saída numa conta e entrada na outra) para o saldo de cada conta bater
+  const diasEntre = (a, b) => Math.abs(new Date(String(a).slice(0, 10) + 'T12:00') - new Date(String(b).slice(0, 10) + 'T12:00')) / DIA;
+  const trOk = S.base.regras.cx_transf_ok || {}, usados = new Set(), pares = [], soltos = [];
+  [...tr].sort((a, b) => String(a.data).localeCompare(String(b.data))).forEach(x => { if (usados.has(x.id)) return; usados.add(x.id);
+    const y = ls.find(z => !usados.has(z.id) && String(contaDe(z)) !== String(contaDe(x)) && sinal(z) === -sinal(x) && Math.abs(absV(z) - absV(x)) < 0.011 && diasEntre(z.data, x.data) <= 3);
+    if (y) { usados.add(y.id); pares.push(sinal(x) < 0 ? [x, y] : [y, x]); } else if (!trOk[x.id]) soltos.push(x); });
+  function transfHtml() {
+    if (!pares.length && !soltos.length) return '';
+    return `<div class="panel"><h3 style="margin-top:0">↔ Transferências entre contas · no período</h3>
+     ${soltos.length ? `<p style="margin:0 0 6px;color:var(--car-d)"><b>${soltos.length} sem o outro lado</b>: o saldo de uma das contas ainda não mudou. Escolha a outra conta e o app lança o lado que falta.</p>
+      <table class="dped">${soltos.map(x => `<tr><td>${dstr(String(x.data).slice(0, 10) + 'T12:00')}</td><td>${sinal(x) < 0 ? 'Saiu de' : 'Entrou em'} <b>${esc(nmC0(contaDe(x)))}</b><br><small style="color:var(--mute)">${esc(String(x.observacoes || x.historico || '').slice(0, 70))}</small></td><td style="text-align:right"><b>${brl(absV(x))}</b></td>
+       <td>${sinal(x) < 0 ? 'para' : 'veio de'} <select class="trCt" data-id="${x.id}">${opcoes((FIN.contas || []).filter(c => String(c.id) !== String(contaDe(x))), '', '— conta —')}</select></td><td><button class="mini trLado" data-id="${x.id}">Lançar o outro lado</button> <a href="#" class="trIgn" data-id="${x.id}" style="font-size:12px">não é entre minhas contas</a></td></tr>`).join('')}</table>` : ''}
+     ${pares.length ? `<details ${soltos.length ? '' : 'open'} style="margin-top:6px"><summary>${pares.length} transferência${pares.length > 1 ? 's' : ''} com os dois lados certos</summary><table class="dped">${pares.map(([sa, en]) => `<tr><td>${dstr(String(sa.data).slice(0, 10) + 'T12:00')}</td><td>${esc(nmC0(contaDe(sa)))} → <b>${esc(nmC0(contaDe(en)))}</b></td><td style="text-align:right">${brl(absV(sa))}</td></tr>`).join('')}</table></details>` : ''}</div>`;
+  }
   const porConta = {}; f.filter(x => !ehTransf(x)).forEach(x => { const k = contaDe(x) || '-'; porConta[k] = (porConta[k] || 0) + sinal(x) * absV(x); });
   const nmC = id => (FIN.contas || []).find(c => String(c.id) === String(id))?.descricao || (id === '-' ? 'Sem conta' : '#' + id);
   $('#main').innerHTML = `<section class="view on"><div class="dash pnl">
@@ -4258,9 +4272,10 @@ async function telaCaixas() {
     <div><label class="lb">Conta</label><select id="cxConta">${opcoes(FIN.contas || [], F.conta, 'Todas as contas')}</select></div><div><label class="lb">Movimento</label><select id="cxMov">${[['', 'Entradas e saídas'], ['C', 'Só entradas'], ['D', 'Só saídas']].map(([k, n]) => `<option value="${k}" ${F.mov === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
     <div><label class="lb">Categoria (Bling)</label><div class="msel" id="cxCt"><button type="button" class="msbtn ${F.sel.size ? 'on' : ''}" id="cxCtBtn">${!F.sel.size ? 'Todas' : (() => { const ps = [...new Set([...F.sel].map(paiDe))]; return F.sel.size === 1 ? nomeCat([...F.sel][0]) : ps.length === 1 ? nomeCurto(ps[0]) + (F.sel.size < (arv.get(ps[0])?.size || 0) ? ` · ${F.sel.size} subcategorias` : '') : `${ps.length} categorias`; })()}</button>
      <div class="msmenu cxct" id="cxCtMenu" hidden><input id="cxCtQ" placeholder="Pesquisar categoria ou subcategoria" value="${esc(F.catQ)}" style="width:100%;margin-bottom:6px"><div class="msatalhos"><button type="button" id="cxCtTodas">Limpar</button></div><div id="cxCtLista"></div></div></div></div>
-    <div style="flex:1;min-width:200px;max-width:360px"><label class="lb">Pesquisar</label><input id="cxQ" placeholder="Histórico, conta, tipo ou valor" value="${esc(F.q)}" style="width:100%"></div><button class="btn" id="cxRec" title="Ler de novo no Bling">↻</button><button class="btn pri" id="cxNovo" style="margin-left:auto">+ Lançamento</button></div>
+    <div style="flex:1;min-width:200px;max-width:360px"><label class="lb">Pesquisar</label><input id="cxQ" placeholder="Histórico, conta, tipo ou valor" value="${esc(F.q)}" style="width:100%"></div><button class="btn" id="cxRec" title="Ler de novo no Bling">↻</button><button class="btn" id="cxTrNova" style="margin-left:auto">↔ Transferir entre contas</button><button class="btn pri" id="cxNovo">+ Lançamento</button></div>
    <div class="kpis"><div class="kpi"><small>Entradas</small><b style="color:var(--t-ok)">${brl(ent)}</b></div><div class="kpi"><small>Saídas</small><b style="color:var(--t-bad)">${brl(sai)}</b></div><div class="kpi"><small>Resultado do período</small><b>${brl(ent - sai)}</b></div><div class="kpi"><small>Lançamentos</small><b>${f.length}</b>${tr.length ? `<small class="sub">${tr.length} transferência${tr.length > 1 ? 's' : ''} entre contas (${brl(trV)}) só no histórico (não contam como entrada nem saída)</small>` : ''}</div></div>
    <div id="cxSaldos">${saldosHtml()}</div>
+   ${transfHtml()}
    ${(() => { // entradas e saídas do período agrupadas pela categoria (categoria-pai do Bling) e pelo tipo, sem as transferências entre contas
      const base = f.filter(x => !ehTransf(x)); if (!base.length) return ''; const ag = chave => { const m = new Map(); base.forEach(x => { const k = chave(x), r = m.get(k) || { e: 0, s: 0, n: 0 }; sinal(x) > 0 ? r.e += absV(x) : r.s += absV(x); r.n++; m.set(k, r); }); return [...m.entries()].sort((a, b) => (b[1].e + b[1].s) - (a[1].e + a[1].s)); };
      const tab = (ls, nome) => `<table class="dped"><tr><th>${nome}</th><th style="text-align:right">Entradas</th><th style="text-align:right">Saídas</th><th style="text-align:right">Resultado</th><th style="text-align:right">Lanç.</th></tr>${ls.map(([k, r]) => `<tr><td>${esc(k)}</td><td style="text-align:right;color:var(--t-ok)">${r.e ? brl(r.e) : '—'}</td><td style="text-align:right;color:var(--t-bad)">${r.s ? brl(r.s) : '—'}</td><td style="text-align:right;font-weight:600">${brl(r.e - r.s)}</td><td style="text-align:right">${r.n}</td></tr>`).join('')}</table>`;
@@ -4312,6 +4327,10 @@ async function telaCaixas() {
     const orig = (x.descricao || '').trim() || '-'; try { await salvaApp('cx_tipo_app', x.id, v === orig ? '' : v); toast('Tipo alterado'); telaCaixas(); } catch (e) { erro(e); } });
   let tq; $('#cxQ').oninput = e => { F.q = e.target.value; clearTimeout(tq); tq = setTimeout(async () => { await telaCaixas(); const i = $('#cxQ'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 250); };
   document.querySelectorAll('.cxed').forEach(b => b.onclick = () => editarLancCx(f[+b.dataset.ix], sinal(f[+b.dataset.ix]) > 0 ? 'C' : 'D', contaDe(f[+b.dataset.ix]), catDe(f[+b.dataset.ix])));
+  document.querySelectorAll('.trIgn').forEach(a => a.onclick = async e => { e.preventDefault(); const o = { ...(S.base.regras.cx_transf_ok || {}), [a.dataset.id]: 1 }; await db.salvarRegra('cx_transf_ok', o).catch(() => { }); S.base.regras.cx_transf_ok = o; telaCaixas(); });
+  document.querySelectorAll('.trLado').forEach(b => b.onclick = async () => { const x = ls.find(z => String(z.id) === b.dataset.id), ct = document.querySelector(`.trCt[data-id="${b.dataset.id}"]`).value; if (!ct) return toast('Escolha a outra conta');
+    b.disabled = true; try { await lancarLadoTransf(sinal(x) < 0 ? 'C' : 'D', ct, absV(x), String(x.data).slice(0, 10), `Transferência ${sinal(x) < 0 ? 'vinda de' : 'para'} ${nmC0(contaDe(x))}`); toast('Lado que faltava lançado: o saldo das duas contas foi atualizado'); FIN.saldos = null; telaCaixas._forca = true; telaCaixas(); } catch (e) { b.disabled = false; toast('O Bling recusou: ' + msgBling(e)); } });
+  $('#cxTrNova').onclick = () => modalTransferencia(nmC0);
   $('#cxNovo').onclick = () => { modal(`<h3 style="margin-top:0">Novo lançamento no caixa</h3><div class="nbol" id="lxT"><button type="button" data-t="C" class="on">Entrada</button><button type="button" data-t="D">Saída</button></div>
     <div class="row" style="gap:10px;flex-wrap:wrap"><div><label>Data</label><input type="date" id="lxD" value="${hojeISO()}"></div><div><label>Valor</label><input type="number" step="0.01" min="0" id="lxV" style="width:120px"></div><div style="flex:1;min-width:180px"><label>Conta</label><select id="lxC">${opcoes(FIN.contas || [], F.conta, '— escolha —')}</select></div></div>
     <label>Categoria</label><select id="lxCat">${opcoes(catsDo('receber'), '', '— sem categoria —')}</select><label>Histórico</label><input id="lxH" style="width:100%">
@@ -4323,6 +4342,28 @@ async function telaCaixas() {
         fecharModal(); toast('Lançamento feito no Bling'); telaCaixas._forca = true; telaCaixas(); } catch (e) { $('#lxOk').disabled = false; toast('O Bling recusou: ' + e.message.slice(0, 160)); } }; };
 }
 
+// transferência entre contas: lança os dois lados (saída na origem, entrada no destino) com a categoria de transferência; o lado que já veio do extrato não é lançado de novo
+const catTransf = dc => { const cs = FIN.cats || [], ok = c => /transfer/i.test(c.descricao || '');
+  return (cs.find(c => ok(c) && +c.tipo === (dc === 'C' ? 4 : 5)) || cs.find(c => ok(c) && +c.tipo === 3) || cs.find(c => ok(c) && +c.tipo === (dc === 'C' ? 2 : 1)) || cs.find(ok))?.id || null; };
+async function lancarLadoTransf(dc, conta, valor, data, hist) { const cat = catTransf(dc);
+  return finEsc('POST', '/caixas', { data, competencia: data, valor: Math.round(valor * 100) / 100, debCred: dc, idContaContabil: +conta, contaFinanceira: { id: +conta }, observacoes: hist, ...(cat ? { categoria: { id: +cat } } : {}) }); }
+async function acharLadoCx(dc, conta, valor, data) { const d = new Date(data + 'T12:00'), ls = await finLer(`/caixas?dataInicial=${isoDe(new Date(d.getTime() - 3 * DIA))}&dataFinal=${isoDe(new Date(d.getTime() + 3 * DIA))}&idContaFinanceira=${conta}`, 5).catch(() => []);
+  return (ls || []).find(x => String(x.contaFinanceira?.id ?? '') === String(conta) && (String(x.debCred ?? '').toUpperCase().startsWith('D') ? 'D' : 'C') === dc && Math.abs(Math.abs(+x.valor) - valor) < 0.011) || null; }
+function modalTransferencia(nmC0) {
+  modal(`<h3 style="margin-top:0">↔ Transferir entre contas</h3><p class="psub" style="margin-top:0">Não é entrada nem saída da empresa: o dinheiro só muda de conta. O app lança os dois lados e atualiza o saldo de cada conta.</p>
+   <div class="row" style="gap:10px;flex-wrap:wrap"><div style="flex:1;min-width:180px"><label>De (saiu de)</label><select id="trDe">${opcoes(FIN.contas || [], '', '— conta —')}</select></div><div style="flex:1;min-width:180px"><label>Para (entrou em)</label><select id="trPara">${opcoes(FIN.contas || [], '', '— conta —')}</select></div></div>
+   <div class="row" style="gap:10px;flex-wrap:wrap"><div><label>Valor</label><input type="number" step="0.01" min="0" id="trV" style="width:130px"></div><div><label>Data</label><input type="date" id="trD" value="${hojeISO()}"></div><div style="flex:1;min-width:180px"><label>Observação</label><input id="trH" style="width:100%" placeholder="Ex.: Pix do PagBank para o BB"></div></div>
+   <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="trOk">Transferir</button></div>`);
+  $('#trOk').onclick = async () => { const de = $('#trDe').value, para = $('#trPara').value, v = Math.round((+$('#trV').value || 0) * 100) / 100, d = $('#trD').value || hojeISO(), h = $('#trH').value.trim();
+    if (!de || !para) return toast('Escolha as duas contas'); if (de === para) return toast('Escolha contas diferentes'); if (!(v > 0)) return toast('Coloque o valor');
+    $('#trOk').disabled = true; $('#trOk').textContent = 'Conferindo o extrato…';
+    try { // o extrato da conta integrada (Bling Conta, PagBank) já pode ter trazido um dos lados
+      const jaSai = await acharLadoCx('D', de, v, d), jaEnt = await acharLadoCx('C', para, v, d); let feitos = 0;
+      if (!jaSai || !confirm(`Já existe uma saída de ${brl(v)} em ${nmC0(de)} no dia ${dstr(String(jaSai.data).slice(0, 10) + 'T12:00')}${jaSai.observacoes ? ' (' + String(jaSai.observacoes).slice(0, 50) + ')' : ''}.\n\nÉ essa transferência? OK = usa essa e não lança a saída de novo`)) { await lancarLadoTransf('D', de, v, d, `Transferência para ${nmC0(para)}${h ? ' · ' + h : ''}`); feitos++; }
+      if (!jaEnt || !confirm(`Já existe uma entrada de ${brl(v)} em ${nmC0(para)} no dia ${dstr(String(jaEnt.data).slice(0, 10) + 'T12:00')}${jaEnt.observacoes ? ' (' + String(jaEnt.observacoes).slice(0, 50) + ')' : ''}.\n\nÉ essa transferência? OK = usa essa e não lança a entrada de novo`)) { await lancarLadoTransf('C', para, v, d, `Transferência vinda de ${nmC0(de)}${h ? ' · ' + h : ''}`); feitos++; }
+      fecharModal(); toast(feitos ? `Transferência lançada (${feitos} lançamento${feitos > 1 ? 's' : ''}): saldos atualizados` : 'Os dois lados já estavam lançados'); FIN.saldos = null; telaCaixas._forca = true; telaCaixas(); }
+    catch (e) { $('#trOk').disabled = false; $('#trOk').textContent = 'Transferir'; toast('O Bling recusou: ' + msgBling(e)); } };
+}
 // alterar um lançamento de Caixas e bancos direto no Bling (PUT /caixas/{id}); excluir também
 function editarLancCx(x, t0, conta0, cat0) {
   const cat = /^\d+$/.test(String(cat0)) ? String(cat0) : '', catsT = t => catsDo(t === 'C' ? 'receber' : 'pagar');
