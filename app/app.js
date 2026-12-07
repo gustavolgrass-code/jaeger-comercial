@@ -2699,8 +2699,11 @@ function pintarRota(k) {
   // o que já saiu do carro hoje nas reposições desta rota (inclui trocas e bonificação)
   const ids = new Set(todas.map(s => s.id)), vRota = new Set((RT.visitas || []).filter(v => v.tipo === 'reposicao' && ids.has(v.pdv_id)).map(v => v.id));
   RT.saiu = {}; (RT.cont || []).filter(c => vRota.has(c.visita_id)).forEach(c => RT.saiu[c.produto_id] = (RT.saiu[c.produto_id] || 0) + (c.reposto || 0));
-  const foraLista = [...k.foraRep.filter(s => !s.encaixe).map(s => ({ p: s.p, m: 'não cabe no horário' })), ...k.naoHoje.map(x => ({ p: x.p, m: 'não atende neste dia' }))];
-  const naFila = k.fila.filter(x => !todas.some(s => s.id === x.p.id) && !foraLista.some(f => f.p.id === x.p.id));
+  // rotas das outras pessoas no dia (a salva ou a que o app montaria para elas): quem está nelas não aparece como "ficou fora" aqui
+  k.outrosR = RT.perfis.filter(x => x.id !== R.motorista).map(x => ({ x, ps: rotaDeOutro(x.id, todas) }));
+  const naOutra = id => k.outrosR.find(o => o.ps.some(s => s.id === id))?.x.nome;
+  const foraLista = [...k.foraRep.filter(s => !s.encaixe && !naOutra(s.id)).map(s => ({ p: s.p, m: 'não cabe no horário' })), ...k.naoHoje.map(x => ({ p: x.p, m: 'não atende neste dia' }))];
+  const naFila = k.fila.filter(x => !todas.some(s => s.id === x.p.id) && !foraLista.some(f => f.p.id === x.p.id) && !naOutra(x.p.id));
   const base = k.base;
   $('#main').innerHTML = `<section class="view on"><div class="route rotadia">
   <div class="toolbar"><h2 style="font-family:var(--fh);margin:0 10px 0 0">Dia de rota</h2>
@@ -2878,11 +2881,12 @@ function ligarRota(k, todas) {
   const reta = todas.length ? L.polyline(pts, { color: '#18181B', weight: 2, opacity: .5, dashArray: '6 6' }).addTo(m) : null;
   // as rotas das outras pessoas no mesmo dia (salvas ou calculadas como elas veriam), em outra cor, e quem ficou fora desta rota
   const CORES_OUT = ['#2563EB', '#0F9F8F', '#C2410C'], legOut = [], ptsTudo = pts.slice();
-  RT.perfis.filter(x => x.id !== R.motorista).forEach((x, j) => { const ps = rotaDeOutro(x.id, todas).filter(s => s.p?.lat); if (!ps.length) return; const cor = CORES_OUT[j % CORES_OUT.length]; legOut.push([cor, x.nome, ps.length]);
+  (k.outrosR || []).forEach(({ x, ps: ps0 }, j) => { const ps = ps0.filter(s => s.p?.lat); if (!ps.length) return; const cor = CORES_OUT[j % CORES_OUT.length]; legOut.push([cor, x.nome, ps.length]);
     ps.forEach((s, i) => { ptsTudo.push([s.p.lat, s.p.lng]); L.marker([s.p.lat, s.p.lng], { icon: L.divIcon({ className: '', html: `<div class="rpin" style="background:${cor};opacity:.85;width:22px;height:22px;font-size:11px">${i + 1}</div>`, iconSize: [22, 22], iconAnchor: [11, 11] }) }).addTo(m).bindTooltip(`<b>Rota de ${esc(x.nome)} · ${i + 1}. ${esc(s.p.nome)}</b>`); });
     const lin = [[b.lat, b.lng], ...ps.map(s => [s.p.lat, s.p.lng]), [b.lat, b.lng]]; const pl = L.polyline(lin, { color: cor, weight: 2, opacity: .6, dashArray: '4 6' }).addTo(m);
     caminhoRuas(lin).then(g => { if (!g || RT.mapa !== m) return; pl.remove(); L.polyline(g.coords, { color: cor, weight: 3, opacity: .55 }).addTo(m); }); });
-  const foraM = [...k.foraRep.filter(s => !s.encaixe).map(s => [s.p, 'não coube no horário']), ...k.naoHoje.map(x => [x.p, 'não atende neste dia'])].filter(([p]) => p?.lat);
+  const naOut = id => (k.outrosR || []).some(o => o.ps.some(s => s.id === id));
+  const foraM = [...k.foraRep.filter(s => !s.encaixe && !naOut(s.id)).map(s => [s.p, 'não coube no horário']), ...k.naoHoje.map(x => [x.p, 'não atende neste dia'])].filter(([p]) => p?.lat);
   foraM.forEach(([p, mtv]) => { ptsTudo.push([p.lat, p.lng]); L.marker([p.lat, p.lng], { icon: L.divIcon({ className: '', html: '<div class="rpin" style="background:#fff;color:#B8402A;border:2px dashed #B8402A;width:20px;height:20px;font-size:11px">!</div>', iconSize: [20, 20], iconAnchor: [10, 10] }) }).addTo(m).bindTooltip(`<b>${esc(p.nome)}</b><br>ficou fora: ${mtv}`); });
   const leg = L.control({ position: 'bottomleft' }); leg.onAdd = () => { const d = L.DomUtil.create('div', 'rleg'); d.innerHTML = `<span><i style="background:#18181B"></i>Rota de ${esc(RT.perfis.find(x => x.id === R.motorista)?.nome || 'você')}</span>${legOut.map(([c, n, q]) => `<span><i style="background:${c}"></i>Rota de ${esc(n)} (${q})</span>`).join('')}${foraM.length ? '<span><i style="background:#fff;border:1px dashed #B8402A"></i>Ficou fora</span>' : ''}` + '<span><i style="background:#d03b3b"></i>Possível zerado</span><span><i style="background:#fab219"></i>Janela ideal</span><span><i style="background:#9A8F86"></i>Pode esperar</span><span><i style="background:#7B4FC0"></i>Prospecção</span><span><i style="background:#0ca30c"></i>✓ Feito</span><span>🚪 Não estava</span><span>🔒 Precisa do dono</span>'; return d; }; leg.addTo(m);
   setTimeout(() => { m.invalidateSize(); m.fitBounds(L.latLngBounds(ptsTudo).pad(0.1)); }, 50);
