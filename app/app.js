@@ -5740,7 +5740,7 @@ async function revisarNota(nota, foto) {
     const avisos = [];
     if (foto) { try { const cam = await db.enviarFotoNota(`pc/${pcId}.jpg`, foto); const t = { ...(S.base.regras.pc_notas || {}), [pcId]: { foto: cam, numero: nota.numero, chave: nota.chave, em: new Date().toISOString() } }; await db.salvarRegra('pc_notas', t); S.base.regras.pc_notas = t; } catch (e) { avisos.push('A foto não foi guardada: ' + e.message + (/bucket|not found/i.test(e.message) ? ' (rode o arquivo 036_notas_compra.sql no Supabase)' : '')); } }
     if (rec) { try { await darEntradaPC(pcId, numero, itens); } catch (e) { avisos.push('O pedido foi criado, mas a entrada no estoque falhou: ' + msgBling(e) + '. Use Receber no pedido.'); } }
-    try { if (pg.modo === 'nada') await registrarPagoPC(pcId, { modo: 'nada' }); else await lancarPagtoPC({ id: pcId, numero, data: corpo.data, fornecedor: { id: +forn.id } }, pg); } catch (e) { avisos.push(e.message); }
+    try { if (pg.modo === 'nada') await registrarPagoPC(pcId, { modo: 'nada' }); else await lancarPagtoPC({ id: pcId, numero, data: corpo.data, fornecedor: { id: +forn.id }, total: Math.round((itens.reduce((t, x) => t + x.qtd * x.valor, 0) - (nota.desconto || 0)) * 100) / 100 }, pg); } catch (e) { avisos.push(e.message); }
     fecharModal(); toast(`Pedido de compra ${numero || ''} lançado${rec ? ' e recebido' : ''}`); if (avisos.length) setTimeout(() => alert(avisos.join('\n\n')), 300); EB.tab = 'compras'; desenharEB(); };
 }
 async function modalPedidoCompra(pre) {
@@ -5806,19 +5806,29 @@ function blocoPagtoPC(o, modoPadrao) {
    <div class="row" style="gap:12px;flex-wrap:wrap;margin-top:6px">${[['pago', 'Já paguei (sai em Caixas e bancos)'], ['aberto', 'Fica a pagar (conta em aberto)'], ['nada', 'Não lançar (já lancei)']].map(([v, t], k) => `<label class="chkcomp" style="margin:0"><input type="radio" name="pgM" value="${v}" ${v === mp ? 'checked' : ''}> ${t}</label>`).join('')}</div>
    <div class="row pgCampos" style="gap:10px;flex-wrap:wrap"><div><label>Valor (R$)</label><input type="number" step="0.01" min="0" id="pgV" value="${(pago > 0 ? saldo : totalPC(o)).toFixed(2)}" style="width:110px"></div><div><label id="pgDl">Data do pagamento</label><input type="date" id="pgD" value="${hojeISO()}"></div>
     <div style="flex:1;min-width:180px"><label>Conta financeira</label><select id="pgC">${opcoes(FIN.contas || [], '', '— escolha —')}</select></div>
-    <div style="flex:1;min-width:200px"><label>Categoria</label><select id="pgCat">${opcoes(cats, catSug, '— sem categoria —')}</select></div></div></div>`;
+    <div style="flex:1;min-width:200px"><label>Categoria</label><select id="pgCat">${opcoes(cats, catSug, '— sem categoria —')}</select></div></div>
+   <div id="pgResto" data-saldo="${(pago > 0 ? saldo : totalPC(o)).toFixed(2)}" class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px" hidden><label class="chkcomp" style="margin:0"><input type="checkbox" id="pgRestoOn" checked> Lançar o que falta (<b id="pgRestoV"></b>) em Contas a pagar, vencendo em</label><input type="date" id="pgVR" value="${o.dataPrevista && o.dataPrevista !== '0000-00-00' && o.dataPrevista >= hojeISO() ? o.dataPrevista : isoDe(new Date(Date.now() + 7 * DIA))}"></div></div>`;
 }
-function ligarPagtoPC() { const muda = () => { const m = document.querySelector('[name=pgM]:checked')?.value; document.querySelector('.pgCampos').style.display = m === 'nada' ? 'none' : ''; $('#pgDl').textContent = m === 'aberto' ? 'Vencimento' : 'Data do pagamento'; };
-  document.querySelectorAll('[name=pgM]').forEach(r => r.onchange = muda); muda(); }
+function ligarPagtoPC() { const muda = () => { const m = document.querySelector('[name=pgM]:checked')?.value; document.querySelector('.pgCampos').style.display = m === 'nada' ? 'none' : ''; $('#pgDl').textContent = m === 'aberto' ? 'Vencimento' : 'Data do pagamento';
+    // pagamento parcial: o que falta vira conta a pagar em aberto
+    const bx = $('#pgResto'); if (bx) { const falta = Math.round((+bx.dataset.saldo - (+$('#pgV').value || 0)) * 100) / 100; bx.hidden = !(m === 'pago' && falta > 0.009 && +$('#pgV').value > 0); $('#pgRestoV').textContent = brl(Math.max(0, falta)); } };
+  document.querySelectorAll('[name=pgM]').forEach(r => r.onchange = muda); if ($('#pgV')) $('#pgV').addEventListener('input', muda); muda(); }
 function lerPagtoPC() { const modo = document.querySelector('[name=pgM]:checked')?.value || 'nada'; if (modo === 'nada') return { modo };
   const v = +$('#pgV').value; if (!(v > 0)) throw new Error('Coloque o valor do pagamento'); if (modo === 'pago' && !$('#pgC').value) throw new Error('Escolha a conta financeira de onde saiu o pagamento');
-  return { modo, valor: Math.round(v * 100) / 100, data: $('#pgD').value || hojeISO(), conta: $('#pgC').value, cat: $('#pgCat').value }; }
+  const bx = $('#pgResto'), resto = bx && !bx.hidden && $('#pgRestoOn').checked ? $('#pgVR').value || isoDe(new Date(Date.now() + 7 * DIA)) : null;
+  return { modo, valor: Math.round(v * 100) / 100, data: $('#pgD').value || hojeISO(), conta: $('#pgC').value, cat: $('#pgCat').value, vencResto: resto }; }
 // procura em Caixas e bancos uma saída com o mesmo valor (3 dias para cada lado): se já foi lançada à mão, não lança de novo
 async function acharNoCaixa(valor, data, conta) { const d = new Date((data || hojeISO()) + 'T12:00'), ini = isoDe(new Date(d.getTime() - 3 * DIA)), fim = isoDe(new Date(d.getTime() + 3 * DIA));
   const ls = await finLer(`/caixas?dataInicial=${ini}&dataFinal=${fim}${conta ? '&idContaFinanceira=' + conta : ''}`, 5).catch(() => []);
   return (ls || []).filter(x => (String(x.debCred ?? '').toUpperCase().startsWith('D') || +x.valor < 0) && Math.abs(Math.abs(+x.valor) - valor) < 0.011); }
 async function lancarPagtoPC(o, pg) {
-  if (!pg || pg.modo === 'nada') return null;
+  if (!pg || pg.modo === 'nada') return null; const faltaAntes = saldoPC(o), cid0 = await lancarPagtoPC0(o, pg);
+  // pagamento parcial: o que falta vai para Contas a pagar (em aberto), no vencimento escolhido
+  const falta = Math.round((faltaAntes - pg.valor) * 100) / 100;
+  if (pg.modo === 'pago' && pg.vencResto && falta > 0.009) await lancarPagtoPC0(o, { modo: 'aberto', valor: falta, data: pg.vencResto, conta: pg.conta, cat: pg.cat });
+  return cid0;
+}
+async function lancarPagtoPC0(o, pg) {
   if (pg.modo === 'pago') { const dup = await acharNoCaixa(pg.valor, pg.data, pg.conta);
     if (dup.length && confirm(`Já existe em Caixas e bancos uma saída de ${brl(pg.valor)} em ${dstr(String(dup[0].data).slice(0, 10) + 'T12:00')}${dup[0].observacoes || dup[0].historico ? ` (${String(dup[0].observacoes || dup[0].historico).slice(0, 60)})` : ''}.\n\nÉ este pagamento?\nOK: usa esse lançamento e não lança de novo\nCancelar: lança um pagamento novo`)) {
       await registrarPagoPC(o.id, { modo: 'pago', manual: true, caixa: dup[0].id, valor: pg.valor, data: pg.data }); return 'caixa'; } } const forn = o.fornecedor?.id || o.contato?.id; if (!forn) throw new Error('O pedido de compra não tem fornecedor');
