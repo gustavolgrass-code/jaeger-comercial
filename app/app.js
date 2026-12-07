@@ -4130,11 +4130,17 @@ async function detalheConta(tipo, id) {
   let c; try { c = await finUm(`/contas/${tipo}/${id}`); await finCadastros(); } catch (e) { fecharModal(); return erro(e); }
   const nm = (ls, x) => x?.id ? (ls.find(y => String(y.id) === String(x.id))?.descricao || ls.find(y => String(y.id) === String(x.id))?.nome || '#' + x.id) : '—';
   const lin = (n, v) => v == null || v === '' ? '' : `<tr><td style="color:var(--mute)">${n}</td><td>${v}</td></tr>`;
+  // negócio do pedido de venda que gerou a conta
+  let ped = null; if (/venda/i.test(c.origem?.tipoOrigem || '') && c.origem?.numero) ped = await db.pedidoPorNumeroBling(c.origem.numero).catch(() => null); const pdvO = ped && S.pdvs.find(x => x.id === ped.pdv_id);
   modal(`<h3 style="margin-top:0">Conta a ${tipo} · ${esc(nomeContato(c.contato))}</h3><table class="dped">
+   ${pdvO ? lin('Negócio', `<a href="#" id="dcNeg" data-perfil="${pdvO.id}"><b>${esc(pdvO.nome)}</b></a>${pdvO.bairro || pdvO.cidade ? ` <small style="color:var(--mute)">· ${esc([pdvO.bairro, pdvO.cidade].filter(Boolean).join(', '))}</small>` : ''}`) : ''}
+   ${ped ? lin('Pedido', `Bling ${esc(String(ped.bling_pedido_id))} · app ${esc(String(ped.numero || ''))} <a href="#" id="dcPed">ver pedido</a>`) : ''}
    ${lin('Situação', SIT_FIN[tipo][c.situacao] || c.situacao)}${lin('Valor', brl(val(c.valor)))}${c.saldo != null ? lin('Saldo', brl(val(c.saldo))) : ''}${lin('Vencimento', c.vencimento ? dstr(c.vencimento + 'T12:00') : '')}
    ${lin('Emissão', c.dataEmissao ? dstr(c.dataEmissao + 'T12:00') : '')}${lin('Competência', c.competencia ? dstr(c.competencia + 'T12:00') : '')}${lin('Documento', esc(c.numeroDocumento || ''))}${lin('Histórico', esc(c.historico || ''))}
    ${lin('Categoria', esc(nm(FIN.cats, c.categoria)))}${lin('Conta financeira', esc(nm(FIN.contas, c.portador || c.contaContabil)))}${lin('Forma de pagamento', esc(nm(FIN.formas, c.formaPagamento)))}${c.origem?.numero ? lin('Origem', esc((c.origem.tipoOrigem || '') + ' ' + c.origem.numero)) : ''}${c.linkBoleto ? lin('Boleto', `<a href="${esc(c.linkBoleto)}" target="_blank" rel="noopener">abrir ↗</a>`) : ''}${c.linkQRCodePix ? lin('Pix', `<a href="${esc(c.linkQRCodePix)}" target="_blank" rel="noopener">QR Code ↗</a>`) : ''}</table>
    <div class="row" style="margin-top:14px;justify-content:space-between"><span class="row" style="gap:6px">${[1, 3].includes(+c.situacao) ? `<button class="btn car" id="dcBaixa">${tipo === 'receber' ? 'Receber' : 'Pagar'} (baixa total)</button><button class="btn" id="dcEdit">✏️ Editar</button><button class="btn" id="dcDel" style="color:var(--t-bad)">🗑 Excluir</button>` : ''}</span><button class="btn pri" onclick="fecharModal()">Fechar</button></div>`);
+  if ($('#dcNeg')) $('#dcNeg').onclick = e => { e.preventDefault(); fecharModal(); abrirPerfil(pdvO.id); };
+  if ($('#dcPed')) $('#dcPed').onclick = e => { e.preventDefault(); verPedido(ped.id, pdvO); };
   if ($('#dcBaixa')) $('#dcBaixa').onclick = () => baixarConta(tipo, id, c);
   if ($('#dcEdit')) $('#dcEdit').onclick = () => editarConta(tipo, id, c);
   if ($('#dcDel')) $('#dcDel').onclick = () => excluirConta(tipo, id, c);
