@@ -232,7 +232,7 @@ async function listarTudo(caminho: string, maxPaginas = 20) {
     let novos = 0; d.forEach((x: any) => { const k = x?.id != null ? String(x.id) : JSON.stringify(x); if (!vistos.has(k)) { vistos.add(k); out.push(x); novos++; } }); if (!novos) break; }
   return { data: out };
 }
-const ESCRITA_OK: [string, RegExp][] = [['POST', /^\/contas\/(receber|pagar)$/], ['POST', /^\/contas\/(receber|pagar)\/\d+\/baixar$/], ['DELETE', /^\/contas\/(receber|pagar)\/\d+$/], ['PUT', /^\/contas\/(receber|pagar)\/\d+$/], ['POST', /^\/caixas$/],
+const ESCRITA_OK: [string, RegExp][] = [['POST', /^\/contas\/(receber|pagar)$/], ['POST', /^\/contas\/(receber|pagar)\/\d+\/baixar$/], ['DELETE', /^\/contas\/(receber|pagar)\/\d+$/], ['PUT', /^\/contas\/(receber|pagar)\/\d+$/], ['POST', /^\/caixas$/], ['PUT', /^\/caixas\/\d+$/], ['DELETE', /^\/caixas\/\d+$/],
   ['POST', /^\/estoques$/], ['POST', /^\/pedidos\/compras$/], ['PUT', /^\/pedidos\/compras\/\d+$/], ['DELETE', /^\/pedidos\/compras\/\d+$/], ['PATCH', /^\/pedidos\/compras\/\d+\/situacoes\/\d+$/],
   ['POST', /^\/pedidos\/compras\/\d+\/(lancar|estornar)-(estoque|contas)(\/\d+)?$/], ['POST', /^\/contatos$/], ['PUT', /^\/contatos\/\d+$/]];
 async function escreverFin(metodo: string, caminho: string, corpo: unknown) {

@@ -170,7 +170,7 @@ tr:hover td{background:var(--sand)}
 /* modal */
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;z-index:40}
 .modal.on{display:flex}
-.box{background:var(--cream);border-radius:14px;padding:20px;width:420px;max-width:92vw;max-height:90vh;overflow:auto}
+.box{position:relative;background:var(--cream);border-radius:14px;padding:20px;width:420px;max-width:92vw;max-height:90vh;overflow:auto}
 .box.largo{width:960px}
 .box h3{font-family:var(--fh);margin:0 0 12px;font-size:20px}
 .lb{display:block;font-size:12px;font-weight:700;color:var(--soft);margin:10px 0 4px}
@@ -739,3 +739,6 @@ section:fullscreen #mapa{height:100vh}
 .cxct .cttipos label{font-size:13px;padding:4px 8px}
 
 .cxapp{margin-left:4px;font-size:10px;padding:1px 5px;border-radius:6px;background:var(--sand);color:var(--soft);vertical-align:middle}
+
+.modalX{position:sticky;top:0;float:right;margin:-8px -8px 4px 8px;width:34px;height:34px;border:0;border-radius:50%;background:var(--sand);color:var(--choc);font-size:16px;line-height:1;cursor:pointer;z-index:2}
+.modalX:hover{filter:brightness(.92)}
