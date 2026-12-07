@@ -4077,20 +4077,19 @@ async function telaContas(tipo) { // tipo: 'receber' | 'pagar'
     document.querySelectorAll('[data-pprev]').forEach(tr => tr.onclick = () => verPedido(tr.dataset.pprev, S.pdvs.find(x => x.id === tr.dataset.pdv) || { id: tr.dataset.pdv, nome: 'Cliente' }));
   };
   $('#main').innerHTML = `<section class="view on"><div class="dash pnl">
-   <div id="finSaldoCx" style="position:absolute;top:10px;right:14px;z-index:2"></div>
-   <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end;padding-right:${rec ? 0 : 250}px">
+   <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
     ${perHtml('fPer', F)}
     <div><label class="lb">Mostrar</label><select id="fSit">${[['abertos', 'Em aberto'], ['vencidos', 'Vencidos'], ['quitados', rec ? 'Recebidos' : 'Pagos'], ['todos', 'Todos']].map(([k, n]) => `<option value="${k}" ${F.sit === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
     <div><label class="lb">Buscar</label><input id="fQ" placeholder="${rec ? 'Cliente' : 'Fornecedor'}…" value="${esc(FIN['q_' + tipo] || '')}"></div>
-    <button class="btn" id="fRec" title="Ler de novo do Bling">↻</button>${tipo === 'pagar' ? '<button class="btn" id="fNota" style="margin-left:auto" title="Lê o XML da NF-e ou o QR code da nota e monta a conta a pagar (com as parcelas da nota)">📄 Importar nota fiscal</button>' : ''}<button class="btn pri" id="fNova" style="${tipo === 'pagar' ? '' : 'margin-left:auto'}">+ Nova conta a ${tipo}</button></div>
+    <button class="btn" id="fRec" title="Ler de novo do Bling">↻</button>${tipo === 'pagar' ? '<button class="btn" id="fNota" style="margin-left:auto" title="Lê o XML da NF-e ou o QR code da nota e monta a conta a pagar (com as parcelas da nota)">📄 Importar nota fiscal</button>' : ''}<button class="btn pri" id="fNova" style="${tipo === 'pagar' ? '' : 'margin-left:auto'}">+ Nova conta a ${tipo}</button>${rec ? '' : '<div id="finSaldoCx"></div>'}</div>
    <div id="finCorpo"></div><small style="color:var(--mute)">Dados lidos do Bling agora. Toque numa conta para ver os detalhes.</small></div></section>`;
   ligarPer('fPer', F, () => telaContas(tipo));
   // quadrinho do saldo dos caixas (Caixas e bancos), para ver na hora se dá para pagar o que vence
-  if (!rec) { $('#main .dash').style.position = 'relative';
+  if (!rec) {
     const quadro = () => { const sd = FIN.saldos, el = $('#finSaldoCx'); if (!el) return; if (!sd) { el.innerHTML = `<div class="kpi" style="min-width:220px;padding:8px 12px"><small>Saldo nos caixas</small><b style="font-size:16px">calculando…</b></div>`; return; }
       const aj = S.base.regras.cx_saldo_ajuste || {}, cs = (FIN.contas || []).map(c => ({ n: c.descricao, v: (sd.por[String(c.id)] || 0) + (+aj[c.id] || 0) })).filter(c => Math.abs(c.v) > 0.004), tot = cs.reduce((a, c) => a + c.v, 0);
       const vence = ls.filter(x => aberto(x) && String(x.vencimento) <= em7).reduce((a, x) => a + val(x.saldo ?? x.valor), 0), sobra = tot - vence;
-      el.innerHTML = `<div class="kpi" style="min-width:230px;padding:8px 12px;cursor:pointer" title="${esc(cs.map(c => `${c.n}: ${brl(c.v)}`).join('\n'))}\n\nToque para abrir Caixas e bancos"><small>Saldo nos caixas</small><b style="font-size:18px;color:${tot < 0 ? 'var(--t-bad)' : 'inherit'}">${brl(tot)}</b>
+      el.innerHTML = `<div class="kpi" style="min-width:230px;padding:6px 12px;cursor:pointer;margin:0" title="${esc(cs.map(c => `${c.n}: ${brl(c.v)}`).join('\n'))}\n\nToque para abrir Caixas e bancos"><small>Saldo nos caixas</small><b style="font-size:18px;color:${tot < 0 ? 'var(--t-bad)' : 'inherit'}">${brl(tot)}</b>
         <small class="sub">${cs.map(c => `${esc(c.n)} ${brl(c.v)}`).join(' · ')}</small><small class="sub">vence até 7 dias: ${brl(vence)} · <b style="color:${sobra < 0 ? 'var(--t-bad)' : 'var(--t-ok)'}">${sobra < 0 ? 'falta ' + brl(-sobra) : 'sobra ' + brl(sobra)}</b></small></div>`;
       el.firstElementChild.onclick = () => irPara('fcaixa'); };
     quadro(); finCadastros().then(() => lerSaldosCx(false)).then(quadro).catch(() => { if ($('#finSaldoCx')) $('#finSaldoCx').innerHTML = ''; }); }
