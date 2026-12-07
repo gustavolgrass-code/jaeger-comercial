@@ -373,13 +373,13 @@ function telaMapa() {
       ${ETAPAS.filter(NO_MAPA).map(e => `<label><input type="checkbox" value="${e.k}" ${S.etapasMapa.has(e.k) ? 'checked' : ''}><i class="dot" style="background:${e.c}"></i>${e.n}</label>`).join('')}</div></div>
      <small>Região</small><select id="fReg"><option value="">Todas as regiões</option>${S.base.regioes.map(r => `<option value="${r.codigo}">${r.codigo} · ${esc(r.nome)}</option>`).join('')}</select>
      <small>Camadas</small><label class="regchk"><input type="checkbox" id="tReg" ${mostrarReg ? 'checked' : ''}> Contorno das regiões</label>
-     <button class="btn ${S.rotaHojeOn ? 'car' : ''}" id="bRotaHoje">🚚 Rota de hoje</button><button class="btn ${S.nuvens ? 'car' : ''}" id="bNuvem">☁️ Nuvens de potencial</button><button class="btn ${S.quad ? 'car' : ''}" id="bQuad">▦ Quadrantes</button><button class="btn ${S.areasOn ? 'car' : ''}" id="bAreas">🗺 Áreas mapeadas</button>
+     <small>Rota no mapa</small><select id="fRota"><option value="">— nenhuma —</option></select><button class="btn ${S.nuvens ? 'car' : ''}" id="bNuvem">☁️ Nuvens de potencial</button><button class="btn ${S.quad ? 'car' : ''}" id="bQuad">▦ Quadrantes</button><button class="btn ${S.areasOn ? 'car' : ''}" id="bAreas">🗺 Áreas mapeadas</button>
     </div></div></div>`;
   { const mb = $('#mBusca'), inp = $('#bBusca');
     $('#bBuscaIc').onclick = () => { mb.classList.toggle('aberta'); if (mb.classList.contains('aberta')) inp.focus(); };
     inp.addEventListener('blur', () => setTimeout(() => { if (!inp.value) mb.classList.remove('aberta'); }, 200));
     inp.addEventListener('keydown', e => { if (e.key === 'Escape') { inp.value = ''; inp.blur(); mb.classList.remove('aberta'); } });
-    const contaFil = () => { const n = ($('#fReg').value ? 1 : 0) + (S.rotaHojeOn ? 1 : 0) + (S.nuvens ? 1 : 0) + (S.quad ? 1 : 0) + (S.areasOn ? 1 : 0); $('#nFil').textContent = n ? n : ''; };
+    const contaFil = () => { const n = ($('#fReg').value ? 1 : 0) + (S.rotaVer ? 1 : 0) + (S.nuvens ? 1 : 0) + (S.quad ? 1 : 0) + (S.areasOn ? 1 : 0); $('#nFil').textContent = n ? n : ''; };
     $('#bFiltro').onclick = e => { e.stopPropagation(); $('#fPanel').hidden = !$('#fPanel').hidden; contaFil(); };
     $('#fPanel').addEventListener('click', e => { e.stopPropagation(); const m = $('#fEtMenu'); if (m && !e.target.closest('#fEt')) m.hidden = true; setTimeout(contaFil, 50); }); $('#fPanel').addEventListener('change', () => setTimeout(contaFil, 50));
     if (!S.fechaFp) { S.fechaFp = true; document.addEventListener('click', () => { const p = $('#fPanel'); if (p) p.hidden = true; }); }
@@ -392,8 +392,8 @@ function telaMapa() {
   ligarDesenho(mapa);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(mapa);
   camada = L.layerGroup().addTo(mapa); camadaSug = L.layerGroup().addTo(mapa); camadaTraco = L.layerGroup().addTo(mapa); S.rotaDe = null; S.rotaPar = null;
-  camadaRotaHoje = L.layerGroup().addTo(mapa); if (S.rotaHojeOn) setTimeout(() => mostrarRotaHoje(false), 300);
-  $('#bRotaHoje').onclick = () => { S.rotaHojeOn = !S.rotaHojeOn; $('#bRotaHoje').classList.toggle('car', S.rotaHojeOn); if (S.rotaHojeOn) mostrarRotaHoje(true); else camadaRotaHoje.clearLayers(); };
+  camadaRotaHoje = L.layerGroup().addTo(mapa); opcoesRotaMapa(); if (S.rotaVer) setTimeout(() => mostrarRotaHoje(false), 300);
+  $('#fRota').onchange = e => { S.rotaVer = e.target.value || null; if (S.rotaVer) mostrarRotaHoje(true); else camadaRotaHoje.clearLayers(); };
   mapa.on('click', e => { if (!marcando) return; marcando = false; $('#hint').style.display = 'none'; const f = aoMarcar || (ll => abrirCadastro(ll)); aoMarcar = null; f([e.latlng.lng, e.latlng.lat]); });
   { const bu = $('#bBusca'), sug = $('#bSug');
     const listar = () => { const q = norm(bu.value).trim(); if (!q) { sug.style.display = 'none'; return; }
@@ -437,20 +437,28 @@ function pino(cor, k = 1, tracejado = false) {
 }
 // rota de hoje por cima do mapa (os filtros continuam valendo para os outros pinos): paradas numeradas na ordem e o caminho pelas ruas
 let camadaRotaHoje = null;
+// rotas montadas de hoje até daqui a 6 dias, uma opção por pessoa e dia (S.rotaVer = "data|motorista")
+async function opcoesRotaMapa() {
+  const sel = $('#fRota'); if (!sel) return; const fim = isoDe(new Date(Date.now() + 6 * DIA));
+  let rs = [], pf = RT.perfis || []; try { [rs, pf] = await Promise.all([db.rotasEntre(hojeISO(), fim), pf.length ? pf : db.perfisTodos().catch(() => [])]); RT.perfis = pf; } catch (e) { return; }
+  const nome = id => (pf.find(u => u.id === id)?.nome || 'Sem nome').split(' ')[0], dia = d => d === hojeISO() ? 'Hoje' : d === isoDe(new Date(Date.now() + DIA)) ? 'Amanhã' : dstr(d + 'T12:00');
+  const ops = rs.map(r => ({ v: r.data + '|' + r.motorista, n: new Set([...(r.paradas || []).map(x => x?.id || x).filter(v => typeof v === 'string'), ...(r.incluir || [])]).size, t: `${dia(r.data)} · ${nome(r.motorista)}` })).filter(o => o.n).sort((a, b) => a.v.localeCompare(b.v));
+  if (!$('#fRota')) return; sel.innerHTML = `<option value="">— nenhuma —</option>${ops.map(o => `<option value="${o.v}" ${S.rotaVer === o.v ? 'selected' : ''}>${esc(o.t)} (${o.n} parada${o.n > 1 ? 's' : ''})</option>`).join('')}${ops.length ? '' : '<option disabled>nenhuma rota montada nos próximos dias</option>'}`;
+}
 async function mostrarRotaHoje(enquadrar) {
-  if (!camadaRotaHoje || !mapa) return; camadaRotaHoje.clearLayers();
-  let rs = []; try { rs = await db.rotasEntre(hojeISO(), hojeISO()); } catch (e) { return toast('Não deu para ler a rota de hoje: ' + e.message); }
-  const r = rs.find(x => x.motorista === S.eu?.id && (x.paradas?.length || x.incluir?.length)) || rs.find(x => x.paradas?.length || x.incluir?.length);
+  if (!camadaRotaHoje || !mapa || !S.rotaVer) return; camadaRotaHoje.clearLayers(); const [dRota, mot] = S.rotaVer.split('|');
+  let rs = []; try { rs = await db.rotasEntre(dRota, dRota); } catch (e) { return toast('Não deu para ler a rota: ' + e.message); }
+  const r = rs.find(x => x.motorista === mot);
   const ids = r ? [...new Set([...(r.paradas || []).map(x => x?.id || x).filter(v => typeof v === 'string'), ...(r.incluir || [])])].filter(id => !(r.tirar || []).includes(id)) : [];
   const ps = ids.map(id => S.pdvs.find(p => p.id === id)).filter(p => p && p.lat);
-  if (!ps.length) { toast('A rota de hoje ainda não foi montada: abra o Dia de rota para montar'); return; }
-  const dono = r.motorista !== S.eu?.id ? ` (rota de ${esc((RT.perfis || []).find(u => u.id === r.motorista)?.nome || 'outra pessoa')})` : '';
+  if (!ps.length) { toast('Essa rota não tem paradas com localização'); return; }
+  const dono = ` (${dRota === hojeISO() ? 'hoje' : dstr(dRota + 'T12:00')} · ${esc(((RT.perfis || []).find(u => u.id === r.motorista)?.nome || '').split(' ')[0])})`;
   ps.forEach((p, k) => { const cor = etapa(p.etapa).c;
     L.marker([p.lat, p.lng], { zIndexOffset: 1000, icon: L.divIcon({ className: '', iconSize: [28, 28], iconAnchor: [14, 14], html: `<div style="width:28px;height:28px;border-radius:50%;background:#18181B;color:#fff;border:3px solid ${cor};display:flex;align-items:center;justify-content:center;font:700 13px system-ui;box-shadow:0 2px 6px #0006">${k + 1}</div>` }) })
       .bindTooltip(`${k + 1}. ${esc(p.nome)}${dono}`).on('click', () => { S.sel = p.id; desenhar(); painel(); }).addTo(camadaRotaHoje); });
   const pts = ps.map(p => [p.lat, p.lng]); const reta = L.polyline(pts, { color: '#18181B', weight: 3, opacity: .6, dashArray: '6 6', interactive: false }).addTo(camadaRotaHoje);
-  if (pts.length > 1) caminhoRuas(pts).then(g => { if (!g || !S.rotaHojeOn) return; reta.remove(); L.polyline(g.coords, { color: '#2a78d6', weight: 5, opacity: .85, interactive: false }).addTo(camadaRotaHoje); }).catch(() => { });
-  if (enquadrar) mapa.fitBounds(L.latLngBounds(pts).pad(0.25)); toast(`Rota de hoje: ${ps.length} parada${ps.length > 1 ? 's' : ''}${dono}`);
+  if (pts.length > 1) caminhoRuas(pts).then(g => { if (!g || S.rotaVer !== dRota + '|' + mot) return; reta.remove(); L.polyline(g.coords, { color: '#2a78d6', weight: 5, opacity: .85, interactive: false }).addTo(camadaRotaHoje); }).catch(() => { });
+  if (enquadrar) mapa.fitBounds(L.latLngBounds(pts).pad(0.25)); toast(`Rota: ${ps.length} parada${ps.length > 1 ? 's' : ''}${dono}`);
 }
 function desenhar() {
   camada.clearLayers();
