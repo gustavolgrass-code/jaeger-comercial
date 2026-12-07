@@ -2505,10 +2505,17 @@ function montarOrdem(reps, prosps, ini, fim, base, t0, pos0) {
     for (let k = 0; k <= sem.length; k++) { const nova = [...sem.slice(0, k), s, ...sem.slice(k)]; if (sim(nova) && dist(nova) < bd) { bd = dist(nova); best = nova; } }
     if (best) ordem = best; });
   // não cabe no dia: sai primeiro o menos urgente, e entre eles o que mais desvia o caminho
+  // horários mesmo quando passa do fim da jornada ou da janela de algum cliente
+  const solto = o => { let t = t0, pos = pos0; const hs = []; for (const s of o) { const chega = t + viagem(pos, s.p), w = s.jan.find(([a, b]) => Math.max(chega, a) + s.serv <= b), comeca = w ? Math.max(chega, w[0]) : chega;
+    hs.push({ chega, comeca, espera: comeca - chega, foraJanela: !w }); t = comeca + s.serv; pos = s.p; } return { hs, volta: t + viagem(pos, base), km: dist(o) + (o.length ? kmRua(o[o.length - 1].p, base) : 0) }; };
+  // cabe no dia = volta para casa até o fim da jornada. Uma janela de cliente que não fecha não derruba os outros (fica o aviso na parada)
+  const cabe = o => solto(o).volta <= fim;
+  // não cabe: sai primeiro o menos urgente, e entre eles o que mais desvia; quem você pôs na rota (e entrega combinada) nunca sai
   const prio = { ruptura: 2, ideal: 1, espera: 0 }, foraRep = [];
-  while (ordem.length && !sim(ordem)) {
+  while (ordem.length && !cabe(ordem)) {
     let pior = null, pc = -1e9;
-    ordem.forEach((s, i) => { const nova = ordem.filter((_, k) => k !== i), ganho = dist(ordem) - dist(nova) + (sim(nova) ? 1000 : 0) - (s.livre ? 3 : prio[s.urg]) * 10000; if (ganho > pc) { pc = ganho; pior = s; } });
+    ordem.forEach((s, i) => { if (s.livre) return; const nova = ordem.filter((_, k) => k !== i), ganho = dist(ordem) - dist(nova) + (cabe(nova) ? 1000 : 0) - prio[s.urg] * 10000; if (ganho > pc) { pc = ganho; pior = s; } });
+    if (!pior) break;
     ordem = melhorar(ordem.filter(s => s !== pior)); foraRep.push(pior);
   }
   // prospecções: encaixa onde aumentar menos o caminho
@@ -2516,11 +2523,14 @@ function montarOrdem(reps, prosps, ini, fim, base, t0, pos0) {
   while (pz.length) {
     let best = null, bc = 1e9, bo = null;
     pz.forEach(s => { for (let k = 0; k <= ordem.length; k++) { const nova = [...ordem.slice(0, k), s, ...ordem.slice(k)];
-      if (sim(nova)) { const c = dist(nova) - dist(ordem); if (c < bc) { bc = c; best = s; bo = nova; } } } });
-    if (!best) { foraP.push(...pz); break; }
+      if (cabe(nova) && !solto(nova).hs[k].foraJanela) { const c = dist(nova) - dist(ordem); if (c < bc) { bc = c; best = s; bo = nova; } } } });
+    if (!best) { foraP.push(...pz.filter(s => !s.livre)); pz = pz.filter(s => s.livre); break; }
     ordem = bo; pz = pz.filter(s => s !== best);
   }
-  return { ordem, sim: sim(ordem), foraRep, foraP };
+  // prospect que você pôs na rota entra mesmo sem caber: no ponto em que menos aumenta o caminho
+  pz.forEach(s => { let bo = null, bc = 1e9; for (let k = 0; k <= ordem.length; k++) { const nova = [...ordem.slice(0, k), s, ...ordem.slice(k)], c = dist(nova); if (c < bc) { bc = c; bo = nova; } } ordem = bo; });
+  const ok = sim(ordem);
+  return { ordem, sim: ok || (ordem.length ? solto(ordem) : null), estoura: ordem.length > 0 && !cabe(ordem), foraRep, foraP };
 }
 
 const RT = { data: null, cfg: null, raw: null, prev: null, perfis: [], salvo: null, plano: null, visitas: [], mapa: null };
@@ -2567,7 +2577,7 @@ function calcularRota() {
   let prosps = [];
   if (R.tipo !== 'reposicao') {
     const perto = S.pdvs.filter(p => PROSP_ETAPAS.includes(p.etapa) && p.lat && !tira.has(p.id) && (incl.has(p.id) || !doOutro.has(p.id)) && atendeHoje(p) && (incl.has(p.id) || (R.tipo === 'misto' && reps.some(r => km(r.p, p) <= 0.5))));
-    prosps = perto.sort((a, b) => (b.potencial || 0) - (a.potencial || 0)).slice(0, 25).map(p => ({ id: p.id, tipo: 'prosp', p, urg: 'espera', jan: jan(p), serv: c.tempo_prosp }));
+    prosps = perto.sort((a, b) => (b.potencial || 0) - (a.potencial || 0)).slice(0, 25).map(p => ({ id: p.id, tipo: 'prosp', p, urg: 'espera', jan: jan(p), serv: c.tempo_prosp, livre: incl.has(p.id) }));
   }
   // clientes colocados à mão na rota (qualquer um, mesmo sem urgência ou consumidor final)
   [...R.incluir, ...Object.keys(encs).filter(id => !doOutro.has(id) && encDoDia(encs[id], R.data))].forEach(id => { if (tira.has(id) || reps.some(x => x.id === id) || prosps.some(x => x.id === id)) return; const p = S.pdvs.find(q => q.id === id); if (!p || !p.lat) return;
@@ -2584,7 +2594,7 @@ function calcularRota() {
   RT.visitas.filter(v => feitos.has(v.pdv_id)).forEach(v => { if (fixos.some(f => f.id === v.pdv_id)) return; const p = S.pdvs.find(q => q.id === v.pdv_id); if (!p || !p.lat) return;
     const s = { id: p.id, tipo: v.tipo === 'reposicao' ? 'rep' : 'prosp', p, urg: RT.prev[p.id]?.urg || 'espera', jan: jan(p), serv: v.tipo === 'reposicao' ? c.tempo_rep : c.tempo_prosp }; if (doTipo(s)) fixos.push(s); });
   // paradas que já estavam na rota salva continuam nela, mesmo que tenham deixado de ser urgentes
-  ordemSalva.filter(s => !feito(s) && !tira.has(s.id) && doTipo(s)).forEach(s => { if (s.tipo === 'rep' && !reps.some(x => x.id === s.id)) reps.push(s); if (s.tipo === 'prosp' && !prosps.some(x => x.id === s.id)) prosps.push(s); });
+  ordemSalva.filter(s => !feito(s) && !tira.has(s.id) && doTipo(s) && (incl.has(s.id) || !doOutro.has(s.id))).forEach(s => { if (s.tipo === 'rep' && !reps.some(x => x.id === s.id)) reps.push(s); if (s.tipo === 'prosp' && !prosps.some(x => x.id === s.id)) prosps.push(s); });
   [...reps, ...prosps].filter(s => feitos.has(s.id) && !fixos.some(f => f.id === s.id)).forEach(s => fixos.push(s));
   const ehHoje = R.data === hoje(), agoraMin = new Date().getHours() * 60 + new Date().getMinutes();
   const emAndamento = fixos.length && ehHoje && agoraMin > ini && agoraMin < fim; // fora do horário (ex.: testando à noite) a rota parte da casa
@@ -2602,7 +2612,7 @@ function calcularRota() {
     m = { ordem, sim: simLivre(ordem), foraRep: [], foraP: [] }; }
   else m = montarOrdem(reps.filter(pend), prosps.filter(pend), ini, fim, base, t0, pos0);
   const naoHoje = fila.filter(x => R.tipo !== 'prospeccao' && !tira.has(x.p.id) && x.urg !== 'espera' && !atendeHoje(x.p) && !incl.has(x.p.id));
-  return { base, ini, fim, t0, pos0, fixos, ordem: m.ordem, sim: m.sim, foraRep: m.foraRep, foraP: m.foraP, fila: fila.filter(x => incl.has(x.p.id) || !doOutro.has(x.p.id)), naoHoje: naoHoje.filter(x => !doOutro.has(x.p.id)), moises, mot, st, feitos, manual };
+  return { base, ini, fim, t0, pos0, fixos, ordem: m.ordem, sim: m.sim, estoura: m.estoura || (manual && m.sim && m.sim.volta > fim), foraRep: m.foraRep, foraP: m.foraP, fila: fila.filter(x => incl.has(x.p.id) || !doOutro.has(x.p.id)), naoHoje: naoHoje.filter(x => !doOutro.has(x.p.id)), moises, mot, st, feitos, manual };
 }
 function carga(ordem) {
   const tot = {}; ordem.filter(s => s.tipo === 'rep').forEach(s => Object.entries(RT.prev[s.id]?.pedido || {}).forEach(([k, q]) => tot[k] = (tot[k] || 0) + q));
@@ -2701,7 +2711,7 @@ function pintarRota(k) {
    ${RT.semTabela ? '<span class="badge" style="background:var(--bg-bad)">A rota não está salvando: rode o SQL indicado no aviso</span>' : ''}
    ${(RT.outras || []).filter(r => (r.paradas || []).length || (r.incluir || []).length).map(r => `<span class="badge" style="background:var(--bg-info)">🚗 Rota de ${esc(RT.perfis.find(p => p.id === r.motorista)?.nome || 'outro')} neste dia: ${(r.paradas || []).length || (r.incluir || []).length} parada(s) <a href="#" data-verrota="${r.motorista}">ver</a></span>`).join(' ')}</div>
   <div class="tiles rtiles"><div class="tile hi"><small>Paradas</small><b>${todas.length}</b><small>${nRep.length} reposição · ${nPr.length} prospecção</small></div>
-   <div class="tile"><small>Volta para casa</small><b>${k.sim ? hhmm(k.sim.volta) : '—'}</b><small id="rKm">${k.sim ? `~${Math.round(k.sim.km)} km rodados` : ''}</small></div>
+   <div class="tile"${k.estoura ? ' style="outline:2px solid #B8402A"' : ''}><small>Volta para casa</small><b>${k.sim ? hhmm(k.sim.volta) : '—'}</b>${k.estoura ? `<small style="color:#B8402A">⚠️ passa das ${esc(R.fim)}: quem você pôs na rota fica nela</small>` : ''}<small id="rKm">${k.sim ? `~${Math.round(k.sim.km)} km rodados` : ''}</small></div>
    <div class="tile"><small>🔵 Reposição</small><b>${feitosN(nRep)}/${nRep.length}</b><small>feitas</small></div>
    <div class="tile"><small>🟣 Prospecção</small><b>${feitosN(nPr)}/${nPr.length}</b><small>visitadas</small></div></div>
   <div class="rgrid"><div>
@@ -2866,10 +2876,26 @@ function ligarRota(k, todas) {
       .bindTooltip(`<b>${i + 1}. ${esc(s.p.nome)}</b><br>${s.tipo === 'rep' ? `${URG[pv.urg]?.i || ''} ${pv.dias <= 0 ? 'possível zerado' : `~${Math.round(pv.dias)} dias`}` : '🟣 prospecção'}${st ? ` · ${st === 'feito' ? '✅ feito' : '🚪 não estava'}` : ''}`); });
   pts.push([b.lat, b.lng]);
   const reta = todas.length ? L.polyline(pts, { color: '#18181B', weight: 2, opacity: .5, dashArray: '6 6' }).addTo(m) : null;
-  const leg = L.control({ position: 'bottomleft' }); leg.onAdd = () => { const d = L.DomUtil.create('div', 'rleg'); d.innerHTML = '<span><i style="background:#d03b3b"></i>Possível zerado</span><span><i style="background:#fab219"></i>Janela ideal</span><span><i style="background:#9A8F86"></i>Pode esperar</span><span><i style="background:#7B4FC0"></i>Prospecção</span><span><i style="background:#0ca30c"></i>✓ Feito</span><span>🚪 Não estava</span><span>🔒 Precisa do dono</span>'; return d; }; leg.addTo(m);
-  setTimeout(() => { m.invalidateSize(); m.fitBounds(L.latLngBounds(pts).pad(0.1)); }, 50);
+  // as rotas das outras pessoas no mesmo dia (salvas ou calculadas como elas veriam), em outra cor, e quem ficou fora desta rota
+  const CORES_OUT = ['#2563EB', '#0F9F8F', '#C2410C'], legOut = [], ptsTudo = pts.slice();
+  RT.perfis.filter(x => x.id !== R.motorista).forEach((x, j) => { const ps = rotaDeOutro(x.id, todas).filter(s => s.p?.lat); if (!ps.length) return; const cor = CORES_OUT[j % CORES_OUT.length]; legOut.push([cor, x.nome, ps.length]);
+    ps.forEach((s, i) => { ptsTudo.push([s.p.lat, s.p.lng]); L.marker([s.p.lat, s.p.lng], { icon: L.divIcon({ className: '', html: `<div class="rpin" style="background:${cor};opacity:.85;width:22px;height:22px;font-size:11px">${i + 1}</div>`, iconSize: [22, 22], iconAnchor: [11, 11] }) }).addTo(m).bindTooltip(`<b>Rota de ${esc(x.nome)} · ${i + 1}. ${esc(s.p.nome)}</b>`); });
+    const lin = [[b.lat, b.lng], ...ps.map(s => [s.p.lat, s.p.lng]), [b.lat, b.lng]]; const pl = L.polyline(lin, { color: cor, weight: 2, opacity: .6, dashArray: '4 6' }).addTo(m);
+    caminhoRuas(lin).then(g => { if (!g || RT.mapa !== m) return; pl.remove(); L.polyline(g.coords, { color: cor, weight: 3, opacity: .55 }).addTo(m); }); });
+  const foraM = [...k.foraRep.filter(s => !s.encaixe).map(s => [s.p, 'não coube no horário']), ...k.naoHoje.map(x => [x.p, 'não atende neste dia'])].filter(([p]) => p?.lat);
+  foraM.forEach(([p, mtv]) => { ptsTudo.push([p.lat, p.lng]); L.marker([p.lat, p.lng], { icon: L.divIcon({ className: '', html: '<div class="rpin" style="background:#fff;color:#B8402A;border:2px dashed #B8402A;width:20px;height:20px;font-size:11px">!</div>', iconSize: [20, 20], iconAnchor: [10, 10] }) }).addTo(m).bindTooltip(`<b>${esc(p.nome)}</b><br>ficou fora: ${mtv}`); });
+  const leg = L.control({ position: 'bottomleft' }); leg.onAdd = () => { const d = L.DomUtil.create('div', 'rleg'); d.innerHTML = `<span><i style="background:#18181B"></i>Rota de ${esc(RT.perfis.find(x => x.id === R.motorista)?.nome || 'você')}</span>${legOut.map(([c, n, q]) => `<span><i style="background:${c}"></i>Rota de ${esc(n)} (${q})</span>`).join('')}${foraM.length ? '<span><i style="background:#fff;border:1px dashed #B8402A"></i>Ficou fora</span>' : ''}` + '<span><i style="background:#d03b3b"></i>Possível zerado</span><span><i style="background:#fab219"></i>Janela ideal</span><span><i style="background:#9A8F86"></i>Pode esperar</span><span><i style="background:#7B4FC0"></i>Prospecção</span><span><i style="background:#0ca30c"></i>✓ Feito</span><span>🚪 Não estava</span><span>🔒 Precisa do dono</span>'; return d; }; leg.addTo(m);
+  setTimeout(() => { m.invalidateSize(); m.fitBounds(L.latLngBounds(ptsTudo).pad(0.1)); }, 50);
   if (todas.length) caminhoRuas(pts).then(g => { if (!g || RT.mapa !== m) return; reta.remove(); L.polyline(g.coords, { color: '#18181B', weight: 4, opacity: .7 }).addTo(m); const e = $('#rKm'); if (e) e.textContent = `${Math.round(g.km)} km pelas ruas · ${Math.round(g.min / 60 * 10) / 10} h dirigindo`; });
 }
+// rota de outra pessoa no mesmo dia: a salva dela ou a que o app montaria para ela (sem repetir as paradas desta rota)
+function rotaDeOutro(mot, desta) { const keep = { salvo: RT.salvo, outras: RT.outras };
+  const r = (RT.outras || []).find(x => x.motorista === mot) || { data: RT.data, motorista: mot, tipo: 'reposicao', inicio: '08:00', fim: '18:00', incluir: [], tirar: [], paradas: [] };
+  try { RT.salvo = { ...r, data: RT.data, incluir: r.incluir || [], tirar: r.tirar || [], paradas: r.paradas || [] };
+    RT.outras = [{ motorista: keep.salvo.motorista, paradas: (desta || []).map(s => ({ id: s.id })), incluir: [] }, ...(keep.outras || []).filter(x => x.motorista !== mot)];
+    const k = calcularRota(); return [...k.fixos, ...k.ordem]; }
+  catch (e) { console.warn('rota de outro', e); return []; }
+  finally { RT.salvo = keep.salvo; RT.outras = keep.outras; } }
 const estParada = (k, id) => k.feitos.has(id) || k.st[id] === 'feito' ? 'feito' : k.st[id] === 'ausente' ? 'ausente' : null;
 const corPin = (s, st) => st === 'feito' ? '#0ca30c' : st === 'ausente' ? '#9A8F86' : s.tipo === 'prosp' ? '#7B4FC0' : (URG[RT.prev[s.id]?.urg] || URG.espera).c;
 const CAM = {};
