@@ -2679,7 +2679,9 @@ async function salvarRotaDia(patch, msg) {
 }
 async function desenharRota() {
   let k = calcularRota();
-  if (await garantirMatriz([k.base, ...k.fixos.map(s => s.p), ...k.ordem.map(s => s.p), ...k.foraRep.map(s => s.p)])) k = calcularRota();
+  // distâncias pelas ruas também para os clientes que podem entrar na rota das outras pessoas (o mapa mostra as rotas de todos)
+  const extra = [...k.fila.filter(x => x.urg !== 'espera' || x.dias < 8).map(x => x.p), ...(RT.outras || []).flatMap(r => [...(r.paradas || []).map(s => s.id), ...(r.incluir || [])]).map(id => S.pdvs.find(p => p.id === id))].filter(Boolean).slice(0, 60);
+  if (await garantirMatriz([k.base, ...k.fixos.map(s => s.p), ...k.ordem.map(s => s.p), ...k.foraRep.map(s => s.p), ...extra])) k = calcularRota();
   pintarRota(k);
 }
 function pintarRota(k) {
