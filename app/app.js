@@ -4274,7 +4274,9 @@ async function telaCaixas() {
   f.sort((a, b) => { const p = ORDC[F.ord](a), q = ORDC[F.ord](b); return (p < q ? -1 : p > q ? 1 : String(b.data).localeCompare(String(a.data))) * (p === q ? 1 : F.dir); });
   const thC = (k, n, st = '') => `<th data-ordc="${k}" style="cursor:pointer;user-select:none;${st}" title="Ordenar">${n}${F.ord === k ? (F.dir < 0 ? ' ▼' : ' ▲') : ''}</th>`;
   // transferência entre as próprias contas não é entrada nem saída da empresa: fica fora dos totais
+  // pela categoria (Bling ou app) ou pelo tipo do lançamento ("Transferência entre contas", que vem do extrato do Bling Conta)
   const ehTransf = x => { const k = catDe(x), c = (FIN.cats || []).find(y => String(y.id) === k), pai = c && (FIN.cats || []).find(y => String(y.id) === String(c.idCategoriaPai));
+    if (/transfer[eê]ncia/i.test(String(tipoDe(x) || ''))) return true;
     return !!c && ([3, 4, 5].includes(+c.tipo) || /transfer[eê]ncias? entre contas/i.test(c.descricao) || (pai && /transfer[eê]ncias? entre contas/i.test(pai.descricao))); };
   const tr = f.filter(ehTransf), trV = tr.reduce((s, x) => s + absV(x), 0);
   const ent = f.filter(x => sinal(x) > 0 && !ehTransf(x)).reduce((s, x) => s + absV(x), 0), sai = f.filter(x => sinal(x) < 0 && !ehTransf(x)).reduce((s, x) => s + absV(x), 0);
