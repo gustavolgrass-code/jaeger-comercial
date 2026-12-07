@@ -197,7 +197,7 @@ function telaPrimeiroAcesso(user) {
 const ABAS = {
   comercial: [['mapa', 'Mapa'], ['funil', 'Funil'], ['agenda', 'Agenda'], ['carteira', 'Negócios'], ['contatos', 'Contatos'], ['abertura', 'Cadastrar venda'], ['painel', 'Painel'], ['uploads', 'Uploads'], ['regras', 'Regras e metas'], ['pedidos', 'Pedidos']],
   operacao: [['rota', 'Dia de rota'], ['reposicao', 'Reposição'], ['resumo', 'Resumo do dia'], ['estoque', 'Estoque']],
-  financeiro: [['fpainel', 'Painel financeiro'], ['freceber', 'Contas a receber'], ['fpagar', 'Contas a pagar'], ['fcaixa', 'Caixas e bancos']] };
+  financeiro: [['fpainel', 'Painel financeiro'], ['freceber', 'Contas a receber'], ['fpagar', 'Contas a pagar'], ['fcaixa', 'Caixas e bancos'], ['fficha', 'Ficha do cliente'], ['ffat', 'Faturamento'], ['fdia', 'Controle do dia'], ['fcomis', 'Comissões']] };
 let lado = 'comercial';
 // menu lateral: grupos (CRM, Reposição, Ajustes) com ícones; recolhe para só os ícones e lembra a escolha
 const ICO = {
@@ -217,10 +217,12 @@ const ICO = {
   sol: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   recolher: '<rect x="3" y="3" width="18" height="18"/><path d="M9 3v18M15 9l-3 3 3 3"/>', abrir: '<rect x="3" y="3" width="18" height="18"/><path d="M9 3v18M13 9l3 3-3 3"/>',
   seta: '<path d="m6 9 6 6 6-6"/>', pedidos: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6M9 12h6"/>', estoque: '<path d="M3 21V9l9-6 9 6v12"/><path d="M7 21v-8h10v8M7 17h10"/>', freceber: '<path d="M12 3v14M6 11l6 6 6-6M4 21h16"/>', fpainel: '<path d="M3 3v18h18"/><path d="M7 14l3-3 3 3 5-6"/><circle cx="18" cy="8" r="1.5"/>', fpagar: '<path d="M12 17V3M6 9l6-6 6 6M4 21h16"/>', fcaixa: '<rect x="3" y="6" width="18" height="13"/><path d="M3 10h18M7 15h4"/>', lupa: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>', filtro: '<path d="M4 6h16M7 12h10M10 18h4"/>',
-  pino: '<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/>' };
+  pino: '<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/>',
+  fficha: '<rect x="4" y="3" width="16" height="18"/><circle cx="12" cy="9" r="2.5"/><path d="M8 16c.6-2 2.1-3 4-3s3.4 1 4 3"/>', ffat: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  fdia: '<rect x="3" y="6" width="18" height="13"/><circle cx="12" cy="12.5" r="2.5"/><path d="M3 10h2M19 10h2M3 15h2M19 15h2"/>', fcomis: '<path d="M19 5 5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/>' };
 const ico = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" stroke-linejoin="miter">${ICO[k] || ''}</svg>`;
 const MENU = [{ g: 'CRM', lado: 'comercial', it: ['funil', 'mapa', 'agenda', 'carteira', 'contatos', 'abertura', 'pedidos', 'painel', 'uploads'] },
-  { g: 'Reposição', lado: 'operacao', it: ['rota', 'reposicao', 'resumo'] }, { g: 'Estoque', lado: 'operacao', it: ['estoque'] }, { g: 'Financeiro', lado: 'comercial', it: ['fpainel', 'freceber', 'fpagar', 'fcaixa'] }, { g: 'Ajustes', lado: 'comercial', it: ['regras'] }];
+  { g: 'Reposição', lado: 'operacao', it: ['rota', 'reposicao', 'resumo'] }, { g: 'Estoque', lado: 'operacao', it: ['estoque'] }, { g: 'Financeiro', lado: 'comercial', it: ['fpainel', 'freceber', 'fpagar', 'fcaixa', 'fficha', 'ffat', 'fdia', 'fcomis'] }, { g: 'Ajustes', lado: 'comercial', it: ['regras'] }];
 const nomeAba = k => (Object.values(ABAS).flat().find(([x]) => x === k) || [, k])[1];
 const grupoDe = k => MENU.find(m => m.it.includes(k));
 const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { } };
@@ -278,7 +280,7 @@ function irPara(a, semHist) {
   else if (!semHist && S.aba && !mesmo) { S.hist.push({ aba: S.aba, ...(S.histEnt || {}) }); if (S.hist.length > 40) S.hist.shift(); }
   S.aba = a; S.histEnt = ctx;
   pintarMenu();
-  ({ agenda: telaAgenda, perfil: telaPerfil, contato: telaContato, contatos: telaContatos, uploads: telaUploads, mapa: telaMapa, funil: telaFunil, carteira: telaCarteira, abertura: telaAbertura, painel: telaPainel, regras: telaRegras, rota: telaRota, reposicao: telaReposicao, pedcli: telaPedidosCliente, resumo: telaResumo, carteiramet: telaCarteiraMet, estoque: telaEstoque, pedidos: telaPedidos, fpainel: telaFinPainel, freceber: () => telaContas('receber'), fpagar: () => telaContas('pagar'), fcaixa: telaCaixas })[a]();
+  ({ agenda: telaAgenda, perfil: telaPerfil, contato: telaContato, contatos: telaContatos, uploads: telaUploads, mapa: telaMapa, funil: telaFunil, carteira: telaCarteira, abertura: telaAbertura, painel: telaPainel, regras: telaRegras, rota: telaRota, reposicao: telaReposicao, pedcli: telaPedidosCliente, resumo: telaResumo, carteiramet: telaCarteiraMet, estoque: telaEstoque, pedidos: telaPedidos, fpainel: telaFinPainel, freceber: () => telaContas('receber'), fpagar: () => telaContas('pagar'), fcaixa: telaCaixas, fficha: telaFicha, ffat: telaFaturamento, fdia: telaControleDia, fcomis: telaComissoes })[a]();
   restaurarRola(chaveRola(a, S.histEnt));
 }
 window.irPara = irPara;
@@ -2317,11 +2319,26 @@ function telaRegras() {
    <div class="metas">${[['visitas_dia', 'Visitas de prospecção por dia', 'visitas'], ['vendas_dia', 'Vendas (novos clientes) por dia', 'vendas'], ['valor_mes', 'Valor em vendas novas por mês', 'R$'], ['cadastros_semana', 'Novos pontos cadastrados por semana', 'pontos']].map(([k, n, u]) => `<label><span>${n}</span><span class="row" style="gap:6px"><input type="number" min="0" class="rMeta" data-k="${k}" value="${metas()[k]}" style="width:110px"> <small>${u}</small></span></label>`).join('')}</div></div>
   <div class="panel"><h3>Esteira de avaliação</h3><div class="row" style="flex-wrap:wrap;gap:10px">Avaliação de <input type="number" id="rRep" value="${r.reposicoes}" style="width:70px"> reposições. Aprova com sell-out médio de pelo menos <input type="number" id="rMin" value="${r.meta_minima_sellout}" style="width:70px"> un. por reposição.</div></div>
   <div class="panel"><h3>Frequência padrão de reposição por etapa</h3><table><tr><th>Etapa</th><th>Repor a cada</th><th>PDVs</th></tr>${['consignado', 'avaliacao', 'ativo', 'risco', 'revisao'].map(k => `<tr><td><i class="dot" style="background:${etapa(k).c}"></i> ${etapa(k).n}</td><td><input type="number" class="rCad" data-k="${k}" value="${cp[k] || ''}" style="width:70px"> dias</td><td>${S.pdvs.filter(p => p.etapa === k).length}</td></tr>`).join('')}</table></div>
-  <div class="panel"><h3>Dia de rota por região</h3><table><tr><th>Região</th><th>Dia</th><th>PDVs com reposição</th></tr>${S.base.regioes.map(g => `<tr><td><b style="color:${g.cor}">${g.codigo}</b> · ${esc(g.nome)}</td><td><select class="rDia" data-c="${g.codigo}"><option value="" ${g.dia_rota == null ? 'selected' : ''}>Sem dia fixo</option>${DIAS.map((d, i) => `<option value="${i}" ${g.dia_rota === i ? 'selected' : ''}>${d}</option>`).join('')}</select></td><td>${S.pdvs.filter(p => p.regiao === g.codigo && ROTA_ETAPAS.includes(p.etapa)).length}</td></tr>`).join('')}</table></div></div></section>`;
+  <div class="panel"><h3>Dia de rota por região</h3><table><tr><th>Região</th><th>Dia</th><th>PDVs com reposição</th></tr>${S.base.regioes.map(g => `<tr><td><b style="color:${g.cor}">${g.codigo}</b> · ${esc(g.nome)}</td><td><select class="rDia" data-c="${g.codigo}"><option value="" ${g.dia_rota == null ? 'selected' : ''}>Sem dia fixo</option>${DIAS.map((d, i) => `<option value="${i}" ${g.dia_rota === i ? 'selected' : ''}>${d}</option>`).join('')}</select></td><td>${S.pdvs.filter(p => p.regiao === g.codigo && ROTA_ETAPAS.includes(p.etapa)).length}</td></tr>`).join('')}</table>
+   ${(() => { const sem = S.pdvs.filter(p => repoe(p) && !S.base.regioes.some(g => g.codigo === p.regiao)); return sem.length ? `<h4 style="margin:14px 0 6px">Clientes com reposição sem região (${sem.length})</h4><p style="font-size:13px;color:var(--soft);margin:0 0 6px">Sem região, o cliente não segue o dia de rota: entra só pela urgência.</p><table>${sem.map(p => `<tr><td>${esc(p.nome)} <small style="color:var(--mute)">${esc(p.bairro || p.cidade || '')}</small></td><td><select class="rSemReg" data-p="${p.id}"><option value="">— escolha —</option>${S.base.regioes.map(g => `<option value="${g.codigo}">${g.codigo} · ${esc(g.nome)}</option>`).join('')}</select></td></tr>`).join('')}</table>` : ''; })()}</div>
+  <div class="panel"><h3>Rota</h3>${(() => { const c = cfgRota(), n = (k, d) => c[k] != null ? c[k] : d, MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+     return `<label class="chkcomp"><input type="checkbox" class="rtC" data-k="seguir_regiao" ${c.seguir_regiao === false ? '' : 'checked'}> A rota segue o dia da região (fora dele só entra quem zera ou não aguenta até o dia; quem está perto vira encaixe)</label>
+     <div class="row" style="gap:14px;flex-wrap:wrap;margin-top:8px">
+      <label>Encaixe até <input type="number" step="0.1" min="0" class="rtC" data-k="encaixe_km" value="${n('encaixe_km', 1.5)}" style="width:70px"> km de uma parada</label>
+      <label>Folga na carga do carro <input type="number" min="0" class="rtC" data-k="margem_carga" value="${n('margem_carga', 10)}" style="width:60px"> %</label>
+      <label>Custo da hora <input type="number" min="0" class="rtC" data-k="custo_hora" value="${n('custo_hora', 30)}" style="width:70px"> R$</label>
+      <label>Km por parada <input type="number" step="0.5" min="0" class="rtC" data-k="km_parada" value="${n('km_parada', 5)}" style="width:60px"></label>
+      <label>Alerta quando atender custa mais de <input type="number" min="1" class="rtC" data-k="limite_custo" value="${n('limite_custo', 15)}" style="width:60px"> % da compra do mês</label></div>
+     <h4 style="margin:14px 0 6px">Temporada · ajuste da venda por mês</h4><p style="font-size:13px;color:var(--soft);margin:0 0 6px">Ex.: +20% em janeiro e fevereiro no litoral, −15% nas férias escolares em pontos perto de escola. Muda a previsão de quando cada cliente zera.</p>
+     <div class="row" style="gap:8px;flex-wrap:wrap">${MES.map((m, i) => `<label style="text-align:center">${m}<br><input type="number" class="rtT" data-m="${i + 1}" value="${(c.temporada || {})[i + 1] || ''}" placeholder="0" style="width:58px"> %</label>`).join('')}</div>`; })()}</div></div></section>`;
   const salvarAval = async () => { const v = { reposicoes: +$('#rRep').value || 13, meta_minima_sellout: +$('#rMin').value || 6 }; try { await db.salvarRegra('avaliacao', v); S.base.regras.avaliacao = v; toast('Regra da avaliação salva'); } catch (e) { erro(e); } };
   $('#rRep').onchange = $('#rMin').onchange = salvarAval;
   document.querySelectorAll('.rMeta').forEach(i => i.onchange = async () => { const v = { ...metas(), [i.dataset.k]: +i.value || 0 }; try { await db.salvarRegra('metas', v); S.base.regras.metas = v; toast('Meta salva'); } catch (e) { erro(e); } });
   document.querySelectorAll('.rCad').forEach(i => i.onchange = async () => { const v = { ...cadPadrao(), [i.dataset.k]: +i.value || 7 }; try { await db.salvarRegra('cadencia_padrao', v); S.base.regras.cadencia_padrao = v; await recarregar(); toast('Frequência salva'); } catch (e) { erro(e); } });
+  const salvaRt = async patch => { const v = { ...(S.base.regras.rota || {}), ...patch }; try { await db.salvarRegra('rota', v); S.base.regras.rota = v; toast('Rota salva'); } catch (e) { erro(e); } };
+  document.querySelectorAll('.rtC').forEach(i => i.onchange = () => salvaRt({ [i.dataset.k]: i.type === 'checkbox' ? i.checked : i.value === '' ? null : +i.value }));
+  document.querySelectorAll('.rtT').forEach(i => i.onchange = () => { const t = { ...(cfgRota().temporada || {}) }; if (i.value === '' || +i.value === 0) delete t[i.dataset.m]; else t[i.dataset.m] = +i.value; salvaRt({ temporada: t }); });
+  document.querySelectorAll('.rSemReg').forEach(sl => sl.onchange = async () => { if (!sl.value) return; try { await db.atualizarPdv(sl.dataset.p, { regiao: sl.value }); const p = S.pdvs.find(x => x.id === sl.dataset.p); if (p) p.regiao = sl.value; toast('Região salva'); telaRegras(); } catch (e) { erro(e); } });
   document.querySelectorAll('.rDia').forEach(s => s.onchange = async () => { try { const v = s.value === '' ? null : +s.value; await db.salvarRegiao(s.dataset.c, { dia_rota: v }); S.base.regioes.find(g => g.codigo === s.dataset.c).dia_rota = v; S.rotaReg = null; toast('Dia de rota salvo'); } catch (e) { erro(e); } });
 }
 
@@ -2354,6 +2371,45 @@ async function garantirMatriz(pontos) {
 const ehCanoas = p => ['CAN', 'C1', 'C2'].includes(p.regiao) || norm(p.cidade) === 'canoas';
 const cfgRota = () => ({ tempo_rep: 20, tempo_prosp: 15, ...(S.base.regras.rota || {}) });
 const diaSemana = data => new Date(data + 'T12:00').getDay();
+// ---------- rota pelo dia da região (fase 1) e frequência em calendário (fase 2) ----------
+const diaRegiaoCod = p => { const r = S.base.regioes.find(g => g.codigo === p?.regiao), d = r?.dia_rota; return d != null && +d >= 1 && +d <= 6 ? +d : null; };
+const ateDia = (dow, data) => (dow - diaSemana(data) + 7) % 7;
+const DOW_MIN = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+// frequência em semanas pela cadência do cliente ("Repor a cada N dias"): 7 = semanal, 14 = quinzenal, 28 = mensal
+const semanasFreq = p => { const c = +p?.cadencia_dias || 0; return c ? Math.max(1, Math.min(4, Math.round(c / 7))) : 0; };
+const NOME_FREQ = ['', 'semanal', 'quinzenal', 'a cada 3 semanas', 'mensal'];
+// decide se o cliente entra na rota de `data` e por quê: segue o dia da região; quem zera entra em qualquer dia;
+// fora do dia da região só entra quem não aguenta até ele (os outros podem entrar como encaixe, se estiverem perto da rota)
+function motivoRota(p, pv, data) {
+  if (!pv) return { entra: false };
+  const reg = cfgRota().seguir_regiao === false ? null : diaRegiaoCod(p);
+  if (reg == null) return { entra: pv.urg !== 'espera', motivo: pv.urg === 'ruptura' ? 'zerando' : '' };
+  if (pv.urg === 'ruptura') return { entra: true, motivo: 'zerando' };
+  const ate = ateDia(reg, data);
+  if (ate === 0) { const sem = semanasFreq(p), desde = pv.ultRepo ? (new Date(data + 'T12:00') - new Date(pv.ultRepo)) / DIA : 999;
+    if (sem && desde >= sem * 7 - 3) return { entra: true, motivo: `dia da região · ${NOME_FREQ[sem]}` };
+    if (pv.dias < 7) return { entra: true, motivo: `dia da região · não aguenta até a próxima ${DOW_MIN[reg]}` };
+    return { entra: false, espera: 'aguenta até a próxima ' + DOW_MIN[reg] }; }
+  if (pv.dias < ate) return { entra: true, motivo: `não aguenta até ${DOW_MIN[reg]} (dia da região)` };
+  return { entra: false, espera: DOW_MIN[reg] + ' (dia da região)', encaixavel: pv.urg !== 'espera' || pv.dias < ate + 7 };
+}
+// temporada: ajuste da venda por mês (%), em Regras e metas
+const fatorTemporada = data => 1 + (+((cfgRota().temporada || {})[+String(data || hoje()).slice(5, 7)]) || 0) / 100;
+// semana da rota: quem entra em cada um dos próximos 6 dias úteis (quem já entrou num dia não conta de novo na semana)
+function semanaRota() { const out = [], ja = new Set(), d0 = new Date(hoje() + 'T12:00'), encs = S.base.regras.encomendas || {};
+  for (let i = 0, n = 0; n < 6 && i < 10; i++) { const dt = isoDe(new Date(+d0 + i * DIA)), dow = diaSemana(dt); if (dow === 0) continue; n++;
+    const pv = prever(RT.raw, dt), regs = S.base.regioes.filter(g => +g.dia_rota === dow).map(g => g.codigo);
+    const ls = S.pdvs.filter(p => repoe(p) && p.lat && !ja.has(p.id) && !adiadoAte(p, dt) && (encDoDia(encs[p.id], dt) || motivoRota(p, pv[p.id], dt).entra));
+    ls.forEach(p => ja.add(p.id));
+    out.push({ dt, dow, regs, n: ls.length, un: ls.reduce((a, p) => a + (pv[p.id]?.un || 0), 0), zer: ls.filter(p => pv[p.id]?.urg === 'ruptura').length, fora: ls.filter(p => diaRegiaoCod(p) != null && diaRegiaoCod(p) !== dow).length }); }
+  return out; }
+// custo de atender (fase 4): custo por parada × visitas por mês ÷ venda do mês
+function custoAtender() { const c = cfgRota(), P = finPrem(), hora = +c.custo_hora || 30, kmP = c.km_parada != null ? +c.km_parada : 5, lim = (+c.limite_custo || 15) / 100;
+  const parada = (+c.tempo_rep || 20) / 60 * hora + kmP * P.custo_km, d90 = Date.now() - 90 * DIA, venda = {};
+  (RT.raw?.pedidos || []).forEach(o => { if (new Date(o.criado_em) >= d90) venda[o.pdv_id] = (venda[o.pdv_id] || 0) + (+o.valor || 0); });
+  const ls = S.pdvs.filter(p => repoe(p)).map(p => { const cad = +p.cadencia_efetiva || +p.cadencia_dias || 14, vis = 30 / cad, custo = parada * vis, vm = (venda[p.id] || 0) / 3;
+    return { p, cad, vis, custo, vm, r: vm > 0 ? custo / vm : Infinity }; });
+  return { parada, lim, ls: ls.filter(x => x.r > lim).sort((a, b) => b.r - a.r) }; }
 function proximoDiaJanela(p, data) { const ds = p.janela_dias?.length ? p.janela_dias : [1, 2, 3, 4, 5, 6]; for (let i = 1; i <= 7; i++) { const d = new Date(new Date(data + 'T12:00').getTime() + i * DIA); if (ds.includes(d.getDay())) return `${DIAS_SEM[d.getDay()]} ${dstr(d)}`; } return '—'; }
 
 // previsão de ruptura de cada cliente: contagem (quando tem) ou ritmo de pedidos; cai na cadência se não tiver nada
@@ -2380,6 +2436,13 @@ function prever(raw, data) {
     if (r.dias === null && ps.length === 1) { const inter = p.cadencia_efetiva || 14; r.vd = (ps[0].unidades || 0) / inter; r.dias = inter - (agora - new Date(ps[0].criado_em)) / DIA; r.fonte = 'cadência'; }
     if (r.dias === null && p.proxima_reposicao) r.dias = (new Date(p.proxima_reposicao) - agora) / DIA;
     if (r.dias === null) { r.dias = 99; r.fonte = 'sem histórico'; }
+    // temporada (férias, verão): ajusta o ritmo de venda do mês
+    const ft = fatorTemporada(data); if (ft !== 1 && r.fonte !== 'sem histórico') { if (r.estoque != null && r.vd) { r.vd *= ft; r.dias = r.estoque / r.vd; } else if (r.dias > 0) r.dias /= ft; if (r.vd && r.estoque == null) r.vd *= ft; }
+    // resposta da ligação de estoque dos últimos dias manda mais que a estimativa
+    const lig = ((S.base.regras.resp_estoque || {})[p.id] || []).slice(-1)[0], dLig = lig ? (agora - new Date(lig.d + 'T12:00').getTime()) / DIA : 99;
+    if (lig && dLig <= 4) { const cap = p.expositor_id ? +(S.base.expositores.find(e => String(e.id) === String(p.expositor_id))?.capacidade || 0) : 0;
+      if (lig.r === 'zerou') { r.estoque = 0; r.dias = Math.min(r.dias, 0.5); r.fonte = 'ligação (zerando)'; }
+      else if (lig.r === 'repor') { if (cap) r.estoque = Math.min(r.estoque ?? cap * 0.3, cap * 0.3); r.dias = Math.min(r.dias, 2); r.fonte = 'ligação (repor)'; } }
     r.urg = r.dias <= 2 ? 'ruptura' : r.dias <= 5 ? 'ideal' : 'espera';
     // pedido esperado: os itens do último pedido (se o ponto tem contagem e expositor, completa o expositor)
     const ul = ps[ps.length - 1];
@@ -2392,6 +2455,11 @@ function prever(raw, data) {
     if (r.deixado != null && r.estoque == null && r.vd != null) r.estoque = Math.max(0, r.deixado - r.vd * (agora - new Date(r.deixadoEm)) / DIA);
     if (u && p.expositor_id && r.vd) { const fr = r.estoque / Math.max(1, Object.values(u.por).reduce((a, b) => a + b, 0)); const ped = {};
       S.base.produtos.forEach(pr => { const q = alvo(p.expositor_id, pr.id) - Math.round((u.por[pr.id] || 0) * fr); if (q > 0) ped[pr.id] = q; }); if (Object.keys(ped).length) r.pedido = ped; }
+    // sem contagem, mas com expositor e estoque estimado: completa até o nível alvo (fase 3), na proporção do alvo de cada sabor
+    if (!u && p.expositor_id && r.estoque != null) { const tot = S.base.produtos.reduce((a, pr) => a + alvo(p.expositor_id, pr.id), 0);
+      if (tot > 0) { const ped = {}; S.base.produtos.forEach(pr => { const a = alvo(p.expositor_id, pr.id), q = a - Math.round(r.estoque * a / tot); if (q > 0) ped[pr.id] = q; }); if (Object.keys(ped).length) { r.pedido = ped; r.peloAlvo = true; } } }
+    else if (u && p.expositor_id && r.vd) r.peloAlvo = true;
+    r.ultRepo = [u?.em, ul?.criado_em].filter(Boolean).sort().pop() || null;
     r.un = Object.values(r.pedido).reduce((a, b) => a + b, 0) || Math.round(ul?.unidades || 0);
     out[p.id] = r;
   });
@@ -2489,8 +2557,12 @@ function calcularRota() {
   const doOutro = new Set((RT.outras || []).flatMap(r => [...(r.paradas || []).map(s => s.id), ...(r.incluir || [])]));
   const encs = S.base.regras.encomendas || {};
   const entra = x => { if (tira.has(x.p.id)) return false; if (incl.has(x.p.id)) return true; if (doOutro.has(x.p.id)) return false; if (encDoDia(encs[x.p.id], R.data)) return true; if (R.tipo === 'prospeccao') return false;
-    if (!atendeHoje(x.p)) return false; if (ehCanoas(x.p) && !moises && x.urg !== 'ruptura') return false; return x.urg !== 'espera'; };
-  const reps = fila.filter(entra).map(x => ({ id: x.p.id, tipo: 'rep', p: x.p, urg: x.urg, jan: jan(x.p), temJan: !!x.p.janela_periodo, serv: c.tempo_rep, livre: incl.has(x.p.id) }));
+    if (!atendeHoje(x.p)) return false; if (ehCanoas(x.p) && !moises && x.urg !== 'ruptura') return false; const m = motivoRota(x.p, x, R.data); x.motivo = m.motivo; x.espera = m.espera; x.encaixavel = m.encaixavel; return m.entra; };
+  const reps = fila.filter(entra).map(x => ({ id: x.p.id, tipo: 'rep', p: x.p, urg: x.urg, jan: jan(x.p), temJan: !!x.p.janela_periodo, serv: c.tempo_rep, livre: incl.has(x.p.id), motivo: incl.has(x.p.id) ? '' : x.motivo }));
+  // encaixe oportunista: quem ainda pode esperar o dia da região, mas está pertinho de uma parada de hoje
+  if (R.tipo !== 'prospeccao' && c.seguir_regiao !== false && reps.length) { const lim = c.encaixe_km != null ? +c.encaixe_km : 1.5, base0 = reps.slice();
+    fila.filter(x => x.encaixavel && !reps.some(r => r.id === x.p.id)).forEach(x => { const d = Math.min(...base0.map(r => km(r.p, x.p)));
+      if (d <= lim) reps.push({ id: x.p.id, tipo: 'rep', p: x.p, urg: x.urg, jan: jan(x.p), temJan: !!x.p.janela_periodo, serv: c.tempo_rep, motivo: `encaixe · a ${d < 1 ? Math.round(d * 1000) + ' m' : dec(d) + ' km'} de uma parada`, encaixe: true }); }); }
   // prospecções: no misto, até 500 m de alguma parada de reposição; na prospecção, as que você escolheu
   let prosps = [];
   if (R.tipo !== 'reposicao') {
@@ -2534,7 +2606,8 @@ function calcularRota() {
 }
 function carga(ordem) {
   const tot = {}; ordem.filter(s => s.tipo === 'rep').forEach(s => Object.entries(RT.prev[s.id]?.pedido || {}).forEach(([k, q]) => tot[k] = (tot[k] || 0) + q));
-  return S.base.produtos.filter(p => tot[p.id]).map(p => ({ p, q: tot[p.id], levar: Math.ceil(tot[p.id] * 1.1) }));
+  const mg = cfgRota().margem_carga != null ? +cfgRota().margem_carga : 10;
+  return S.base.produtos.filter(p => tot[p.id]).map(p => ({ p, q: tot[p.id], levar: Math.ceil(tot[p.id] * (1 + mg / 100)) }));
 }
 // rota no Google Maps parando nas fichas dos estabelecimentos (código do lugar guardado em link_maps);
 // quem não tem ficha guardada entra pela coordenada. Até 9 paradas por trecho, como o Google permite.
@@ -2547,7 +2620,7 @@ function painelCarga(cg) {
   const saiu = RT.saiu || {}, temSaida = Object.values(saiu).some(v => v > 0);
   const ids = [...new Set([...cg.map(x => String(x.p.id)), ...Object.keys(q), ...Object.keys(saiu).filter(k => saiu[k] > 0)])], prods = S.base.produtos.filter(p => ids.includes(String(p.id)));
   const nome = p => `${esc(p.linha.split(' ')[0])} · ${esc(p.sabor)}`, outros = S.base.produtos.filter(p => !ids.includes(String(p.id)));
-  return `<h3 style="margin-top:0">🚗 Carga do carro <small style="font-weight:400;color:var(--mute)">· ${aj ? '<b style="color:var(--choc)">ajustada à mão</b>' : 'sugestão: pedido esperado de cada parada + 10% para trocas'}</small></h3>
+  return `<h3 style="margin-top:0">🚗 Carga do carro <small style="font-weight:400;color:var(--mute)">· ${aj ? '<b style="color:var(--choc)">ajustada à mão</b>' : `sugestão: completar cada expositor até o nível alvo (estoque estimado pela contagem e pela ligação) + ${cfgRota().margem_carga != null ? +cfgRota().margem_carga : 10}% para trocas`}</small></h3>
    ${prods.length ? `<table class="rcarga"><tr><th>Produto</th><th>Previsto</th><th>Levar</th>${temSaida ? '<th>Saiu</th><th>Sobra</th>' : ''}</tr>${prods.map(p => `<tr><td>${nome(p)}</td><td>${prev[p.id] || '—'}</td><td><input type="number" min="0" inputmode="numeric" class="cgq" data-cg="${p.id}" value="${q[p.id] || 0}" style="width:70px"></td>${temSaida ? `<td>${saiu[p.id] || 0}</td><td class="cgsob" data-sob="${p.id}" style="${(q[p.id] || 0) - (saiu[p.id] || 0) < 0 ? 'color:#B8402A;font-weight:700' : ''}">${(q[p.id] || 0) - (saiu[p.id] || 0)}</td>` : ''}</tr>`).join('')}
     <tr><td><b>Total</b></td><td>${cg.reduce((a, x) => a + x.q, 0)}</td><td><b id="cgTot">${Object.values(q).reduce((a, b) => a + b, 0)}</b></td>${temSaida ? `<td>${Object.values(saiu).reduce((a, b) => a + b, 0)}</td><td></td>` : ''}</tr></table>
     <small style="color:var(--mute)">Em caixas: ${KITS.map(kt => { const tot = Object.keys(kt.q).reduce((a, cod) => { const pr = S.base.produtos.find(x => x.bling_codigo === cod); return a + (pr ? q[pr.id] || 0 : 0); }, 0), cx = Object.values(kt.q).reduce((a, b) => a + b, 0); return `${kt.n.split(' ')[0]} ${dec(tot / cx)} cx`; }).join(' · ')}</small>` : '<span style="color:var(--mute)">Sem reposições na rota. Monte a carga com as caixas abaixo.</span>'}
@@ -2606,7 +2679,7 @@ function pintarRota(k) {
     const u = URG[pv.urg] || URG.espera, rep = s.tipo === 'rep';
     return `<div class="stop rstop ${est ? 'done' : ''}" data-id="${p.id}">${!est && i >= k.fixos.length ? `<div class="grip" data-grip="${p.id}" title="Arraste para mudar a ordem">⠿</div>` : ''}<div class="n" style="background:${corPin(s, est)}">${est === 'feito' ? '✓' : est === 'ausente' ? '🚪' : i + 1}</div>
      <div class="info"><div class="rhora">${est === 'feito' ? '✅ feito' : est === 'ausente' ? '🚪 não estava' : h ? `${hhmm(h.comeca)}${h.espera > 4 ? ` <small>(chega ${hhmm(h.chega)}, espera ${Math.round(h.espera)} min)</small>` : ''}${h.foraJanela ? ' <small style="color:#B8402A">⚠️ fora do horário do cliente</small>' : ''}` : ''}</div>
-      <b class="lnkperfil" data-perfil="${p.id}" title="Abrir o perfil do negócio">${esc(p.nome)}</b>${p.etapa === 'consignado' ? ' <span class="badge" style="background:#C9A46A;color:#151312">🤝 Consignado · acerto</span>' : ''}${encDoDia((S.base.regras.encomendas || {})[p.id], R.data) && !est ? (e => ` <span class="badge" style="background:var(--bg-ok)" title="${esc(e.obs || 'Pedido já combinado')}">📦 ${e.tipo === 'venda' ? 'venda para entregar' : 'pedido para entrega'}${entregaTxt(e) ? ' · ' + esc(entregaTxt(e)) : ''}</span>`)(S.base.regras.encomendas[p.id]) : ''} ${est ? '' : rep ? `<span class="badge" style="background:${u.c}22">${u.i} ${pv.dias <= 0 ? 'possível zerado' : `~${Math.round(pv.dias)} dia${Math.round(pv.dias) === 1 ? '' : 's'}`}</span>` : '<span class="badge" style="background:#7B4FC022">🟣 prospecção</span>'}
+      <b class="lnkperfil" data-perfil="${p.id}" title="Abrir o perfil do negócio">${esc(p.nome)}</b>${s.motivo && !est ? ` <span class="badge" style="background:${s.encaixe ? 'var(--bg-vio)' : /zerando/.test(s.motivo) ? 'var(--bg-bad)' : 'var(--bg-info)'}">${esc(s.motivo)}</span>` : ''}${p.etapa === 'consignado' ? ' <span class="badge" style="background:#C9A46A;color:#151312">🤝 Consignado · acerto</span>' : ''}${encDoDia((S.base.regras.encomendas || {})[p.id], R.data) && !est ? (e => ` <span class="badge" style="background:var(--bg-ok)" title="${esc(e.obs || 'Pedido já combinado')}">📦 ${e.tipo === 'venda' ? 'venda para entregar' : 'pedido para entrega'}${entregaTxt(e) ? ' · ' + esc(entregaTxt(e)) : ''}</span>`)(S.base.regras.encomendas[p.id]) : ''} ${est ? '' : rep ? `<span class="badge" style="background:${u.c}22">${u.i} ${pv.dias <= 0 ? 'possível zerado' : `~${Math.round(pv.dias)} dia${Math.round(pv.dias) === 1 ? '' : 's'}`}</span>` : '<span class="badge" style="background:#7B4FC022">🟣 prospecção</span>'}
       ${p.precisa_dono !== false && (p.janela_dias?.length || p.janela_periodo) ? ' <span title="Precisa do dono">🔒</span>' : ''}${ehCanoas(p) ? ' <span class="badge">Canoas</span>' : ''}
       <br><small style="color:var(--mute)">${esc(p.bairro || '')}${janelaTxt(p) ? ' · 🕘 ' + esc(janelaTxt(p)) : ' · sem janela cadastrada'}${rep && pv.deixado != null ? ` · deixado ${pv.deixado} un. em ${dstr(pv.deixadoEm)}${pv.estoque != null ? ` · estimado ~${Math.round(pv.estoque)}` : ''}` : ''}${rep && pv.un ? ` · repor ~${pv.un} un.` : ''}${rep ? ` · previsão por ${pv.fonte}` : ''}</small></div>
      ${est === 'feito' && rep && RT.visitas.some(v => v.pdv_id === p.id && v.tipo === 'reposicao') ? `<div class="racoes">${RT.pedPdv?.[p.id] ? `<button class="mini" data-verped="${RT.pedPdv[p.id]}" data-pdv="${p.id}">ver pedido</button>` : ''}<button class="mini reabrir" data-reab="${p.id}">reabrir reposição</button></div>` : ''}${est ? '' : `<div class="racoes">${encVenda(p.id) && encDoDia(encVenda(p.id), R.data) ? `<button class="btn pri" data-entv="${p.id}">Entregar</button>` : rep ? `<button class="btn pri" data-rep="${p.id}">Repor</button>` : `<button class="btn pri" data-pv="${p.id}">Visitei</button>`}<button class="mini" data-aus="${p.id}">não estava</button><button class="mini" data-tira="${p.id}">tirar</button>${outrosMot().map(m => `<button class="mini" data-passa="${p.id}" data-para="${m.id}" title="Passar para a rota de ${esc(m.nome)}">→ ${esc(m.nome)}</button>`).join('')}</div>`}</div>`; };
@@ -2616,7 +2689,7 @@ function pintarRota(k) {
   // o que já saiu do carro hoje nas reposições desta rota (inclui trocas e bonificação)
   const ids = new Set(todas.map(s => s.id)), vRota = new Set((RT.visitas || []).filter(v => v.tipo === 'reposicao' && ids.has(v.pdv_id)).map(v => v.id));
   RT.saiu = {}; (RT.cont || []).filter(c => vRota.has(c.visita_id)).forEach(c => RT.saiu[c.produto_id] = (RT.saiu[c.produto_id] || 0) + (c.reposto || 0));
-  const foraLista = [...k.foraRep.map(s => ({ p: s.p, m: 'não cabe no horário' })), ...k.naoHoje.map(x => ({ p: x.p, m: 'não atende neste dia' }))];
+  const foraLista = [...k.foraRep.filter(s => !s.encaixe).map(s => ({ p: s.p, m: 'não cabe no horário' })), ...k.naoHoje.map(x => ({ p: x.p, m: 'não atende neste dia' }))];
   const naFila = k.fila.filter(x => !todas.some(s => s.id === x.p.id) && !foraLista.some(f => f.p.id === x.p.id));
   const base = k.base;
   $('#main').innerHTML = `<section class="view on"><div class="route rotadia">
@@ -2640,15 +2713,32 @@ function pintarRota(k) {
   </div><div><div id="rmap"></div>
    <div class="panel" style="margin-top:12px" id="rCarga">${painelCarga(cg)}</div></div></div>
   ${foraLista.length ? `<div class="panel rfora"><h3 style="margin-top:0">⚠️ Urgentes que ficaram fora</h3>${foraLista.map(f => `<div class="rfila"><span>${URG[RT.prev[f.p.id]?.urg]?.i || ''} <b>${esc(f.p.nome)}</b> <small>${f.m} · próximo dia na janela: ${proximoDiaJanela(f.p, R.data)}</small></span>${f.m === 'não cabe no horário' ? `<button class="mini" data-tira="${f.p.id}">tirar de hoje</button>` : `<button class="mini" data-inc="${f.p.id}">pôr mesmo assim</button>`}</div>`).join('')}</div>` : ''}
+  <details class="panel" style="margin-top:12px" id="rSemana" ${RT.semAberta ? 'open' : ''}><summary style="cursor:pointer;font-weight:700">📅 Próximos dias · paradas e carga previstas</summary><div id="rSemanaC"><div class="loading">Calculando…</div></div></details>
+  <details class="panel" style="margin-top:12px" id="rCusto" ${RT.custoAberto ? 'open' : ''}><summary style="cursor:pointer;font-weight:700">💸 Custo de atender por cliente</summary><div id="rCustoC"><div class="loading">Calculando…</div></div></details>
   <div class="panel" style="margin-top:12px"><h3 style="margin-top:0">Pôr um cliente na rota</h3><div class="mbusca" style="max-width:420px"><input id="rLivre" autocomplete="off" placeholder="🔍 Qualquer cliente ou prospect pelo nome…"><div id="rLivreSug" class="sugs"></div></div>
    <small style="color:var(--mute)">Entra na rota de hoje mesmo sem reposição prevista (inclui consumidor final). Para mudar a ordem, arraste a parada pela alça ⠿.</small></div>
   <div class="panel" style="margin-top:12px"><h3 style="margin-top:0">Fila de urgência <small style="font-weight:400;color:var(--mute)">· clientes que não estão na rota de hoje</small></h3>
-   ${['ruptura', 'ideal', 'espera'].map(u => { const l = naFila.filter(x => x.urg === u); return l.length ? `<div class="lingrp">${URG[u].i} ${URG[u].n} · ${l.length}</div>${l.map(x => `<div class="rfila"><span><b>${esc(x.p.nome)}</b> <small>${x.dias <= 0 ? 'possível zerado' : `~${Math.round(x.dias)} dias`} · ${esc(x.p.bairro || regNome(x.p.regiao))}${ehCanoas(x.p) ? ' · Canoas (Moisés)' : ''}${janelaTxt(x.p) ? ' · 🕘 ' + esc(janelaTxt(x.p)) : ''}</small></span><button class="mini" data-inc="${x.p.id}">+ pôr na rota</button>${outrosMot().map(m => `<button class="mini" data-passa="${x.p.id}" data-para="${m.id}">→ ${esc(m.nome)}</button>`).join('')}</div>`).join('')}` : ''; }).join('') || '<span style="color:var(--mute)">Todos os clientes já estão na rota.</span>'}
+   ${['ruptura', 'ideal', 'espera'].map(u => { const l = naFila.filter(x => x.urg === u); return l.length ? `<div class="lingrp">${URG[u].i} ${URG[u].n} · ${l.length}</div>${l.map(x => `<div class="rfila"><span><b>${esc(x.p.nome)}</b> <small>${x.dias <= 0 ? 'possível zerado' : `~${Math.round(x.dias)} dias`}${x.espera ? ' · espera ' + esc(x.espera) : ''} · ${esc(x.p.bairro || regNome(x.p.regiao))}${ehCanoas(x.p) ? ' · Canoas (Moisés)' : ''}${janelaTxt(x.p) ? ' · 🕘 ' + esc(janelaTxt(x.p)) : ''}</small></span><button class="mini" data-inc="${x.p.id}">+ pôr na rota</button>${outrosMot().map(m => `<button class="mini" data-passa="${x.p.id}" data-para="${m.id}">→ ${esc(m.nome)}</button>`).join('')}</div>`).join('')}` : ''; }).join('') || '<span style="color:var(--mute)">Todos os clientes já estão na rota.</span>'}
    ${R.tipo !== 'reposicao' ? `<div class="lingrp">🟣 Prospecção ${R.tipo === 'misto' ? '· até 500 m da rota entram sozinhos; busque outros' : ''}</div><div class="mbusca" style="max-width:420px"><input id="rProsp" autocomplete="off" placeholder="🔍 Pôr um prospect na rota…"><div id="rProspSug" class="sugs"></div></div>${k.foraP.length ? `<small style="color:var(--mute)">${k.foraP.length} prospect(s) perto da rota não couberam no horário.</small>` : ''}` : ''}
   </div></div></section>`;
   ligarRota(k, todas);
 }
+function pintarSemana() { const el = $('#rSemanaC'); if (!el) return; const W = semanaRota(), com = W.filter(w => w.regs.length), med = com.length ? com.reduce((a, w) => a + w.n, 0) / com.length : 0;
+  const pesado = com.slice().sort((a, b) => b.n - a.n)[0], leve = W.filter(w => w.dow >= 1 && w.dow <= 5).sort((a, b) => a.n - b.n)[0];
+  let sug = ''; if (pesado && leve && med && pesado.n > med * 1.5 && pesado.dt !== leve.dt) { const regMenor = pesado.regs.map(r => ({ r, n: S.pdvs.filter(p => p.regiao === r && repoe(p)).length })).sort((a, b) => a.n - b.n)[0];
+    if (regMenor && pesado.regs.length > 1) sug = `💡 ${DIAS[pesado.dow]} está carregada (${pesado.n} paradas). Dá para passar a região <b>${esc(regNome(regMenor.r))}</b> (${regMenor.n} clientes) para ${DOW_MIN[leve.dow]}, o dia mais leve (${leve.n} paradas), em Regras e metas → Dia de rota por região.`;
+    else sug = `💡 ${DIAS[pesado.dow]} está carregada (${pesado.n} paradas) e ${DOW_MIN[leve.dow]} tem só ${leve.n}: vale espaçar a frequência de alguns clientes de ${DOW_MIN[pesado.dow]} ou dividir a região.`; }
+  el.innerHTML = `<table class="dped" style="margin-top:8px"><tr><th>Dia</th><th>Regiões do dia</th><th style="text-align:right">Paradas</th><th style="text-align:right">Unidades</th><th style="text-align:right">Zerando</th><th style="text-align:right">De outra região</th><th></th></tr>${W.map(w => `<tr${w.dt === RT.data ? ' style="font-weight:700"' : ''}><td>${DIAS[w.dow]} ${dstr(w.dt + 'T12:00')}</td><td>${w.regs.map(r => esc(regNome(r))).join(', ') || '<small style="color:var(--mute)">sem região fixa</small>'}</td><td style="text-align:right">${w.n}</td><td style="text-align:right">${w.un}</td><td style="text-align:right">${w.zer || '—'}</td><td style="text-align:right">${w.fora || '—'}</td><td><button class="mini" data-semdia="${w.dt}">abrir</button></td></tr>`).join('')}</table>
+   ${sug ? `<p style="font-size:13px;margin:8px 0 0">${sug}</p>` : ''}<small style="color:var(--mute)">Previsão sem encaixes e sem os clientes postos à mão. Cliente que entra num dia não conta de novo nos dias seguintes. Frequência semanal, quinzenal ou mensal vem do "Repor a cada N dias" do perfil.</small>`;
+  el.querySelectorAll('[data-semdia]').forEach(b => b.onclick = () => { RT.data = b.dataset.semdia; telaRota(); }); }
+function pintarCusto() { const el = $('#rCustoC'); if (!el) return; const C = custoAtender(), top = C.ls.slice(0, 20);
+  el.innerHTML = `<p style="font-size:13px;color:var(--soft);margin:8px 0">Custo de cada parada ~<b>${brl(C.parada)}</b> (tempo de reposição × custo da hora + km por parada × custo do km). Aparecem os clientes em que atender custa mais de <b>${Math.round(C.lim * 100)}%</b> do que eles compram por mês (últimos 90 dias).</p>
+   ${top.length ? `<table class="dped"><tr><th>Cliente</th><th style="text-align:right">Visitas/mês</th><th style="text-align:right">Custo/mês</th><th style="text-align:right">Compra/mês</th><th style="text-align:right">Custo ÷ venda</th><th>Sugestão</th></tr>${top.map(x => `<tr><td class="lnkperfil" data-perfil="${x.p.id}" style="cursor:pointer"><b>${esc(x.p.nome)}</b><br><small style="color:var(--mute)">${esc(regNome(x.p.regiao) || '')} · a cada ${Math.round(x.cad)} dias</small></td><td style="text-align:right">${dec(x.vis)}</td><td style="text-align:right">${brl(x.custo)}</td><td style="text-align:right">${x.vm ? brl(x.vm) : '—'}</td><td style="text-align:right;font-weight:700;color:var(--t-bad)">${isFinite(x.r) ? Math.round(x.r * 100) + '%' : 'sem compra'}</td><td><small>${!x.vm ? 'Sem compra em 90 dias: rever o cliente ou recolher o expositor' : x.cad < 12 ? 'Espaçar para quinzenal' : x.cad < 24 ? 'Espaçar para mensal ou subir o pedido mínimo' : 'Subir o pedido mínimo ou rever o cliente'}</small></td></tr>`).join('')}</table>${C.ls.length > top.length ? `<small style="color:var(--mute)">e mais ${C.ls.length - top.length}</small>` : ''}` : '<p class="empty">Nenhum cliente acima do limite. 👍</p>'}
+   <small style="color:var(--mute)">Custo da hora, km por parada e limite em Regras e metas → Rota.</small>`;
+  el.querySelectorAll('[data-perfil]').forEach(t => t.onclick = () => abrirPerfil?.(t.dataset.perfil)); }
 function ligarRota(k, todas) {
+  if ($('#rSemana')) { $('#rSemana').ontoggle = () => { RT.semAberta = $('#rSemana').open; if (RT.semAberta) setTimeout(pintarSemana, 0); }; if (RT.semAberta) setTimeout(pintarSemana, 0); }
+  if ($('#rCusto')) { $('#rCusto').ontoggle = () => { RT.custoAberto = $('#rCusto').open; if (RT.custoAberto) setTimeout(pintarCusto, 0); }; if (RT.custoAberto) setTimeout(pintarCusto, 0); }
   // início do trajeto no Google Maps = onde o celular está agora (atualiza enquanto a tela está aberta)
   const gm = pos => { RT.aqui = { lat: pos.coords.latitude, lng: pos.coords.longitude, em: Date.now() };
     const ls = linksMaps(k.base, k.ordem, null, k.fixos.length, RT.aqui); document.querySelectorAll('a.gmlink').forEach(a => { const l = ls[+a.dataset.gmi]; if (l) a.href = l.url; });
@@ -4216,6 +4306,101 @@ function editarLancCx(x, t0, conta0, cat0) {
       delete CXCAT[String(x.id)]; salvaCxCat(); FIN.saldos = null; fecharModal(); toast('Lançamento alterado no Bling'); telaCaixas._forca = true; telaCaixas(); } catch (e) { $('#exOk').disabled = false; toast(semPerm(e)); } };
   $('#exDel').onclick = async () => { if (!confirm(`Excluir no Bling o lançamento "${x.observacoes || ''}" de ${brl(Math.abs(val(x.valor)))}? Não dá para desfazer.`)) return; $('#exDel').disabled = true;
     try { await finEsc('DELETE', '/caixas/' + x.id); FIN.saldos = null; fecharModal(); toast('Lançamento excluído no Bling'); telaCaixas._forca = true; telaCaixas(); } catch (e) { $('#exDel').disabled = false; toast(semPerm(e)); } };
+}
+
+/* =================== financeiro fase 2: ficha do cliente, faturamento, controle do dia, comissões =================== */
+// forma de pagamento de um pedido (ou de uma parcela) em grupos
+const FORMAS_G = ['Dinheiro', 'Pix', 'Cartão', 'A prazo', 'Consignado', 'Bonificação', 'Outro'];
+const grupoForma = t => { t = String(t || ''); return /dinheiro|esp[eé]cie/i.test(t) ? 'Dinheiro' : /pix/i.test(t) ? 'Pix' : /cart[aã]o|cr[eé]dito|d[eé]bito/i.test(t) ? 'Cartão' : /consig/i.test(t) ? 'Consignado' : /bonif/i.test(t) ? 'Bonificação' : /boleto|prazo|dias|faturad|\d+\s*x|×/i.test(t) ? 'A prazo' : 'Outro'; };
+const partesPed = o => Array.isArray(o.pagamentos) && o.pagamentos.length ? o.pagamentos.map(x => ({ forma: grupoForma(x.forma), valor: +x.valor || 0, venc: x.vencimento })) : [{ forma: grupoForma(o.condicao), valor: +o.valor || 0, venc: o.vencimento }];
+const nomePessoa = id => (FIN2.perfis || []).find(x => x.id === id)?.nome || (S.eu?.id === id ? S.eu.nome : '—');
+const FIN2 = {};
+async function pedsPeriodo(de, ate) { FIN2.perfis = FIN2.perfis || await db.perfisTodos().catch(() => []); return (await db.listarPedidos(de + 'T00:00:00', isoDe(new Date(new Date(ate + 'T12:00').getTime() + DIA)) + 'T00:00:00')).filter(o => o.tipo !== 'cancelado'); }
+const barraF = (v, max, cor = 'var(--car)') => `<div style="height:8px;border-radius:4px;background:var(--line);min-width:80px"><div style="height:8px;border-radius:4px;width:${max ? Math.max(2, Math.round(v / max * 100)) : 0}%;background:${cor}"></div></div>`;
+
+// ---------- Ficha financeira do cliente ----------
+async function telaFicha() {
+  const F = S.fiF = S.fiF || {}; const p = F.id ? S.pdvs.find(x => x.id === F.id) : null;
+  $('#main').innerHTML = `<section class="view on"><div class="dash pnl"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end"><div class="mbusca" style="flex:1;min-width:260px;max-width:460px"><label class="lb">Cliente</label><input id="fiQ" autocomplete="off" placeholder="🔍 Nome do cliente" value="${esc(p?.nome || '')}"><div class="sugs" id="fiS"></div></div></div><div id="fiC">${p ? '<div class="loading">Juntando pedidos e contas do Bling…</div>' : '<p class="empty">Escolha um cliente para ver a ficha financeira: o que comprou, como paga e o que está em aberto.</p>'}</div></div></section>`;
+  const q = $('#fiQ'); q.oninput = () => { const t = norm(q.value.trim()); if (t.length < 2) { $('#fiS').style.display = 'none'; return; }
+    const ls = S.pdvs.filter(x => norm(x.nome).includes(t)).slice(0, 10); $('#fiS').innerHTML = ls.map(x => `<div data-fi="${x.id}"><b>${esc(x.nome)}</b> <small>${esc(x.bairro || '')} · ${etapa(x.etapa).n}</small></div>`).join('') || '<div><small>Nada encontrado</small></div>'; $('#fiS').style.display = 'block';
+    $('#fiS').querySelectorAll('[data-fi]').forEach(d => d.onmousedown = () => { F.id = d.dataset.fi; telaFicha(); }); };
+  if (!p) return;
+  let peds = [], rec = [], blingErr = ''; const ini = isoDe(new Date(Date.now() - 365 * DIA));
+  try { peds = (await pedsPeriodo(ini, hojeISO())).filter(o => o.pdv_id === p.id); } catch (e) { return erro(e); }
+  if (p.bling_contato_id) { try { rec = (await finLer('/contas/receber', 20)).filter(x => String(x.contato?.id) === String(p.bling_contato_id)); } catch (e) { blingErr = e.message; } }
+  const h = hojeISO(), vend = peds.filter(o => +o.valor > 0), d90 = isoDe(new Date(Date.now() - 90 * DIA)), tot = vend.reduce((a, o) => a + +o.valor, 0), tot90 = vend.filter(o => o.criado_em.slice(0, 10) >= d90).reduce((a, o) => a + +o.valor, 0);
+  const aberto = rec.filter(x => [1, 3].includes(+x.situacao)), venc = aberto.filter(x => x.vencimento < h), atraso = x => Math.floor((new Date(h) - new Date(x.vencimento)) / DIA);
+  const formas = {}; vend.forEach(o => partesPed(o).forEach(x => formas[x.forma] = (formas[x.forma] || 0) + x.valor));
+  let pz = 0, pv = 0; vend.forEach(o => partesPed(o).forEach(x => { if (!x.venc) return; const d = Math.max(0, Math.round((new Date(x.venc + 'T12:00') - new Date(o.criado_em)) / DIA)); pz += d * x.valor; pv += x.valor; }));
+  const ult = vend[0], meses = {}; vend.forEach(o => { const m = o.criado_em.slice(0, 7); meses[m] = (meses[m] || 0) + +o.valor; }); const mx = Math.max(1, ...Object.values(meses));
+  $('#fiC').innerHTML = `<div class="kpis"><div class="kpi"><small>Comprou em 12 meses</small><b>${brl(tot)}</b><small class="sub">${vend.length} pedido(s)</small></div><div class="kpi"><small>Últimos 90 dias</small><b>${brl(tot90)}</b><small class="sub">${brl(tot90 / 3)} por mês</small></div>
+    <div class="kpi"><small>Ticket médio</small><b>${vend.length ? brl(tot / vend.length) : '—'}</b></div><div class="kpi"><small>Última compra</small><b>${ult ? dstr(ult.criado_em) : '—'}</b>${ult ? `<small class="sub">há ${Math.round((Date.now() - new Date(ult.criado_em)) / DIA)} dias</small>` : ''}</div>
+    <div class="kpi"><small>Prazo médio</small><b>${pv ? Math.round(pz / pv) + ' dias' : 'à vista'}</b></div><div class="kpi"><small>Em aberto no Bling</small><b style="color:${venc.length ? 'var(--t-bad)' : 'inherit'}">${brl(aberto.reduce((a, x) => a + val(x.valor), 0))}</b><small class="sub">${venc.length ? `${venc.length} vencida(s): ${brl(venc.reduce((a, x) => a + val(x.valor), 0))}` : 'nada vencido'}</small></div></div>
+   <div class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-start">
+    <div class="panel" style="flex:1;min-width:280px"><h3>Como paga</h3>${Object.keys(formas).length ? FORMAS_G.filter(f => formas[f]).map(f => `<div class="row" style="gap:10px;align-items:center;padding:4px 0"><span style="width:100px">${f}</span>${barraF(formas[f], tot)}<b style="white-space:nowrap">${brl(formas[f])}</b></div>`).join('') : '<p class="empty">Sem compras.</p>'}</div>
+    <div class="panel" style="flex:1;min-width:280px"><h3>Compras por mês</h3>${Object.keys(meses).sort().reverse().slice(0, 12).map(m => `<div class="row" style="gap:10px;align-items:center;padding:3px 0"><span style="width:70px">${m.slice(5)}/${m.slice(2, 4)}</span>${barraF(meses[m], mx)}<b style="white-space:nowrap">${brl(meses[m])}</b></div>`).join('') || '<p class="empty">—</p>'}</div></div>
+   <div class="panel"><h3>Contas a receber no Bling</h3>${!p.bling_contato_id ? '<p class="empty">Cliente sem cadastro ligado ao Bling.</p>' : blingErr ? `<p style="color:var(--t-bad)">${esc(blingErr)}</p>` : aberto.length ? `<table class="dped"><tr><th>Vencimento</th><th>Documento</th><th style="text-align:right">Valor</th><th>Situação</th></tr>${aberto.sort((a, b) => String(a.vencimento).localeCompare(b.vencimento)).map(x => `<tr><td>${dstr(x.vencimento + 'T12:00')}</td><td>${esc(x.numeroDocumento || '')}</td><td style="text-align:right">${brl(val(x.valor))}</td><td>${x.vencimento < h ? `<span class="badge" style="background:var(--bg-bad)">vencida há ${atraso(x)} dias</span>` : 'a vencer'}</td></tr>`).join('')}</table>` : '<p class="empty">Nada em aberto. 👍</p>'}</div>
+   <div class="panel" style="overflow-x:auto"><h3>Pedidos dos últimos 12 meses</h3>${peds.length ? `<table class="dped"><tr><th>Data</th><th>Tipo</th><th style="text-align:right">Un.</th><th>Pagamento</th><th>Vendedor</th><th style="text-align:right">Valor</th></tr>${peds.map(o => `<tr><td>${dstr(o.criado_em)}</td><td>${esc(o.tipo || '')}</td><td style="text-align:right">${o.unidades || 0}</td><td>${esc(o.condicao || '—')}${o.vencimento ? ` <small>· vence ${dstr(o.vencimento + 'T12:00')}</small>` : ''}</td><td>${esc(nomePessoa(o.criado_por))}</td><td style="text-align:right"><b>${brl(+o.valor || 0)}</b></td></tr>`).join('')}</table>` : '<p class="empty">Sem pedidos.</p>'}</div>`;
+}
+
+// ---------- Faturamento agrupado ----------
+async function telaFaturamento() {
+  const F = S.ftF = S.ftF || aplicarPer({ per: 'mes', por: 'dia' });
+  $('#main').innerHTML = '<section class="view on"><div class="dash pnl"><div class="loading">Somando o faturamento…</div></div></section>';
+  let ls; try { ls = (await pedsPeriodo(F.de, F.ate)).filter(o => +o.valor > 0); } catch (e) { return erro(e); }
+  const sem = d => { const x = new Date(d.slice(0, 10) + 'T12:00'), seg = new Date(x.getTime() - ((x.getDay() + 6) % 7) * DIA); return isoDe(seg); };
+  const CH = { dia: o => o.criado_em.slice(0, 10), semana: o => sem(o.criado_em), mes: o => o.criado_em.slice(0, 7), cliente: o => o.pdvs?.nome || 'Cliente', regiao: o => regNome(o.pdvs?.regiao), vendedor: o => nomePessoa(o.criado_por), forma: o => grupoForma(o.condicao), tipo: o => o.tipo || '—' };
+  const ROT = { dia: d => `${DIAS_SEM[new Date(d + 'T12:00').getDay()]} ${dstr(d + 'T12:00')}`, semana: d => 'semana de ' + dstr(d + 'T12:00'), mes: m => `${m.slice(5)}/${m.slice(0, 4)}` };
+  const g = new Map(); ls.forEach(o => { if (F.por === 'forma') { partesPed(o).forEach(x => { const r = g.get(x.forma) || { v: 0, un: 0, n: 0, cl: new Set() }; r.v += x.valor; g.set(x.forma, r); }); return; }
+    const k = CH[F.por](o), r = g.get(k) || { v: 0, un: 0, n: 0, cl: new Set() }; r.v += +o.valor; r.un += +o.unidades || 0; r.n++; r.cl.add(o.pdv_id); g.set(k, r); });
+  const linhas = [...g.entries()].sort((a, b) => ['dia', 'semana', 'mes'].includes(F.por) ? String(b[0]).localeCompare(String(a[0])) : b[1].v - a[1].v), tot = ls.reduce((a, o) => a + +o.valor, 0), mx = Math.max(1, ...linhas.map(([, r]) => r.v));
+  $('#main').innerHTML = `<section class="view on"><div class="dash pnl"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">${perHtml('ftPer', F)}<div><label class="lb">Agrupar por</label><select id="ftPor">${[['dia', 'Dia'], ['semana', 'Semana'], ['mes', 'Mês'], ['cliente', 'Cliente'], ['regiao', 'Região'], ['vendedor', 'Vendedor'], ['forma', 'Forma de pagamento'], ['tipo', 'Tipo de pedido']].map(([k, n]) => `<option value="${k}" ${F.por === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
+   <div class="kpis"><div class="kpi"><small>Faturamento</small><b>${brl(tot)}</b></div><div class="kpi"><small>Pedidos</small><b>${ls.length}</b></div><div class="kpi"><small>Unidades</small><b>${ls.reduce((a, o) => a + (+o.unidades || 0), 0).toLocaleString('pt-BR')}</b></div><div class="kpi"><small>Ticket médio</small><b>${ls.length ? brl(tot / ls.length) : '—'}</b></div><div class="kpi"><small>Clientes</small><b>${new Set(ls.map(o => o.pdv_id)).size}</b></div></div>
+   <div class="panel" style="overflow-x:auto">${linhas.length ? `<table class="dped"><tr><th>${{ dia: 'Dia', semana: 'Semana', mes: 'Mês', cliente: 'Cliente', regiao: 'Região', vendedor: 'Vendedor', forma: 'Forma', tipo: 'Tipo' }[F.por]}</th><th style="text-align:right">Faturamento</th><th style="min-width:120px"></th><th style="text-align:right">% do total</th>${F.por === 'forma' ? '' : '<th style="text-align:right">Pedidos</th><th style="text-align:right">Unidades</th><th style="text-align:right">Ticket</th>'}</tr>${linhas.map(([k, r]) => `<tr><td>${esc(ROT[F.por] ? ROT[F.por](k) : k)}</td><td style="text-align:right"><b>${brl(r.v)}</b></td><td>${barraF(r.v, mx)}</td><td style="text-align:right">${tot ? Math.round(r.v / tot * 1000) / 10 : 0}%</td>${F.por === 'forma' ? '' : `<td style="text-align:right">${r.n}</td><td style="text-align:right">${r.un.toLocaleString('pt-BR')}</td><td style="text-align:right">${brl(r.v / r.n)}</td>`}</tr>`).join('')}</table>` : '<p class="empty">Nenhum pedido com valor no período.</p>'}
+   <small style="color:var(--mute)">Pedidos do app com valor (bonificação fora). Forma de pagamento: pagamento dividido conta cada parte na sua forma.</small></div></div></section>`;
+  ligarPer('ftPer', F, telaFaturamento); $('#ftPor').onchange = e => { F.por = e.target.value; telaFaturamento(); };
+}
+
+// ---------- Controle do dia (prestação de contas) ----------
+async function telaControleDia() {
+  const F = S.cdF = S.cdF || { d: hojeISO() };
+  $('#main').innerHTML = '<section class="view on"><div class="dash pnl"><div class="loading">Lendo os pedidos do dia…</div></div></section>';
+  let ls; try { ls = await pedsPeriodo(F.d, F.d); } catch (e) { return erro(e); }
+  const CF = S.base.regras.caixa_dia || {}, conf = CF[F.d] || {};
+  const pess = {}; ls.forEach(o => partesPed(o).forEach(x => { const k = o.criado_por || '-', r = pess[k] = pess[k] || {}; r[x.forma] = (r[x.forma] || 0) + x.valor; }));
+  const porF = {}; ls.forEach(o => partesPed(o).forEach(x => porF[x.forma] = (porF[x.forma] || 0) + x.valor)); const fs = FORMAS_G.filter(f => porF[f]);
+  const tot = ls.reduce((a, o) => a + (+o.valor || 0), 0);
+  $('#main').innerHTML = `<section class="view on"><div class="dash pnl"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end"><div><label class="lb">Dia</label><input type="date" id="cdD" value="${F.d}"></div><button class="btn" id="cdAnt">← dia anterior</button>${F.d < hojeISO() ? '<button class="btn" id="cdProx">próximo dia →</button>' : ''}</div>
+   <div class="kpis"><div class="kpi"><small>Vendido no dia</small><b>${brl(tot)}</b><small class="sub">${ls.length} pedido(s)</small></div>${fs.map(f => `<div class="kpi"><small>${f}</small><b>${brl(porF[f])}</b></div>`).join('')}</div>
+   <div class="panel" style="overflow-x:auto"><h3>Prestação de contas por pessoa</h3>${Object.keys(pess).length ? `<table class="dped"><tr><th>Pessoa</th>${fs.map(f => `<th style="text-align:right">${f}</th>`).join('')}<th style="text-align:right">Dinheiro entregue</th><th>Conferido</th></tr>${Object.entries(pess).map(([k, r]) => { const c = conf[k] || {}; return `<tr><td><b>${esc(nomePessoa(k))}</b></td>${fs.map(f => `<td style="text-align:right">${r[f] ? brl(r[f]) : '—'}</td>`).join('')}<td style="text-align:right"><input type="number" step="0.01" min="0" class="cdEnt" data-k="${k}" value="${c.entregue ?? ''}" placeholder="${(r.Dinheiro || 0).toFixed(2)}" style="width:110px;text-align:right">${c.entregue != null && Math.abs(c.entregue - (r.Dinheiro || 0)) > 0.009 ? `<br><small style="color:var(--t-bad)">diferença ${brl(c.entregue - (r.Dinheiro || 0))}</small>` : ''}</td><td><label class="chkcomp" style="margin:0"><input type="checkbox" class="cdOk" data-k="${k}" ${c.ok ? 'checked' : ''}> ${c.ok ? `<small>${esc(c.quem || '')}</small>` : ''}</label></td></tr>`; }).join('')}</table>` : '<p class="empty">Nenhum pedido neste dia.</p>'}
+    <small style="color:var(--mute)">Dinheiro esperado = pedidos pagos em dinheiro de cada pessoa. Digite quanto foi entregue e marque como conferido.</small></div>
+   <div class="panel" style="overflow-x:auto"><h3>Pedidos do dia</h3>${ls.length ? `<table class="dped"><tr><th>Hora</th><th>Cliente</th><th>Pessoa</th><th>Pagamento</th><th style="text-align:right">Valor</th></tr>${ls.map(o => `<tr><td>${new Date(o.criado_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</td><td>${esc(o.pdvs?.nome || '')}</td><td>${esc(nomePessoa(o.criado_por))}</td><td>${partesPed(o).map(x => `${x.forma}${partesPed(o).length > 1 ? ' ' + brl(x.valor) : ''}`).join(' + ')}</td><td style="text-align:right"><b>${brl(+o.valor || 0)}</b></td></tr>`).join('')}</table>` : '<p class="empty">—</p>'}</div></div></section>`;
+  const ir = d => { F.d = d; telaControleDia(); };
+  $('#cdD').onchange = e => ir(e.target.value || hojeISO()); $('#cdAnt').onclick = () => ir(isoDe(new Date(new Date(F.d + 'T12:00').getTime() - DIA))); if ($('#cdProx')) $('#cdProx').onclick = () => ir(isoDe(new Date(new Date(F.d + 'T12:00').getTime() + DIA)));
+  const salvar = async (k, patch) => { const t = { ...(S.base.regras.caixa_dia || {}) }; t[F.d] = { ...(t[F.d] || {}), [k]: { ...((t[F.d] || {})[k] || {}), ...patch } }; try { await db.salvarRegra('caixa_dia', t); S.base.regras.caixa_dia = t; telaControleDia(); } catch (e) { erro(e); } };
+  document.querySelectorAll('.cdEnt').forEach(i => i.onchange = () => salvar(i.dataset.k, { entregue: i.value === '' ? null : Math.round(+i.value * 100) / 100 }));
+  document.querySelectorAll('.cdOk').forEach(i => i.onchange = () => salvar(i.dataset.k, { ok: i.checked, quem: i.checked ? S.eu?.nome || '' : '', em: new Date().toISOString() }));
+}
+
+// ---------- Comissões por vendedor ----------
+async function telaComissoes() {
+  const F = S.cmF = S.cmF || aplicarPer({ per: 'mes', base: 'fat' });
+  $('#main').innerHTML = '<section class="view on"><div class="dash pnl"><div class="loading">Calculando as comissões…</div></div></section>';
+  let ls, hist; try { [ls, hist] = await Promise.all([pedsPeriodo(F.de, F.ate), pedsPeriodo(isoDe(new Date(new Date(F.de + 'T12:00').getTime() - 400 * DIA)), isoDe(new Date(new Date(F.de + 'T12:00').getTime() - DIA)))]); } catch (e) { return erro(e); }
+  const CM = S.base.regras.comissoes || {}, antes = new Set(hist.filter(o => +o.valor > 0).map(o => o.pdv_id)), vend = ls.filter(o => +o.valor > 0);
+  const P = {}; vend.forEach(o => { const k = o.criado_por || '-', r = P[k] = P[k] || { fat: 0, avista: 0, n: 0, cl: new Set(), novos: new Set(), un: 0 }; r.fat += +o.valor; r.n++; r.un += +o.unidades || 0; r.cl.add(o.pdv_id); if (!antes.has(o.pdv_id)) r.novos.add(o.pdv_id);
+    partesPed(o).forEach(x => { if (['Dinheiro', 'Pix', 'Cartão'].includes(x.forma)) r.avista += x.valor; }); });
+  (FIN2.perfis || []).forEach(x => { if (CM[x.id] && !P[x.id]) P[x.id] = { fat: 0, avista: 0, n: 0, cl: new Set(), novos: new Set(), un: 0 }; });
+  const baseDe = r => F.base === 'avista' ? r.avista : r.fat, cfg = k => CM[k] || {}, com = (k, r) => baseDe(r) * (+cfg(k).pct || 0) / 100 + r.novos.size * (+cfg(k).novo || 0);
+  const linhas = Object.entries(P).sort((a, b) => b[1].fat - a[1].fat), totC = linhas.reduce((a, [k, r]) => a + com(k, r), 0);
+  $('#main').innerHTML = `<section class="view on"><div class="dash pnl"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">${perHtml('cmPer', F)}<div><label class="lb">Comissão sobre</label><select id="cmBase"><option value="fat" ${F.base === 'fat' ? 'selected' : ''}>Tudo que vendeu</option><option value="avista" ${F.base === 'avista' ? 'selected' : ''}>Só o recebido à vista (dinheiro, Pix, cartão)</option></select></div></div>
+   <div class="kpis"><div class="kpi"><small>Faturamento do período</small><b>${brl(vend.reduce((a, o) => a + +o.valor, 0))}</b></div><div class="kpi"><small>Comissões</small><b>${brl(totC)}</b></div><div class="kpi"><small>Clientes novos</small><b>${new Set(linhas.flatMap(([, r]) => [...r.novos])).size}</b></div></div>
+   <div class="panel" style="overflow-x:auto"><table class="dped"><tr><th>Vendedor</th><th style="text-align:right">Faturamento</th><th style="text-align:right">Pedidos</th><th style="text-align:right">Clientes</th><th style="text-align:right">Novos</th><th style="text-align:right">% comissão</th><th style="text-align:right">R$ por cliente novo</th><th style="text-align:right">Comissão</th></tr>
+    ${linhas.map(([k, r]) => `<tr><td><b>${esc(nomePessoa(k))}</b></td><td style="text-align:right">${brl(r.fat)}${F.base === 'avista' ? `<br><small>à vista ${brl(r.avista)}</small>` : ''}</td><td style="text-align:right">${r.n}</td><td style="text-align:right">${r.cl.size}</td><td style="text-align:right">${r.novos.size}</td><td style="text-align:right">${k === '-' ? '—' : `<input type="number" step="0.1" min="0" class="cmP" data-k="${k}" data-c="pct" value="${cfg(k).pct ?? ''}" placeholder="0" style="width:70px;text-align:right">`}</td><td style="text-align:right">${k === '-' ? '—' : `<input type="number" step="1" min="0" class="cmP" data-k="${k}" data-c="novo" value="${cfg(k).novo ?? ''}" placeholder="0" style="width:80px;text-align:right">`}</td><td style="text-align:right"><b>${brl(com(k, r))}</b></td></tr>`).join('') || '<tr><td colspan="8" class="empty">Nenhuma venda no período.</td></tr>'}</table>
+   <small style="color:var(--mute)">Vendedor = quem lançou o pedido no app. Cliente novo = primeira compra nos últimos 400 dias. O % e o valor por cliente novo ficam salvos para cada pessoa.</small></div></div></section>`;
+  ligarPer('cmPer', F, telaComissoes); $('#cmBase').onchange = e => { F.base = e.target.value; telaComissoes(); };
+  document.querySelectorAll('.cmP').forEach(i => i.onchange = async () => { const t = { ...(S.base.regras.comissoes || {}) }, k = i.dataset.k; t[k] = { ...(t[k] || {}), [i.dataset.c]: i.value === '' ? null : +i.value }; try { await db.salvarRegra('comissoes', t); S.base.regras.comissoes = t; toast('Comissão salva'); telaComissoes(); } catch (e) { erro(e); } });
 }
 
 /* =================== estoque =================== */
