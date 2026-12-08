@@ -908,7 +908,9 @@ function abrirCadastro(loc, etapaIni) {
     const m = u.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || u.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || u.match(/[?&](?:q|query|ll)=(-?\d+\.\d+),\s*(-?\d+\.\d+)/);
     const nm = u.match(/\/place\/([^\/@]+)/);
     if (m) { linkG = /google\.[a-z.]+\/maps/.test(u) ? u.split('?')[0] : null; marcarPos(+m[2], +m[1], 'encontrada no link'); if (nm && !$('#cNome').value) $('#cNome').value = decodeURIComponent(nm[1].replace(/\+/g, ' ')); return; }
-    if (/maps\.app\.goo\.gl|goo\.gl\/maps/.test(u)) { msg('Link curto do celular. Ainda não consigo ler esse tipo (vem na próxima versão). Por enquanto: abra o link no navegador, copie o endereço completo da barra e cole aqui, ou use "Usar minha localização".', false); return; }
+    if (/maps\.app\.goo\.gl|goo\.gl\/maps|g\.co\/kgs/.test(u)) { msg('Link do celular: abrindo no Google Maps…', true);
+      db.bling('resolver_link', { url: u.match(/https?:\/\/\S+/)?.[0] || u }).then(r => { if ($('#cLink').value.trim() !== u) return; if (r?.lat == null) return msg('O Google não devolveu a localização desse link. Use "Usar minha localização" ou o endereço.', false);
+        linkG = r.url.split('?')[0]; marcarPos(+r.lng, +r.lat, 'encontrada no link'); if (r.nome && !$('#cNome').value) $('#cNome').value = r.nome; }).catch(e => msg('Não consegui abrir o link: ' + esc(e.message), false)); return; }
     msg('Não encontrei a localização nesse link.', false);
   };
   $('#cGps').onclick = () => { if (!navigator.geolocation) return msg('Este aparelho não informa a localização.', false); msg('Buscando localização…', true); navigator.geolocation.getCurrentPosition(g => marcarPos(g.coords.longitude, g.coords.latitude, 'do aparelho'), () => msg('Não foi possível pegar a localização. Verifique a permissão do navegador.', false), { enableHighAccuracy: true, timeout: 15000 }); };
@@ -3506,8 +3508,8 @@ async function telaPerfil() {
     const lerLink = u => { const m = u.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || u.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || u.match(/[?&](?:q|query|ll)=(-?\d+\.\d+),\s*(-?\d+\.\d+)/); return m ? { lat: +m[1], lng: +m[2] } : null; };
     const msgLink = (t, okk) => { const m = $('#eLinkMsg'); m.style.display = t ? 'block' : 'none'; m.style.background = okk ? 'var(--bg-ok)' : 'var(--bg-warn)'; m.style.color = okk ? '#1F5A37' : '#7A4A16'; m.innerHTML = t; };
     $('#eLink').oninput = async () => { const u = $('#eLink').value.trim(); if (!u || u === p.link_maps) return msgLink('');
-      if (/maps\.app\.goo\.gl|goo\.gl\/maps/.test(u)) return msgLink('Link curto do celular: abra ele no navegador, copie o endereço completo da barra (começa com google.com/maps/place) e cole aqui.', false);
-      const g = lerLink(u); if (!g) return msgLink('Não achei a localização nesse link. Copie o link da página do lugar no Google Maps.', false);
+      let g = lerLink(u);
+      if (!g && /maps\.app\.goo\.gl|goo\.gl\/maps|g\.co\/kgs/.test(u)) { msgLink('Link do celular: abrindo no Google Maps…', true); try { const r = await db.bling('resolver_link', { url: u.match(/https?:\/\/\S+/)?.[0] || u }); if (r?.lat != null) g = { lat: +r.lat, lng: +r.lng }; } catch (e) { } } if (!g) return msgLink('Não achei a localização nesse link. Copie o link da página do lugar no Google Maps.', false);
       msgLink(`Localização do link: ${g.lat.toFixed(5)}, ${g.lng.toFixed(5)} · buscando o endereço…`, true);
       // o mapa aberto (OpenStreetMap) às vezes pega o vizinho: bairro, cidade e UF entram sozinhos; rua, número e CEP ficam como sugestão para você confirmar
       const r = await enderecoDoPonto(g.lat, g.lng); if (r) pore({ bairro: r.bairro, cidade: r.cidade, uf: r.uf });

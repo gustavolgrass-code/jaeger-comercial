@@ -648,6 +648,20 @@ async function enviarPedido(pedidoId: string, atualizar = false) { // atualizar:
   }
 }
 
+// link curto do Google Maps do celular (maps.app.goo.gl): segue os redirecionamentos e devolve o link completo e as coordenadas
+async function resolverLinkMaps(url: string) {
+  if (!/^https?:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps|g\.co\/kgs|maps\.google\.|www\.google\.[a-z.]+\/maps)/i.test(url)) throw new Error('Esse não é um link do Google Maps');
+  const ua = { 'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Mobile Safari/537.36', 'Accept-Language': 'pt-BR' };
+  let u = url, corpo = '';
+  for (let i = 0; i < 8; i++) { const r = await fetch(u, { redirect: 'manual', headers: ua }); const loc = r.headers.get('location');
+    if (loc && r.status >= 300 && r.status < 400) { u = new URL(loc, u).toString(); const cont = u.match(/[?&]continue=([^&]+)/); if (/consent\.google/.test(u) && cont) u = decodeURIComponent(cont[1]); continue; }
+    corpo = await r.text().catch(() => ''); break; }
+  const de = (s: string) => s.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || s.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || s.match(/[?&](?:q|query|ll|center)=(-?\d+\.\d+)(?:,|%2C)\s*(-?\d+\.\d+)/i);
+  let m = de(u) || de(decodeURIComponent(u)); if (!m && corpo) m = corpo.match(/center=(-?\d+\.\d+)%2C(-?\d+\.\d+)/) || corpo.match(/\[null,null,(-?\d+\.\d{4,}),(-?\d+\.\d{4,})\]/) || de(corpo);
+  const nm = decodeURIComponent((u.match(/\/place\/([^\/@?]+)/) || [])[1] || '').replace(/\+/g, ' ');
+  return { url: u, ...(m ? { lat: +m[1], lng: +m[2] } : {}), nome: nm || null };
+}
+
 // NFC-e (cupom de supermercado): lê a consulta pública da Sefaz pelo link do QR code (portal SVRS, usado pelo RS) e devolve os itens
 async function consultarNfce(url: string) {
   const m = url.match(/[?&]p=([^&\s]+)/); if (!m) throw new Error('Esse link não é o QR code de uma NFC-e');
@@ -875,6 +889,7 @@ Deno.serve(async (req) => {
     if (acao === 'enviar_pedido') return json(await enviarPedido(String(pedido_id || '')));
     if (acao === 'conta_frete') return json(await contaFrete(String(pedido_id || '')));
     if (acao === 'nfce') return json(await consultarNfce(String(linkNfce || '')));
+    if (acao === 'resolver_link') return json(await resolverLinkMaps(String(linkNfce || '')));
     if (acao === 'atualizar_pedido') return json(await enviarPedido(String(pedido_id || ''), true));
     if (acao === 'excluir_pedido') return json(await excluirPedido(String(pedido_id || '')));
     if (acao === 'atualizar_contato') return json(await atualizarContatoBling(String(contato_id || '')));
