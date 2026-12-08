@@ -896,7 +896,8 @@ function abrirCadastro(loc, etapaIni) {
   $('#cCF').onchange = () => { const cf = ehCF(); $('#cLocBox').hidden = cf; $('#cPjBox').hidden = cf; $('#cPjBox2').hidden = cf; $('#cCpfBox').hidden = !cf; $('#cNomeL').textContent = cf ? 'Nome do cliente' : 'Nome fantasia'; $('#cSalvar').textContent = cf ? 'Salvar e gerar a venda' : 'Salvar no funil'; };
   const msg = (t, okk) => { const m = $('#cMsg'); m.style.display = 'block'; m.style.background = okk ? 'var(--bg-ok)' : 'var(--bg-warn)'; m.style.color = okk ? '#1F5A37' : '#7A4A16'; m.innerHTML = t; };
   let rua = '', linkG = null;
-  const marcarPos = async (lng, lat, origem) => { pos = [lng, lat]; msg(`Localização ${origem}: ${lat.toFixed(5)}, ${lng.toFixed(5)} · buscando endereço…`, true);
+  let posGps = false;
+  const marcarPos = async (lng, lat, origem) => { pos = [lng, lat]; posGps = origem === 'do aparelho'; msg(`Localização ${origem}: ${lat.toFixed(5)}, ${lng.toFixed(5)} · buscando endereço…`, true);
     const g = await geoReverso(lat, lng); rua = g.rua;
     if (g.cidade) $('#cCidade').value = g.cidade; if (g.bairro && !$('#cBairro').value) $('#cBairro').value = g.bairro;
     const z = regiaoDe(lng, lat);
@@ -927,7 +928,7 @@ function abrirCadastro(loc, etapaIni) {
     if (!pos && $('#cEnd').value.trim()) await buscaEnd();
     if (!pos) return msg('Informe a localização: link, endereço, localização do aparelho ou marcar no mapa.', false);
     const nome = $('#cNome').value.trim(); if (!nome) return msg('Coloque o nome do estabelecimento.', false);
-    const dup = duplicado(nome, pos[1], pos[0]);
+    const dup = posGps ? duplicado(nome) : duplicado(nome, pos[1], pos[0]); // pela localização do aparelho: só avisa se já existe com o mesmo nome
     if (dup && !$('#cSalvar').dataset.forca) { msg(`Já existe <b>${esc(dup.nome)}</b> (${etapa(dup.etapa).n}) nesse lugar ou com esse nome. <a href="#" id="cAbrirDup">Abrir o perfil dele</a> ou toque em Salvar de novo para cadastrar mesmo assim.`, false); $('#cAbrirDup').onclick = e => { e.preventDefault(); fecharModal(); abrirPerfil(dup.id); }; $('#cSalvar').dataset.forca = 1; return; }
     $('#cSalvar').disabled = true;
     try {
@@ -3350,11 +3351,24 @@ async function obterContato(dados) {
 }
 function campoContato() {
   return `<details style="margin-top:10px;background:var(--sand);border-radius:10px;padding:8px 10px"><summary style="cursor:pointer;font-weight:700;font-size:13px">Contato (responsável)</summary>
-  <label>Contato já cadastrado</label><select id="kSel"><option value="">— novo contato —</option>${S.contatos.map(c => `<option value="${c.id}">${esc(c.nome)}${c.empresa ? ' · ' + esc(c.empresa) : ''}</option>`).join('')}</select>
+  <label>Contato já cadastrado <small style="color:var(--mute)">(pesquise pelo nome ou telefone; em branco = novo contato)</small></label><div class="mbusca"><input id="kBusca" placeholder="Digite o nome ou o telefone…" autocomplete="off"><div class="sugs" id="kSugs"></div></div><input type="hidden" id="kSel">
   <div class="row"><div style="flex:1"><label>Nome</label><input id="kNome"></div><div style="flex:1"><label>Cargo</label><select id="kCargo"><option value="">—</option>${CARGOS.map(c => `<option>${c}</option>`).join('')}</select></div></div>
   <div class="row"><div style="flex:1"><label>Telefone / WhatsApp</label><input id="kTel" inputmode="tel"></div><div style="flex:1"><label>E-mail</label><input id="kEmail" type="email"></div></div>
   <label class="chkcomp"><input type="checkbox" id="kComp"> 🛒 É o comprador</label></details>`;
 }
+// busca de contato já cadastrado (no cadastro de negócio): por nome, telefone ou empresa; relê a lista se não achar (contato recém-criado)
+let kRelido = 0;
+document.addEventListener('input', async e => { if (e.target.id !== 'kBusca') return; const inp = e.target, box = $('#kSugs'), q = norm(inp.value).trim(), dig = soDig(inp.value); $('#kSel').value = '';
+  if (q.length < 2) { box.style.display = 'none'; return; }
+  const acha = () => S.contatos.filter(c => norm([c.nome, c.empresa].filter(Boolean).join(' ')).includes(q) || (dig.length >= 4 && (soDig(c.telefone).includes(dig) || soDig(c.whatsapp).includes(dig)))).slice(0, 8);
+  let ls = acha(); if (!ls.length && Date.now() - kRelido > 15000) { kRelido = Date.now(); try { S.contatos = await db.listarContatos(); } catch (er) { } ls = acha(); }
+  if (inp.value.trim() !== e.target.value.trim()) return;
+  box.innerHTML = ls.length ? ls.map(c => `<div data-kid="${c.id}"><b>${esc(c.nome)}</b>${c.telefone || c.whatsapp ? ' <small>' + esc(c.telefone || c.whatsapp) + '</small>' : ''}${c.empresa ? '<br><small style="color:var(--mute)">' + esc(c.empresa) + '</small>' : ''}</div>`).join('') : '<div><small>Nenhum contato com esse nome: preencha abaixo para criar um novo</small></div>';
+  box.style.display = 'block';
+  box.querySelectorAll('[data-kid]').forEach(d => d.onmousedown = () => { const c = S.contatos.find(x => x.id === d.dataset.kid); $('#kSel').value = c.id; inp.value = c.nome + (c.telefone || c.whatsapp ? ' · ' + (c.telefone || c.whatsapp) : ''); box.style.display = 'none';
+    ['kNome', 'kTel', 'kEmail'].forEach(k => { if ($('#' + k)) $('#' + k).value = ''; }); toast(c.nome + ' será o contato deste negócio'); });
+});
+document.addEventListener('focusout', e => { if (e.target.id === 'kBusca') setTimeout(() => { if ($('#kSugs')) $('#kSugs').style.display = 'none'; }, 200); });
 async function contatoDoForm(empresa) {
   if ($('#kSel') && $('#kSel').value) return $('#kSel').value;
   const nome = $('#kNome')?.value.trim(), tel = $('#kTel')?.value.trim();
