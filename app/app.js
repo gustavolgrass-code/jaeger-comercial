@@ -1377,20 +1377,40 @@ function visitaPorVoz() {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   let pos = null, rec = null, ouvindo = false, final = '';
   modal(`<h3>🎙️ Visita por voz</h3><p style="color:var(--soft);margin-top:0">Fale: <b>qual o negócio</b>, <b>com quem falou</b>, <b>com quem deve falar</b>, <b>melhor horário</b> e <b>observação</b>. Se for para outro dia, diga ("amanhã", "na quinta"). Para entrar na rota, diga "coloca na rota".</p>
-   <div class="row" style="gap:8px;align-items:center"><button class="btn pri" id="vzRec" style="font-size:16px;padding:10px 16px">${SR ? '● Gravar' : 'Microfone indisponível neste navegador'}</button><small id="vzGps" style="color:var(--mute)">📍 pegando sua localização…</small></div>
+   <div class="row" style="gap:8px;align-items:center"><button class="btn pri" id="vzRec" style="font-size:16px;padding:10px 16px">${SR ? '● Gravar' : 'Microfone indisponível neste navegador'}</button><small id="vzGps" style="color:var(--mute)">📍 pegando sua localização…</small></div><div id="vzStt" style="margin-top:6px;font-size:13px;color:var(--soft);min-height:18px"></div>
    <label>O que você falou (dá para corrigir)</label><textarea id="vzTxt" rows="5" placeholder="Ex.: Negócio Mercado Bom Preço, falei com o João que é funcionário, falar com a Carla que é a dona, melhor horário às 15h. Observação: já compra brownie de outra marca"></textarea>
    <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="vzSeg">Continuar</button></div>`);
   const gps = () => navigator.geolocation?.getCurrentPosition(g => { pos = { lat: g.coords.latitude, lng: g.coords.longitude, prec: g.coords.accuracy }; const el = $('#vzGps'); if (el) el.innerHTML = `📍 localização pega (±${Math.round(pos.prec)} m)`; },
     e => { pos = S.minhaPos || null; const el = $('#vzGps'); if (el) el.innerHTML = pos ? '📍 usando a última localização conhecida' : '⚠️ sem localização: permita a localização para este site'; }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 20000 });
   gps();
-  const parar = () => { try { rec && rec.stop(); } catch (e) { } };
+  // gravação robusta: o reconhecimento do navegador para sozinho em pausas e às vezes não inicia; enquanto você não toca em Parar,
+  // ele é reiniciado na hora e o texto vai sendo somado. No celular usa uma frase por vez (o modo contínuo do Android repete e perde trechos)
+  const movel = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+  let querendo = false, acum = '', sessao = '', trava = null, falhas = 0, ultimoOk = 0;
+  const txtEl = () => $('#vzTxt'), btn = () => $('#vzRec'), stt = t => { const el = $('#vzStt'); if (el) el.innerHTML = t; };
+  const mostrar = parc => { const el = txtEl(); if (el) el.value = (acum + ' ' + sessao + ' ' + (parc || '')).replace(/\s+/g, ' ').trim(); };
+  const commit = () => { if (sessao.trim()) acum = (acum + ' ' + sessao).replace(/\s+/g, ' ').trim(); sessao = ''; mostrar(''); };
+  const acordado = async on => { try { if (on && navigator.wakeLock && !trava) trava = await navigator.wakeLock.request('screen'); if (!on && trava) { trava.release(); trava = null; } } catch (e) { } };
+  const visual = () => { const b = btn(); if (!b) return; b.textContent = querendo ? '■ Parar' : acum ? '● Gravar mais' : '● Gravar'; b.classList.toggle('ouvindo', querendo); };
+  const iniciar = () => {
+    if (!querendo || !$('#vzRec')) { querendo = false; acordado(false); return; }
+    rec = new SR(); rec.lang = 'pt-BR'; rec.continuous = !movel; rec.interimResults = true; rec.maxAlternatives = 1;
+    rec.onstart = () => stt('<span class="vzpulso"></span> ouvindo… pode falar');
+    rec.onresult = e => { falhas = 0; ultimoOk = Date.now(); let fin = '', parc = '';
+      for (let k = 0; k < e.results.length; k++) { const x = e.results[k][0].transcript; if (e.results[k].isFinal) fin += ' ' + x; else parc += ' ' + x; }
+      sessao = fin; mostrar(parc); if (movel && fin.trim() && !parc.trim()) { /* frase fechada: a próxima sessão começa já */ } };
+    rec.onerror = e => { if (/not-allowed|service-not-allowed/.test(e.error)) { querendo = false; toast('Permita o microfone para este site (cadeado na barra de endereço)'); }
+      else if (e.error === 'audio-capture') { querendo = false; toast('Outro app está usando o microfone. Feche-o e tente de novo.'); }
+      else if (e.error === 'network') { falhas++; stt('⚠️ sem internet para reconhecer a fala, tentando de novo…'); }
+      else if (e.error !== 'no-speech' && e.error !== 'aborted') falhas++; };
+    rec.onend = () => { commit(); if (querendo && falhas < 6) setTimeout(iniciar, falhas ? 600 : 150); else { if (falhas >= 6) toast('O reconhecimento de voz falhou várias vezes. Escreva no campo ou tente de novo.'); querendo = false; stt(acum ? '✓ gravado. Confira o texto e toque em Continuar' : ''); visual(); acordado(false); } };
+    try { rec.start(); } catch (e) { falhas++; setTimeout(iniciar, 400); }
+  };
+  const parar = () => { querendo = false; try { rec && rec.stop(); } catch (e) { } visual(); };
   if (SR) $('#vzRec').onclick = () => {
-    if (ouvindo) return parar();
-    rec = new SR(); rec.lang = 'pt-BR'; rec.continuous = true; rec.interimResults = true; const base = $('#vzTxt').value ? $('#vzTxt').value.replace(/\s*$/, ' ') : ''; final = '';
-    rec.onresult = e => { let parc = ''; for (let i = e.resultIndex; i < e.results.length; i++) { const x = e.results[i][0].transcript; if (e.results[i].isFinal) final += x + ' '; else parc += x; } $('#vzTxt').value = (base + final + parc).replace(/\s+/g, ' ').trimStart(); };
-    rec.onerror = e => { if (/not-allowed/.test(e.error)) toast('Permita o microfone para este site'); else if (!/aborted|no-speech/.test(e.error)) toast('Não consegui ouvir: ' + e.error); };
-    rec.onend = () => { ouvindo = false; const b = $('#vzRec'); if (b) { b.textContent = '● Gravar mais'; b.classList.remove('ouvindo'); } };
-    try { rec.start(); ouvindo = true; $('#vzRec').textContent = '■ Parar'; $('#vzRec').classList.add('ouvindo'); gps(); } catch (e) { toast('Microfone indisponível'); } };
+    if (querendo) return parar();
+    acum = (txtEl().value || '').trim(); sessao = ''; falhas = 0; querendo = true; visual(); acordado(true); gps(); iniciar(); };
+  document.querySelectorAll('.box button[onclick="fecharModal()"]').forEach(b => b.addEventListener('click', parar));
   $('#vzSeg').onclick = () => { parar(); const txt = $('#vzTxt').value.trim(); if (!txt) return toast('Fale ou escreva sobre a visita');
     confirmarVisitaVoz(txt, lerFalaVisita(txt), pos, new Date()); };
 }

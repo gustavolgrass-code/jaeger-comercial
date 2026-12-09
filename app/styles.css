@@ -750,3 +750,5 @@ section:fullscreen #mapa{height:100vh}
 .vzcand input{width:auto;margin-top:4px}
 #vzRec.ouvindo{background:#B8402A;border-color:#B8402A}
 .lnkfin{font-weight:700;color:#7B4FC0;text-decoration:underline;text-underline-offset:3px}
+.vzpulso{display:inline-block;width:10px;height:10px;border-radius:50%;background:#B8402A;margin-right:4px;animation:vzp 1s infinite}
+@keyframes vzp{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.3;transform:scale(.7)}}
