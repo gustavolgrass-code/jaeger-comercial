@@ -371,6 +371,9 @@ function telaMapa() {
      <small>Status</small><div class="msel" id="fEt"><button type="button" class="msbtn" id="fEtBtn"></button><div class="msmenu" id="fEtMenu" hidden>
       <div class="msatalhos"><button type="button" data-ms="todas">Todas</button><button type="button" data-ms="nenhuma">Nenhuma</button><button type="button" data-ms="carteira">Carteira</button><button type="button" data-ms="prosp">Prospecção</button></div>
       ${ETAPAS.filter(NO_MAPA).map(e => `<label><input type="checkbox" value="${e.k}" ${S.etapasMapa.has(e.k) ? 'checked' : ''}><i class="dot" style="background:${e.c}"></i>${e.n}</label>`).join('')}</div></div>
+     <small>Tipo de negócio</small><div class="msel" id="fCa"><button type="button" class="msbtn" id="fCaBtn"></button><div class="msmenu" id="fCaMenu" hidden>
+      <div class="msatalhos"><button type="button" data-mc="todos">Todos</button><button type="button" data-mc="nenhum">Nenhum</button></div>
+      ${(() => { const cnt = {}; S.pdvs.forEach(p => { const c = p.canal || 'Sem tipo'; cnt[c] = (cnt[c] || 0) + 1; }); return Object.entries(cnt).sort((a, b) => b[1] - a[1]).map(([c, n]) => `<label><input type="checkbox" value="${esc(c)}" ${!S.canaisMapa || S.canaisMapa.has(c) ? 'checked' : ''}>${esc(c)} <small style="color:var(--mute)">${n}</small></label>`).join(''); })()}</div></div>
      <small>Região</small><select id="fReg"><option value="">Todas as regiões</option>${S.base.regioes.map(r => `<option value="${r.codigo}">${r.codigo} · ${esc(r.nome)}</option>`).join('')}</select>
      <small>Camadas</small><label class="regchk"><input type="checkbox" id="tReg" ${mostrarReg ? 'checked' : ''}> Contorno das regiões</label>
      <small>Rota no mapa</small><select id="fRota"><option value="">— nenhuma —</option></select><button class="btn ${S.nuvens ? 'car' : ''}" id="bNuvem">☁️ Nuvens de potencial</button><button class="btn ${S.quad ? 'car' : ''}" id="bQuad">▦ Quadrantes</button><button class="btn ${S.areasOn ? 'car' : ''}" id="bAreas">🗺 Áreas mapeadas</button>
@@ -379,9 +382,9 @@ function telaMapa() {
     $('#bBuscaIc').onclick = () => { mb.classList.toggle('aberta'); if (mb.classList.contains('aberta')) inp.focus(); };
     inp.addEventListener('blur', () => setTimeout(() => { if (!inp.value) mb.classList.remove('aberta'); }, 200));
     inp.addEventListener('keydown', e => { if (e.key === 'Escape') { inp.value = ''; inp.blur(); mb.classList.remove('aberta'); } });
-    const contaFil = () => { const n = ($('#fReg').value ? 1 : 0) + (S.rotaVer ? 1 : 0) + (S.nuvens ? 1 : 0) + (S.quad ? 1 : 0) + (S.areasOn ? 1 : 0); $('#nFil').textContent = n ? n : ''; };
+    const contaFil = () => { const n = ($('#fReg').value ? 1 : 0) + (S.canaisMapa ? 1 : 0) + (S.rotaVer ? 1 : 0) + (S.nuvens ? 1 : 0) + (S.quad ? 1 : 0) + (S.areasOn ? 1 : 0); $('#nFil').textContent = n ? n : ''; };
     $('#bFiltro').onclick = e => { e.stopPropagation(); $('#fPanel').hidden = !$('#fPanel').hidden; contaFil(); };
-    $('#fPanel').addEventListener('click', e => { e.stopPropagation(); const m = $('#fEtMenu'); if (m && !e.target.closest('#fEt')) m.hidden = true; setTimeout(contaFil, 50); }); $('#fPanel').addEventListener('change', () => setTimeout(contaFil, 50));
+    $('#fPanel').addEventListener('click', e => { e.stopPropagation(); const m = $('#fEtMenu'); if (m && !e.target.closest('#fEt')) m.hidden = true; const mc = $('#fCaMenu'); if (mc && !e.target.closest('#fCa')) mc.hidden = true; setTimeout(contaFil, 50); }); $('#fPanel').addEventListener('change', () => setTimeout(contaFil, 50));
     if (!S.fechaFp) { S.fechaFp = true; document.addEventListener('click', () => { const p = $('#fPanel'); if (p) p.hidden = true; }); }
     setTimeout(contaFil, 0); }
   if (mapa) { mapa.remove(); mapa = null; }
@@ -416,6 +419,14 @@ function telaMapa() {
   $('#fEtBtn').onclick = e => { e.stopPropagation(); $('#fEtMenu').hidden = !$('#fEtMenu').hidden; };
   $('#fEtMenu').onclick = e => e.stopPropagation();
   document.querySelectorAll('#fEtMenu input').forEach(i => i.onchange = () => { i.checked ? S.etapasMapa.add(i.value) : S.etapasMapa.delete(i.value); rotEt(); desenhar(); });
+  // tipo de negócio (canal): várias de uma vez; sem escolha = todos
+  const todosCa = () => [...document.querySelectorAll('#fCaMenu input')].map(i => i.value);
+  const rotCa = () => { const n = S.canaisMapa ? S.canaisMapa.size : todosCa().length, tot = todosCa().length; $('#fCaBtn').textContent = n === tot ? 'Todos os tipos' : n === 0 ? 'Nenhum tipo' : n === 1 ? [...S.canaisMapa][0] : `${n} tipos`; };
+  const marcaCa = ks => { S.canaisMapa = ks.length === todosCa().length ? null : new Set(ks); document.querySelectorAll('#fCaMenu input').forEach(i => i.checked = !S.canaisMapa || S.canaisMapa.has(i.value)); rotCa(); desenhar(); };
+  $('#fCaBtn').onclick = e => { e.stopPropagation(); $('#fCaMenu').hidden = !$('#fCaMenu').hidden; $('#fEtMenu').hidden = true; }; $('#fCaMenu').onclick = e => e.stopPropagation();
+  document.querySelectorAll('#fCaMenu input').forEach(i => i.onchange = () => marcaCa([...document.querySelectorAll('#fCaMenu input:checked')].map(x => x.value)));
+  document.querySelectorAll('[data-mc]').forEach(b => b.onclick = () => marcaCa(b.dataset.mc === 'todos' ? todosCa() : [])); rotCa();
+  if (!S.fechaCa) { S.fechaCa = true; document.addEventListener('click', () => { const m = $('#fCaMenu'); if (m) m.hidden = true; }); }
   document.querySelectorAll('[data-ms]').forEach(b => b.onclick = () => marcaEt({ todas: ETAPAS.filter(NO_MAPA).map(e => e.k), nenhuma: [], carteira: CART, prosp: PROSP }[b.dataset.ms]));
   if (!S.fechaMs) { S.fechaMs = true; document.addEventListener('click', () => { const m = $('#fEtMenu'); if (m) m.hidden = true; }); }
   rotEt();
@@ -469,7 +480,7 @@ function desenhar() {
   $('#bPend').classList.toggle('car', !!S.modoPend);
   // Pendentes: quem precisa de reposição fica roxo e maior; o resto segue o filtro de status e região, nas cores de sempre
   const pendIds = new Set(pend.map(p => p.id)), ROXO = '#7E22CE';
-  const visiveis = S.pdvs.filter(p => p.lat && p.etapa !== 'fechado' && (S.etapasMapa.has(p.etapa) || (S.modoPend && pendIds.has(p.id))) && (!fr || p.regiao === fr));
+  const visiveis = S.pdvs.filter(p => p.lat && p.etapa !== 'fechado' && (S.etapasMapa.has(p.etapa) || (S.modoPend && pendIds.has(p.id))) && (!fr || p.regiao === fr) && (!S.canaisMapa || S.canaisMapa.has(p.canal || 'Sem tipo')));
   // pontos no mesmo lugar (mesmo prédio/galeria): abre em leque para nenhum pino ficar escondido embaixo do outro
   const pos = {}, grupos = []; visiveis.forEach(p => { const g = grupos.find(g => Math.abs(g[0].lat - p.lat) < 0.00025 && Math.abs(g[0].lng - p.lng) < 0.00025); g ? g.push(p) : grupos.push([p]); });
   grupos.forEach(g => g.forEach((p, i) => { if (g.length < 2) return pos[p.id] = [p.lat, p.lng]; const ang = 2 * Math.PI * i / g.length, r = 0.00018; pos[p.id] = [p.lat + r * Math.sin(ang), p.lng + r * Math.cos(ang) / Math.cos(p.lat * Math.PI / 180)]; }));
