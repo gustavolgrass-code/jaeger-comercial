@@ -1385,31 +1385,39 @@ function visitaPorVoz() {
   gps();
   // gravação robusta: o reconhecimento do navegador para sozinho em pausas e às vezes não inicia; enquanto você não toca em Parar,
   // ele é reiniciado na hora e o texto vai sendo somado. No celular usa uma frase por vez (o modo contínuo do Android repete e perde trechos)
-  const movel = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
-  let querendo = false, acum = '', sessao = '', trava = null, falhas = 0, ultimoOk = 0;
+  // iPhone (Safari): modo contínuo, e o texto da sessão conta mesmo sem vir marcado como final (o Safari quase nunca marca);
+  // Android: uma frase por vez, religando sozinho. O que já está no campo nunca é apagado
+  const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const android = /Android/i.test(navigator.userAgent);
+  let querendo = false, acum = '', sessao = '', trava = null, falhas = 0, auto = false;
   const txtEl = () => $('#vzTxt'), btn = () => $('#vzRec'), stt = t => { const el = $('#vzStt'); if (el) el.innerHTML = t; };
-  const mostrar = parc => { const el = txtEl(); if (el) el.value = (acum + ' ' + sessao + ' ' + (parc || '')).replace(/\s+/g, ' ').trim(); };
-  const commit = () => { if (sessao.trim()) acum = (acum + ' ' + sessao).replace(/\s+/g, ' ').trim(); sessao = ''; mostrar(''); };
+  const juntar = (...xs) => xs.join(' ').replace(/\s+/g, ' ').trim();
+  const mostrar = () => { const el = txtEl(); if (el) el.value = juntar(acum, sessao); };
+  const commit = () => { if (sessao.trim()) acum = juntar(acum, sessao); sessao = ''; mostrar(); };
   const acordado = async on => { try { if (on && navigator.wakeLock && !trava) trava = await navigator.wakeLock.request('screen'); if (!on && trava) { trava.release(); trava = null; } } catch (e) { } };
   const visual = () => { const b = btn(); if (!b) return; b.textContent = querendo ? '■ Parar' : acum ? '● Gravar mais' : '● Gravar'; b.classList.toggle('ouvindo', querendo); };
+  const encerrar = msg => { querendo = false; commit(); stt(msg ?? (acum ? '✓ gravado. Confira o texto, grave mais ou toque em Continuar' : '')); visual(); acordado(false); };
   const iniciar = () => {
-    if (!querendo || !$('#vzRec')) { querendo = false; acordado(false); return; }
-    rec = new SR(); rec.lang = 'pt-BR'; rec.continuous = !movel; rec.interimResults = true; rec.maxAlternatives = 1;
-    rec.onstart = () => stt('<span class="vzpulso"></span> ouvindo… pode falar');
-    rec.onresult = e => { falhas = 0; ultimoOk = Date.now(); let fin = '', parc = '';
-      for (let k = 0; k < e.results.length; k++) { const x = e.results[k][0].transcript; if (e.results[k].isFinal) fin += ' ' + x; else parc += ' ' + x; }
-      sessao = fin; mostrar(parc); if (movel && fin.trim() && !parc.trim()) { /* frase fechada: a próxima sessão começa já */ } };
-    rec.onerror = e => { if (/not-allowed|service-not-allowed/.test(e.error)) { querendo = false; toast('Permita o microfone para este site (cadeado na barra de endereço)'); }
-      else if (e.error === 'audio-capture') { querendo = false; toast('Outro app está usando o microfone. Feche-o e tente de novo.'); }
+    if (!querendo || !$('#vzRec')) return encerrar();
+    const r = new SR(); rec = r; r.lang = 'pt-BR'; r.continuous = !android; r.interimResults = true; r.maxAlternatives = 1;
+    r.onstart = () => { if (rec === r) stt('<span class="vzpulso"></span> ouvindo… pode falar'); };
+    r.onresult = e => { if (rec !== r) return; falhas = 0; let t = ''; for (let k = 0; k < e.results.length; k++) t += ' ' + e.results[k][0].transcript; sessao = t; mostrar(); };
+    r.onerror = e => { if (rec !== r) return;
+      if (/not-allowed|service-not-allowed/.test(e.error)) { if (auto) return encerrar('Pausou. Toque em ● Gravar mais para continuar.'); encerrar(''); toast(ios ? 'Permita o microfone e o Reconhecimento de Fala: Ajustes > Safari > Microfone, e Ajustes > Privacidade > Reconhecimento de Fala' : 'Permita o microfone para este site'); }
+      else if (e.error === 'audio-capture') { encerrar(''); toast('Outro app está usando o microfone. Feche-o e tente de novo.'); }
       else if (e.error === 'network') { falhas++; stt('⚠️ sem internet para reconhecer a fala, tentando de novo…'); }
       else if (e.error !== 'no-speech' && e.error !== 'aborted') falhas++; };
-    rec.onend = () => { commit(); if (querendo && falhas < 6) setTimeout(iniciar, falhas ? 600 : 150); else { if (falhas >= 6) toast('O reconhecimento de voz falhou várias vezes. Escreva no campo ou tente de novo.'); querendo = false; stt(acum ? '✓ gravado. Confira o texto e toque em Continuar' : ''); visual(); acordado(false); } };
-    try { rec.start(); } catch (e) { falhas++; setTimeout(iniciar, 400); }
+    r.onend = () => { if (rec !== r) return; commit();
+      if (querendo && falhas < 5) { auto = true; setTimeout(() => { if (querendo && rec === r) iniciar(); }, falhas ? 600 : 200); }
+      else { if (falhas >= 5) toast('O reconhecimento de voz falhou. Toque em Gravar mais ou escreva no campo.'); encerrar(); } };
+    try { r.start(); } catch (e) { if (auto) encerrar('Pausou. Toque em ● Gravar mais para continuar.'); else { falhas++; setTimeout(() => { if (querendo) iniciar(); }, 400); } }
   };
-  const parar = () => { querendo = false; try { rec && rec.stop(); } catch (e) { } visual(); };
+  const parar = () => { querendo = false; try { rec && rec.stop(); } catch (e) { } setTimeout(() => { if (!querendo) { commit(); visual(); } }, 800); visual(); };
   if (SR) $('#vzRec').onclick = () => {
     if (querendo) return parar();
-    acum = (txtEl().value || '').trim(); sessao = ''; falhas = 0; querendo = true; visual(); acordado(true); gps(); iniciar(); };
+    // começa de novo a partir do que está no campo (inclusive o que você corrigiu à mão); a sessão anterior é descartada sem apagar nada
+    const velho = rec; rec = null; try { velho && velho.abort(); } catch (e) { }
+    acum = (txtEl().value || '').trim(); sessao = ''; falhas = 0; auto = false; querendo = true; visual(); acordado(true); gps(); iniciar(); };
   document.querySelectorAll('.box button[onclick="fecharModal()"]').forEach(b => b.addEventListener('click', parar));
   $('#vzSeg').onclick = () => { parar(); const txt = $('#vzTxt').value.trim(); if (!txt) return toast('Fale ou escreva sobre a visita');
     confirmarVisitaVoz(txt, lerFalaVisita(txt), pos, new Date()); };
