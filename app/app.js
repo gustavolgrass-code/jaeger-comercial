@@ -1357,7 +1357,13 @@ function lerFalaVisita(txt) {
     const c = nome[m.k]; if (c === 'falei' || c === 'falar') v = v.replace(/^(?:o|a)\s+/i, ''); if (!out[c]) out[c] = v; else if (c === 'obs') out.obs += ' ' + v; });
   if (!out.negocio) { const ant = limpa(t.slice(0, usa.length ? usa[0].i : Math.min(t.length, 60))); out.negocio = ant.split(/[,.]/)[0].slice(0, 60); }
   out.negocio = out.negocio.replace(/[.,;]+$/, '');
-  out.hora = horaDaFala(out.horario) || null;
+  // dia e hora ditos no meio de outro campo ("falar com a Camila hoje às 15h"): o trecho de tempo sai do campo e vai para o melhor horário
+  const TEMPO = /\s*,?\s*\b(?:hoje|amanh[ãa]|depois de amanh[ãa]|(?:na |no )?(?:segunda|ter[çc]a|quarta|quinta|sexta|s[áa]bado|domingo)(?:-feira)?|dia \d{1,2}|[àa]s \d|a partir d[ao]s? \d|depois d[ao]s? \d|antes d[ao]s? \d|\d{1,2}\s*(?:h|:\d{2}|horas?)\b|meio[- ]dia|(?:de |pela |à |a )?(?:manh[ãa]|tarde|noite)\b).*$/i;
+  ['falar', 'falei', 'negocio', 'obs'].forEach(c => { if (!out[c]) return; const m = out[c].match(TEMPO); if (!m || m.index === 0 && c !== 'obs') return;
+    const tr = m[0].replace(/^[\s,]+/, '').replace(/[.\s]+$/, ''); if (!horaDaFala(tr) && !diaDaFala(tr) && !/\bhoje\b/i.test(tr)) return;
+    if (!out.horario) out.horario = tr; else if (c !== 'obs') out.horario = (tr + ' ' + out.horario).trim(); else return;
+    out[c] = out[c].slice(0, m.index).replace(/[\s,.]+$/, ''); });
+  out.hora = horaDaFala(out.horario) || horaDaFala(t) || null;
   out.data = diaDaFala(t) || null;
   out.naRota = /\b(?:na rota|pra rota|para a rota|inserir na rota|colocar na rota|bota na rota|bota na rota)\b/.test(low);
   out.semLocal = /\b(?:nao (?:usa|use|atualiza|atualize|muda|mude|troca|troque) (?:a )?(?:minha )?localizacao|sem localizacao|mantem a localizacao|manter a localizacao)\b/.test(low);
