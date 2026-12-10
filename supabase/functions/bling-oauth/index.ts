@@ -369,7 +369,7 @@ async function contasDoPedido(bid: string, token: string, dataPed?: string, nfId
       d.filter((c: any) => origens.includes(String(c.origem?.id ?? ''))).forEach((c: any) => ids.push(Number(c.id))); if (d.length < 100) break; } }
   const out: any[] = [];
   for (const id of [...new Set(ids)]) { try { const c: any = (await chamar(`/contas/receber/${id}`, token))?.data ?? {};
-    out.push({ id: c.id, situacao: c.situacao, valor: c.valor, saldo: c.saldo, vencimento: c.vencimento, forma: c.formaPagamento?.id, conta: c.contaContabil?.descricao ?? null, linkBoleto: c.linkBoleto || null, linkPix: c.linkQRCodePix || null }); } catch { /* ignora */ } }
+    out.push({ id: c.id, situacao: c.situacao, valor: c.valor, saldo: c.saldo, vencimento: c.vencimento, forma: c.formaPagamento?.id, conta: c.contaContabil?.descricao ?? null, historico: c.historico || null, linkBoleto: c.linkBoleto || null, linkPix: c.linkQRCodePix || null }); } catch { /* ignora */ } }
   return out;
 }
 // lança as contas do pedido no Bling (se ainda não tiver) e devolve as contas
