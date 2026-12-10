@@ -1554,7 +1554,7 @@ function telaAbertura() {
   ${jaCliente ? '' : `<label class="chkcomp oconsl" style="margin-top:16px"><input type="checkbox" id="oCons"> 🤝 <b>Consignado</b>: deixar no cliente sem cobrar agora; na 1ª reposição cobra só o que vendeu</label>
   <div id="oConsInfo" class="esteira" hidden style="margin-top:8px"><b>Abertura em consignado.</b> Nada é cobrado nem vai para o Bling agora. O cliente entra no funil em <b>Consignado</b> e na rota; na próxima visita você conta o que sobrou, cobra só o vendido (aí sim vira pedido no Bling) e ele passa a ser cliente normal. <b id="oConsV"></b></div>`}
   <div id="oPagWrap"><h3 style="margin:16px 0 6px">Pagamento</h3><div class="row" style="flex-wrap:wrap;gap:14px;align-items:flex-end"><div class="pay" style="margin:0">${FORMAS.map((c, i) => `<label><input type="radio" name="oc" value="${c}" ${i === 0 ? 'checked' : ''}> ${c}</label>`).join('')}</div>
-   <label class="chkcomp" style="margin:0"><input type="checkbox" id="oPago"> <b>Pago</b>, já recebi (dá baixa no Bling)</label>
+   <label class="chkcomp" style="margin:0"><input type="checkbox" id="oPago"> <b>Pago</b>, já recebi (dá baixa no Bling)</label><select id="oPagoC" hidden title="Conta onde o pagamento caiu" style="width:auto;max-width:190px"></select>
    <label class="chkcomp" style="margin:0"><input type="checkbox" id="oNf" ${p && nfCliente(p.id) ? 'checked' : ''}> 🧾 <b>Pediu NF</b></label>
    <div id="oVencBox"><label class="lb">Vencimento</label><div class="row" style="gap:6px;flex-wrap:nowrap"><input id="oVenc" type="date" value="${vencPadrao(FORMAS[0])}">${atalhoPrazo('oprz')}</div></div>
    <div id="oNBol"><label class="lb">Boletos</label><div class="nbol">${[1, 2, 3, 4].map(n => `<button type="button" data-nbol="${n}" class="${n === 1 ? 'on' : ''}">${n}×</button>`).join('')}</div></div></div>
@@ -1636,13 +1636,14 @@ function telaAbertura() {
   if (p && S.prefillVenda?.pdv === p.id) { const q = S.prefillVenda.q; S.prefillVenda = null; document.querySelectorAll('.oq').forEach(i => i.value = q[i.dataset.p] || 0); calc(); toast('Itens do pedido excluído já preenchidos: corrija e lance de novo'); }
   // venda guardada para entrega: volta preenchida (itens, preços, pagamento); ao lançar, sai da rota
   const encV = p && encVenda(p.id);
-  if (encV) { $('#oExp').value = encV.exp || ''; fill(); if (encV.pago != null && $('#oPago')) $('#oPago').checked = !!encV.pago; if (encV.pediuNf && $('#oNf')) $('#oNf').checked = true; if (encV.obsV && $('#oObs')) $('#oObs').value = encV.obsV; Object.entries(encV.precos || {}).forEach(([pid, v]) => { const o = document.querySelector(`.opr[data-p="${pid}"]`); if (o) o.value = v; });
+  if (encV) { $('#oExp').value = encV.exp || ''; fill(); if (encV.pago != null && $('#oPago')) { $('#oPago').checked = !!encV.pago; $('#oPago').dispatchEvent(new Event('change')); } if (encV.pediuNf && $('#oNf')) $('#oNf').checked = true; if (encV.obsV && $('#oObs')) $('#oObs').value = encV.obsV; Object.entries(encV.precos || {}).forEach(([pid, v]) => { const o = document.querySelector(`.opr[data-p="${pid}"]`); if (o) o.value = v; });
     document.querySelectorAll('.olp').forEach(i => { const o = document.querySelector(`.opr[data-linha="${i.dataset.linha}"]`); if (o) i.value = (+o.value).toFixed(2); });
     document.querySelectorAll('.oq').forEach(i => i.value = encV.q?.[i.dataset.p] || 0);
     const r = document.querySelector(`input[name=oc][value="${encV.forma}"]`); if (r) r.checked = true; if (encV.vencimento) $('#oVenc').value = encV.vencimento; if (encV.min) $('#oMin').value = encV.min;
     $('#oEnt').checked = false; $('#oEntBox').hidden = true; calc();
     $('#main .panel').insertAdjacentHTML('afterbegin', `<div class="esteira" style="margin:0 0 12px"><b>📦 Venda para entrega${encV.data ? ' em ' + dstr(encV.data + 'T12:00') : ''}${entregaTxt(encV) ? ' · ' + esc(entregaTxt(encV)) : ''}</b><p style="margin:4px 0 0">Itens e pagamento já preenchidos. Confira e toque em <b>Lançar venda</b>. <a href="#" id="encVDesc">descartar a entrega</a></p></div>`);
     $('#encVDesc').onclick = async e => { e.preventDefault(); await apagarEncomenda(p.id); toast('Entrega descartada'); telaAbertura(); }; }
+  const cpO = $('#oPago') ? ligarContaPago($('#oPago'), $('#oPagoC'), cond) : null; document.querySelectorAll('input[name=oc]').forEach(x => x.addEventListener('change', () => cpO?.forma()));
   const entO = ligarEntrega('o', on => { $('#oSave').textContent = on ? '📦 Salvar para entrega' : 'Lançar venda'; });
   atualizaPix();
   // cliente sem CNPJ/endereço completo: aviso no topo e o popup para completar já ao abrir (a venda fica bloqueada até completar)
@@ -1696,7 +1697,7 @@ function telaAbertura() {
       if (guardar && JSON.stringify(novosPrecos) !== JSON.stringify(S.precosCli || {})) { try { await db.salvarPrecos(p.id, novosPrecos); } catch (e) { toast('Venda salva, mas os preços do cliente não foram guardados: rode o SQL 015'); } }
       setNfCliente(p.id, $('#oNf')?.checked);
       if ($('#oNf')?.checked && reg?.pedido?.id) await salvarPedFin(reg.pedido.id, { pediu_nf: true });
-      if (mandar && reg?.pedido?.id) await enviarAoBling(reg.pedido.id, p.nome, $('#oPago')?.checked); S.abPdv = null;
+      if (mandar && reg?.pedido?.id) await enviarAoBling(reg.pedido.id, p.nome, $('#oPago')?.checked, true, cpO?.valor()); S.abPdv = null;
       const volta = S.vendaVolta; S.vendaVolta = null;
       if (S.prosp) { PZ.visHoje[p.id] = 'fechou'; PZ.aberto = null; irPara('mapa'); }
       else if (volta?.aba === 'perfil') abrirPerfil(p.id);
@@ -3155,7 +3156,7 @@ function blocoPag(px, forma, venc) {
   return `<div id="${px}Pag"><div class="row" style="flex-wrap:wrap;gap:14px;align-items:flex-end"><div class="pay pgf" style="margin:0">${FORMAS.map(c => `<label><input type="radio" name="${px}c" value="${c}" ${c === forma ? 'checked' : ''}> ${c}</label>`).join('')}</div>
    <div class="pgvb"><label class="lb">Vencimento</label><div class="row" style="gap:6px;flex-wrap:nowrap"><input class="pgv" type="date" value="${venc || vencPadrao(forma)}">${atalhoPrazo('pgprz')}</div></div>
    <div class="pgnb"><label class="lb">Boletos</label><div class="nbol">${[1, 2, 3, 4].map(n => `<button type="button" data-nb="${n}" class="${n === 1 ? 'on' : ''}">${n}×</button>`).join('')}</div></div></div>
-  <label class="chkcomp pgpagol"><input type="checkbox" class="pgpago"> <b>Pago</b>, já recebi (lança a conta e dá baixa no Bling)</label>
+  <label class="chkcomp pgpagol"><input type="checkbox" class="pgpago"> <b>Pago</b>, já recebi (lança a conta e dá baixa no Bling)</label><select class="pgconta" hidden title="Conta onde o pagamento caiu" style="width:auto;max-width:190px"></select>
   <label class="chkcomp"><input type="checkbox" class="pgnf"> 🧾 <b>Pediu NF</b>: o cliente quer nota fiscal <small style="color:var(--mute)">(fica guardado para os próximos pedidos)</small></label>
   <label class="chkcomp"><input type="checkbox" class="pgdiv"> Dividir o pagamento (entrada, vários boletos, Pix + cartão…)</label>
   <label class="chkcomp"><input type="checkbox" class="pgfr"> 🚚 Entrega terceirizada</label>
@@ -3188,7 +3189,8 @@ function ligarPag(px, base, muda = () => { }) {
     if (n === 1) { abrirDiv(false); q('.pgparc').innerHTML = ''; muda(); return; }
     const tot = total(), cada = tot ? Math.floor(tot / n * 100) / 100 : ''; abrirDiv(true); montar(Array.from({ length: n }, () => ({ f: 'Boleto', v: cada }))); muda(); });
   let pagoMexeu = false; q('.pgpago').onchange = () => { pagoMexeu = true; };
-  qa(`input[name=${px}c]`).forEach(x => x.onchange = () => { mostraNB(); q('.pgv').value = vencPadrao(cond()); muda(); });
+  const cpP = ligarContaPago(q('.pgpago'), q('.pgconta'), cond);
+  qa(`input[name=${px}c]`).forEach(x => x.onchange = () => { cpP.forma(); mostraNB(); q('.pgv').value = vencPadrao(cond()); muda(); });
   qa('.pgprz [data-prz]').forEach(b => b.onclick = () => { q('.pgv').value = vencPadrao('Boleto', +b.dataset.prz); muda(); });
   mostraNB();
   // lê o que foi escolhido: condição (ex.: "2× Boleto", "Pix + Boleto"), vencimento final e os campos extras do pedido
@@ -3196,10 +3198,10 @@ function ligarPag(px, base, muda = () => { }) {
     const parc = div ? ls.map((l, i) => { const ult = i === ls.length - 1, v = ult ? Math.round((tot - soma) * 100) / 100 : Math.round((+l.querySelector('.pv').value || 0) * 100) / 100; soma += v; return { forma: l.querySelector('.pf').value, valor: v, vencimento: l.querySelector('.pd').value || null }; }) : [];
     const fp = [...new Set(parc.map(x => x.forma))], f = frete();
     const condicao = div ? (fp.length === 1 ? `${parc.length}× ${fp[0]}` : fp.join(' + ')) : cond();
-    return { ok: !div || parc.every(x => x.valor > 0), pago: q('.pgpago').checked, pediuNf: q('.pgnf').checked, condicao, forma: cond(), total: tot, vencimento: div ? parc.map(x => x.vencimento).filter(Boolean).sort().pop() || null : (q('.pgv').value || null), parcelas: parc, frete: f,
+    return { ok: !div || parc.every(x => x.valor > 0), pago: q('.pgpago').checked, pagoConta: cpP.valor(), pediuNf: q('.pgnf').checked, condicao, forma: cond(), total: tot, vencimento: div ? parc.map(x => x.vencimento).filter(Boolean).sort().pop() || null : (q('.pgv').value || null), parcelas: parc, frete: f,
       extra: { ...(div ? { pagamentos: parc } : {}), ...(f.v ? { frete: f.v, frete_cobrado: f.cobrado } : {}) } }; };
   // repõe um pagamento guardado (encomenda)
-  const preencher = g => { if (!g) return; const r = R.querySelector(`input[name=${px}c][value="${g.forma}"]`); if (r) r.checked = true; mostraNB(); if (g.vencimento) q('.pgv').value = g.vencimento; if (g.pago != null) { q('.pgpago').checked = !!g.pago; pagoMexeu = true; } if (g.pediuNf) q('.pgnf').checked = true;
+  const preencher = g => { if (!g) return; const r = R.querySelector(`input[name=${px}c][value="${g.forma}"]`); if (r) r.checked = true; mostraNB(); if (g.vencimento) q('.pgv').value = g.vencimento; if (g.pago != null) { q('.pgpago').checked = !!g.pago; q('.pgpago').dispatchEvent(new Event('change')); pagoMexeu = true; } if (g.pediuNf) q('.pgnf').checked = true;
     if (g.frete?.v) { q('.pgfr').checked = true; q('.pgfrbox').hidden = false; q('.pgfrv').value = g.frete.v; const fq = R.querySelector(`input[name=${px}fq][value="${g.frete.cobrado ? 1 : 0}"]`); if (fq) fq.checked = true; }
     if (g.parcelas?.length > 1) { abrirDiv(true); montar(g.parcelas.map(x => ({ f: x.forma, v: x.valor, d: x.vencimento }))); } };
   return { total, ler, preencher, resto };
@@ -3397,7 +3399,7 @@ async function telaReposicao() {
         if (jaNoBling) (antes !== agora || enc.pag?.forma !== g.forma ? db.bling('atualizar_pedido', { pedido_id: enc.pedido_id }).then(() => toast('Pedido atualizado no Bling')).catch(er => toast('Pedido não atualizado no Bling: ' + er.message)) : Promise.resolve())
           .then(() => estoqueBling(enc.pedido_id, 'relancar')).then(() => estoqueBling(enc.pedido_id, 'lancar')); // entrega feita: agora sai do estoque
         if (jaNoBling && !g.pago) db.bling('contas_pedido', { pedido_id: enc.pedido_id }).then(c => salvarPedFin(enc.pedido_id, { contas: c.contas })).catch(er => toast('Conta a receber não lançada no Bling: ' + msgBling(er)));
-        if (jaNoBling && g.pago) baixarNoBling(enc.pedido_id).then(({ falha }) => toast(falha.length ? 'Pagamento não baixado no Bling: veja o pedido' : 'Pagamento baixado no Bling ✓')).catch(er => toast('Baixa não feita: ' + msgBling(er)));
+        if (jaNoBling && g.pago) baixarNoBling(enc.pedido_id, g.pagoConta).then(({ falha }) => toast(falha.length ? 'Pagamento não baixado no Bling: veja o pedido' : 'Pagamento baixado no Bling ✓')).catch(er => toast('Baixa não feita: ' + msgBling(er)));
       } else reg = await db.registrarReposicao({ pdvId: p.id, usuarioId: S.eu.id, contagens, itens, pedido: pedidoNovo });
       if (enc) await apagarEncomenda(p.id);
       if (rasc) { const tr = { ...(S.base.regras.rascunhos_rep || {}) }; delete tr[p.id]; db.salvarRegra('rascunhos_rep', tr).catch(() => { }); S.base.regras.rascunhos_rep = tr; }
@@ -3412,7 +3414,7 @@ async function telaReposicao() {
       S.reabrir = null; await recarregar(); await avaliarRisco(); toast('Reposição registrada.' + extra); voltarDaRep();
       setNfCliente(p.id, g.pediuNf);
       if (g.pediuNf && reg.pedido?.id) await salvarPedFin(reg.pedido.id, { pediu_nf: true });
-      if (mandar && reg.pedido && !jaNoBling && (cons ? t.so : t.un) > 0) enviarAoBling(reg.pedido.id, p.nome, g.pago);
+      if (mandar && reg.pedido && !jaNoBling && (cons ? t.so : t.un) > 0) enviarAoBling(reg.pedido.id, p.nome, g.pago, true, g.pagoConta);
     } catch (e) { erro(e); $('#fechar').disabled = false; }
   };
 }
@@ -4427,23 +4429,35 @@ async function baixarConta(tipo, id, c) {
   try { c = c || await finUm(`/contas/${tipo}/${id}`); await finCadastros(); } catch (e) { fecharModal(); return erro(e); }
   const saldo = val(c.saldo ?? c.valor), rec = tipo === 'receber';
   modal(`<h3 style="margin-top:0">${rec ? 'Receber' : 'Pagar'} · ${esc(nomeContato(c.contato))}</h3>
-   <p style="margin:0">Baixa <b>total</b> de <b>${brl(saldo)}</b> (vencimento ${c.vencimento ? dstr(c.vencimento + 'T12:00') : '—'}).</p>
+   <p style="margin:0">Saldo de <b>${brl(saldo)}</b> (vencimento ${c.vencimento ? dstr(c.vencimento + 'T12:00') : '—'}).</p>
    <div class="row" style="gap:10px;flex-wrap:wrap"><div><label>Data do ${rec ? 'recebimento' : 'pagamento'}</label><input type="date" id="bxD" value="${hojeISO()}"></div>
     <div style="flex:1;min-width:200px"><label>Conta financeira</label><select id="bxC">${opcoes(FIN.contas || [], c.portador?.id ?? c.contaContabil?.id, '— escolha —')}</select></div></div>
    <label>Categoria</label><select id="bxCat">${opcoes(catsDo(tipo, c.categoria?.id), c.categoria?.id, '— sem categoria —')}</select>
    ${rec ? '' : `<div class="row" style="gap:10px;flex-wrap:wrap"><div><label>Juros por atraso (R$)</label><input type="number" step="0.01" min="0" id="bxJ" value="" placeholder="0,00" style="width:120px"></div><div><label>Multa (R$)</label><input type="number" step="0.01" min="0" id="bxM" value="" placeholder="0,00" style="width:120px"></div><div style="align-self:flex-end;padding-bottom:8px"><small id="bxTot" style="color:var(--soft)"></small></div></div>`}
    <label>Histórico</label><input id="bxH" value="${esc(c.historico || '')}" style="width:100%">
-   <p style="font-size:12px;color:var(--mute)">Baixa parcial: faça direto no Bling (a API do Bling já quitou contas inteiras quando recebeu valor parcial).</p>
+   <div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end"><div><label>Valor ${rec ? 'recebido' : 'pago'} agora (R$)</label><input type="number" step="0.01" min="0.01" id="bxV" value="${saldo.toFixed(2)}" style="width:140px"></div>
+    <div id="bxRestoBox" hidden><label>Vencimento do restante</label><input type="date" id="bxRV" value="${c.vencimento && c.vencimento >= hojeISO() ? c.vencimento : hojeISO()}"></div><small id="bxRestoTxt" style="color:var(--choc);padding-bottom:8px"></small></div>
    <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="bxOk">Confirmar ${rec ? 'recebimento' : 'pagamento'} de ${brl(saldo)}</button></div>`);
   const extra = () => rec ? { j: 0, m: 0 } : { j: Math.max(0, +$('#bxJ').value || 0), m: Math.max(0, +$('#bxM').value || 0) };
+  // recebimento/pagamento parcial: baixa o valor informado e o que falta continua em aberto (no Bling, ou numa conta nova com o restante)
+  const parcial = () => { const v = Math.round((+$('#bxV').value || 0) * 100) / 100; return v > 0 && v < saldo - 0.004 ? v : 0; };
+  $('#bxV').oninput = () => { const v = parcial(); $('#bxRestoBox').hidden = !v; $('#bxRestoTxt').textContent = v ? `Fica em aberto: ${brl(saldo - v)}` : '';
+    const { j, m } = extra(), base = v || saldo; $('#bxOk').textContent = `Confirmar ${rec ? 'recebimento' : 'pagamento'} de ${brl(base + j + m)}`; };
   if (!rec) ['#bxJ', '#bxM'].forEach(k => $(k).oninput = () => { const { j, m } = extra(), t = saldo + j + m; $('#bxTot').textContent = j || m ? `Total pago: ${brl(t)}` : ''; $('#bxOk').textContent = `Confirmar pagamento de ${brl(t)}`; });
-  $('#bxOk').onclick = async () => { if (!$('#bxC').value) return toast('Escolha a conta financeira'); $('#bxOk').disabled = true; const { j, m } = extra(), totPg = Math.round((saldo + j + m) * 100) / 100;
+  $('#bxOk').onclick = async () => { if (!$('#bxC').value) return toast('Escolha a conta financeira'); if ((+$('#bxV').value || 0) > saldo + 0.004) return toast('O valor não pode passar do saldo ' + brl(saldo));
+    const vp = parcial(), base = vp || saldo; $('#bxOk').disabled = true; const { j, m } = extra(), totPg = Math.round((base + j + m) * 100) / 100;
     // Bling Conta: o Bling recusa a baixa quando a conta financeira é informada; sem informar, cai na própria Bling Conta
     const nomeC = (FIN.contas || []).find(x => String(x.id) === $('#bxC').value)?.descricao || '', semPort = /bling conta/i.test(nomeC) || /bling conta/i.test(c.contaContabil?.descricao || '') && String(c.contaContabil?.id) === $('#bxC').value;
     const notaJM = j || m ? [j ? `juros ${brl(j)}` : '', m ? `multa ${brl(m)}` : ''].filter(Boolean).join(' + ') : '';
-    const corpo = { data: $('#bxD').value, valor: saldo, valorPago: totPg, valorRecebido: saldo, ...(j ? { juros: j } : {}), ...(m ? { multa: m } : {}), ...(semPort ? {} : { portador: { id: +$('#bxC').value } }), ...($('#bxCat').value ? { categoria: { id: +$('#bxCat').value } } : {}), historico: [$('#bxH').value.trim(), notaJM ? `pago com ${notaJM}` : ''].filter(Boolean).join(' · ') || undefined };
+    const corpo = { data: $('#bxD').value, valor: base, valorPago: totPg, valorRecebido: base, ...(j ? { juros: j } : {}), ...(m ? { multa: m } : {}), ...(semPort ? {} : { portador: { id: +$('#bxC').value } }), ...($('#bxCat').value ? { categoria: { id: +$('#bxCat').value } } : {}), historico: [$('#bxH').value.trim(), notaJM ? `pago com ${notaJM}` : ''].filter(Boolean).join(' · ') || undefined };
     try { try { await finEsc('POST', `/contas/${tipo}/${id}/baixar`, corpo); } catch (e1) { if (!(j || m)) throw e1; const c2 = { ...corpo }; delete c2.juros; delete c2.multa; await finEsc('POST', `/contas/${tipo}/${id}/baixar`, c2); }
-      await marcarBaixa([id]); fecharModal(); toast(`${rec ? 'Recebimento' : 'Pagamento'} de ${brl(totPg)} baixado no Bling${notaJM ? ' (' + notaJM + ')' : ''}`); telaContas(tipo); }
+      let restoTxt = '';
+      if (vp) { // o Bling às vezes quita a conta inteira com valor parcial: nesse caso o restante vira uma conta nova, igual à original
+        const resto = Math.round((saldo - vp) * 100) / 100, dep = await finUm(`/contas/${tipo}/${id}`).catch(() => null);
+        if (dep && +dep.situacao === 2) { const nova = { vencimento: $('#bxRV').value || hojeISO(), valor: resto, contato: { id: c.contato?.id }, ...(c.formaPagamento?.id ? { formaPagamento: { id: c.formaPagamento.id } } : {}), ...(c.categoria?.id ? { categoria: { id: c.categoria.id } } : {}), ...((c.portador?.id || c.contaContabil?.id) ? { portador: { id: c.portador?.id || c.contaContabil?.id } } : {}), dataEmissao: hojeISO(), competencia: hojeISO(), historico: `Saldo restante · ${c.historico || ''}`.trim().slice(0, 200), numeroDocumento: c.numeroDocumento || '' };
+          try { await finEsc('POST', `/contas/${tipo}`, nova); restoTxt = ` · restante ${brl(resto)} lançado em aberto para ${dstr(nova.vencimento + 'T12:00')}`; } catch (e2) { restoTxt = ` · ⚠️ não consegui lançar o restante (${brl(resto)}): ${msgBling(e2)}`; } }
+        else restoTxt = ` · fica em aberto ${brl(resto)}`; }
+      if (!vp) await marcarBaixa([id]); fecharModal(); toast(`${rec ? 'Recebimento' : 'Pagamento'} de ${brl(totPg)} baixado no Bling${notaJM ? ' (' + notaJM + ')' : ''}${restoTxt}`, 6000); telaContas(tipo); }
     catch (e) { $('#bxOk').disabled = false; modal(`<h3>O Bling recusou a baixa</h3><p style="font-size:13px;color:var(--t-bad)">${esc(e.message)}</p><div class="row" style="justify-content:flex-end"><button class="btn pri" onclick="fecharModal()">Ok</button></div>`); } };
 }
 async function novaConta(tipo, pre) {
@@ -4546,7 +4560,10 @@ async function telaCaixas() {
   const qn = norm(F.q).trim(), bate = x => !qn || norm([x.observacoes, x.historico, x.descricao, x.contaFinanceira?.descricao, nmC0(contaDe(x)), x.categoria?.descricao, brl(absV(x)), String(absV(x)).replace('.', ',')].filter(Boolean).join(' ')).includes(qn);
   if (!(F.sel instanceof Set)) F.sel = new Set(); if (!(F.abertas instanceof Set)) F.abertas = new Set(); F.catQ = F.catQ || '';
   const CA = S.base.regras.cx_cat_app || {}, TA = S.base.regras.cx_tipo_app || {};
-  const catDe = x => { if (CA[x.id]) return String(CA[x.id]); const c = x.categoria?.id ? x.categoria : CXCAT[String(x.id)]; return c?.id ? String(c.id) : (String(x.id) in CXCAT || buscarCxCat.erro ? '-' : '?'); }, nomeCat = k => k === '-' ? 'Sem categoria' : k === '?' ? 'lendo…' : (nomeCatBling(k) || Object.values(CXCAT).find(c => c && String(c.id) === k)?.nome || 'Categoria ' + k), tipoDe = x => TA[x.id] || (x.descricao || '').trim() || '-';
+  // recebimento de pedido (baixa feita pelo app ou no Bling) sem categoria: entra como venda direta
+  const ehRecPedido = x => sinal(x) > 0 && /pedido de venda|pedido n[º°o.]?\s*\d|recebido (na entrega|via pix)/i.test(String(x.historico || x.observacoes || ''));
+  const catVenda = String((FIN.cats || []).find(c => /^venda direta$/i.test(String(c.descricao || '').trim()))?.id || '');
+  const catDe = x => { if (CA[x.id]) return String(CA[x.id]); const c = x.categoria?.id ? x.categoria : CXCAT[String(x.id)]; if (c?.id) return String(c.id); if (catVenda && ehRecPedido(x) && (String(x.id) in CXCAT || buscarCxCat.erro)) return catVenda; return String(x.id) in CXCAT || buscarCxCat.erro ? '-' : '?'; }, nomeCat = k => k === '-' ? 'Sem categoria' : k === '?' ? 'lendo…' : (nomeCatBling(k) || Object.values(CXCAT).find(c => c && String(c.id) === k)?.nome || 'Categoria ' + k), tipoDe = x => TA[x.id] || (x.descricao || '').trim() || (ehRecPedido(x) ? 'Venda direta' : '-');
   const tiposTodos = [...new Set(ls.map(x => (x.descricao || '').trim()).concat(Object.values(TA)).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const catsOrd = (FIN.cats || []).map(c => ({ id: c.id, t: tipoCat(c), n: nomeCatBling(c.id) || c.descricao })).sort((a, b) => a.n.localeCompare(b.n));
   const OC = S.base.regras.cx_ocultos || {}, nOc = ls.filter(x => OC[x.id]).length;
@@ -5543,8 +5560,31 @@ async function salvarPedFin(id, patch) { const t = { ...(S.base.regras.pedidos_f
 const msgBling = e => /ação desconhecida/.test(e.message) ? 'publique a função bling-oauth nova (Supabase → Edge Functions)' : e.message;
 // quando o app deu baixa numa conta: { idDaConta: data e hora }
 async function marcarBaixa(ids) { const t = { ...(S.base.regras.baixas_app || {}) }, h = new Date().toISOString(); ids.filter(Boolean).forEach(i => t[i] = h); S.base.regras.baixas_app = t; await db.salvarRegra('baixas_app', t).catch(() => { }); }
-async function baixarNoBling(pedidoId) {
-  const r = await db.bling('baixar_pedido', { pedido_id: pedidoId }), cs = r.contas || [], falha = cs.filter(c => !c.ok), bol = cs.filter(c => c.boleto), auto = cs.filter(c => c.automatico);
+/* ---------- conta financeira onde o pagamento caiu (pedido marcado como pago) ---------- */
+// padrão: a conta da forma em Regras e metas (Pix → PagBank, Dinheiro → Caixa…); dá para trocar na hora
+const contaPadraoForma = forma => { const pt = S.base.regras.fin_portadores || {}, k = Object.keys(pt).find(x => semAcento(String(forma || '')).toLowerCase().startsWith(semAcento(x).toLowerCase())); return k ? String(pt[k] || '') : ''; };
+async function contasFinLista() { if (!FIN.contas?.length) { try { await finCadastros(); } catch (e) { } } return (FIN.contas || []).filter(c => !/^\s*$/.test(c.descricao || '')); }
+// liga um <select> de conta a um checkbox "Pago": aparece quando marca, com a conta da forma já escolhida
+function ligarContaPago(chk, sel, formaAtual) {
+  let mexeu = false; sel.onchange = () => { mexeu = true; };
+  const preencher = async () => { const ls = await contasFinLista(), atual = mexeu ? sel.value : contaPadraoForma(formaAtual());
+    sel.innerHTML = '<option value="">— conta da forma —</option>' + ls.map(c => `<option value="${c.id}" ${String(c.id) === String(atual) ? 'selected' : ''}>${esc(c.descricao)}</option>`).join(''); };
+  const mostra = () => { sel.hidden = !chk.checked; if (chk.checked) preencher(); };
+  chk.addEventListener('change', mostra); mostra();
+  return { forma: () => { if (!mexeu && chk.checked) preencher(); }, valor: () => chk.checked ? (sel.value || contaPadraoForma(formaAtual()) || null) : null };
+}
+// "Marcar como pago" depois: pergunta onde caiu
+function perguntarContaPago(forma) {
+  return new Promise(async resolve => {
+    modal('<div class="loading">Carregando contas…</div>'); const ls = await contasFinLista(), pad = contaPadraoForma(forma);
+    modal(`<h3>Onde caiu o pagamento?</h3><p style="color:var(--soft);margin-top:0">Forma do pedido: <b>${esc(forma || '—')}</b>. A baixa vai para esta conta e aparece em Caixas e bancos.</p>
+      <label>Conta financeira</label><select id="cpC">${ls.map(c => `<option value="${c.id}" ${String(c.id) === pad ? 'selected' : ''}>${esc(c.descricao)}</option>`).join('')}</select>
+      <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn" id="cpN">Cancelar</button><button class="btn pri" id="cpOk">Dar baixa</button></div>`);
+    $('#cpN').onclick = () => { fecharModal(); resolve(null); }; $('#cpOk').onclick = () => { const v = $('#cpC').value; fecharModal(); resolve(v || null); };
+  });
+}
+async function baixarNoBling(pedidoId, portador = null) {
+  const r = await db.bling('baixar_pedido', { pedido_id: pedidoId, ...(portador ? { portador_id: portador } : {}) }), cs = r.contas || [], falha = cs.filter(c => !c.ok), bol = cs.filter(c => c.boleto), auto = cs.filter(c => c.automatico);
   await salvarPedFin(pedidoId, { pago_hora: new Date().toISOString(), pago: !falha.length && cs.some(c => !c.boleto), pago_auto: auto.length > 0, pix: auto.map(c => c.linkPix).filter(Boolean)[0] || null, pago_erro: falha.length ? falha.map(c => c.erro).join(' · ').slice(0, 400) : null, pago_em: hojeISO() });
   await marcarBaixa(cs.filter(c => c.ok && !c.boleto && !c.ja).map(c => c.id));
   return { r, falha, bol, auto };
@@ -5602,18 +5642,18 @@ function ligarFinPedido(o, p) {
   if ($('#vpConta')) $('#vpConta').onclick = async () => { $('#vpConta').disabled = true; $('#vpConta').textContent = 'Lançando…';
     try { const r = await db.bling('contas_pedido', { pedido_id: o.id }); await salvarPedFin(o.id, { contas: r.contas, conta_erro: null }); toast(r.contas?.length ? 'Conta a receber lançada no Bling' : 'O Bling diz que as contas já estão lançadas, mas não aparecem em Contas a receber: confira em Caixas e bancos no Bling'); if (!r.contas?.length) await salvarPedFin(o.id, { conta_erro: 'O Bling diz que as contas deste pedido já foram lançadas, mas elas não aparecem em Contas a receber. Com a forma Dinheiro, o Bling pode lançar direto no caixa (já recebido): confira em Financeiro → Caixas e bancos.' }); }
     catch (e) { await salvarPedFin(o.id, { conta_erro: msgBling(e).slice(0, 500) }); toast('Conta não lançada: ' + msgBling(e)); } volta(); };
-  if ($('#vpPago')) $('#vpPago').onclick = async () => { $('#vpPago').disabled = true; $('#vpPago').textContent = 'Dando baixa…';
-    try { const { r, falha } = await baixarNoBling(o.id), feita = (r.contas || []).some(c => c.ok && !c.boleto); toast(falha.length ? 'O Bling não aceitou a baixa: veja o aviso no pedido' : feita ? 'Pagamento baixado no Bling ✓ (aparece em Caixas e bancos)' : 'Nenhuma conta foi baixada: tente Marcar como pago de novo'); } catch (e) { await salvarPedFin(o.id, { pago_erro: msgBling(e).slice(0, 400) }); toast('Baixa não feita: ' + msgBling(e)); } volta(); };
+  if ($('#vpPago')) $('#vpPago').onclick = async () => { const port = await perguntarContaPago(o.condicao); if (!port) return volta(); $('#vpPago').disabled = true; $('#vpPago').textContent = 'Dando baixa…';
+    try { const { r, falha } = await baixarNoBling(o.id, port), feita = (r.contas || []).some(c => c.ok && !c.boleto); toast(falha.length ? 'O Bling não aceitou a baixa: veja o aviso no pedido' : feita ? 'Pagamento baixado no Bling ✓ (aparece em Caixas e bancos)' : 'Nenhuma conta foi baixada: tente Marcar como pago de novo'); } catch (e) { await salvarPedFin(o.id, { pago_erro: msgBling(e).slice(0, 400) }); toast('Baixa não feita: ' + msgBling(e)); } volta(); };
   document.querySelectorAll('[data-cpy]').forEach(b => b.onclick = () => { navigator.clipboard?.writeText(b.dataset.cpy).then(() => toast('Link copiado')).catch(() => prompt('Copie o link', b.dataset.cpy)); });
 }
 // estoque no Bling: 'lancar' baixa a venda no depósito de venda; 'relancar' refaz a baixa depois de editar (só se já tinha baixado)
 function estoqueBling(pedidoId, modo = 'lancar') { return db.bling('estoque_pedido', { pedido_id: pedidoId, metodo: modo }).catch(er => { console.warn('estoque', er); toast('Estoque não baixado no Bling: ' + msgBling(er)); }); }
-async function enviarAoBling(pedidoId, nome, pago, estoque = true) {
+async function enviarAoBling(pedidoId, nome, pago, estoque = true, portador = null) {
   toast('Criando o pedido no Bling…');
   try { const r = await db.bling('enviar_pedido', { pedido_id: pedidoId });
     if (estoque) estoqueBling(pedidoId, 'lancar');
     let pagoTxt = ''; if (!pago) db.bling('contas_pedido', { pedido_id: pedidoId }).then(c => salvarPedFin(pedidoId, { contas: c.contas })).catch(er => console.warn('contas a receber', er));
-    if (pago) { try { const { falha, bol, auto } = await baixarNoBling(pedidoId); pagoTxt = falha.length ? `<p style="color:var(--t-bad)">⚠️ Pagamento não baixado no Bling: ${esc(falha[0].erro || '')}. Dá para tentar de novo nos detalhes do pedido.</p>` : `<p style="color:var(--t-ok)">✅ Pagamento registrado: conta a receber lançada no Bling e baixada${bol.length ? ' (o boleto ficou em aberto)' : ''}.</p>`; } catch (e) { await salvarPedFin(pedidoId, { pago_erro: msgBling(e).slice(0, 400) }); pagoTxt = `<p style="color:var(--t-bad)">⚠️ Pagamento não baixado no Bling: ${esc(msgBling(e))}</p>`; } }
+    if (pago) { try { const { falha, bol, auto } = await baixarNoBling(pedidoId, portador); pagoTxt = falha.length ? `<p style="color:var(--t-bad)">⚠️ Pagamento não baixado no Bling: ${esc(falha[0].erro || '')}. Dá para tentar de novo nos detalhes do pedido.</p>` : `<p style="color:var(--t-ok)">✅ Pagamento registrado: conta a receber lançada no Bling e baixada${bol.length ? ' (o boleto ficou em aberto)' : ''}.</p>`; } catch (e) { await salvarPedFin(pedidoId, { pago_erro: msgBling(e).slice(0, 400) }); pagoTxt = `<p style="color:var(--t-bad)">⚠️ Pagamento não baixado no Bling: ${esc(msgBling(e))}</p>`; } }
     modal(`<h3>Pedido criado no Bling ✓</h3><p>${esc(nome)} · <b>pedido nº ${esc(r.numero || r.bling_id)}</b>, situação Em aberto.</p>${pagoTxt}<p style="color:var(--soft)">O Moisés já encontra o pedido no Bling para conferir e emitir a nota.</p>${r.frete?.criada ? `<p style="color:var(--t-ok)">🚚 Conta a pagar do frete (${brl(r.frete.valor)}) lançada no Bling.</p>` : r.frete?.aviso ? `<p style="color:var(--car-d);font-size:13px">🚚 ${esc(r.frete.aviso)}</p>` : ''}${(r.alertas || []).length ? `<p style="color:var(--car-d);font-size:13px">Avisos do Bling: ${esc(JSON.stringify(r.alertas))}</p>` : ''}<div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn pri" onclick="fecharModal()">Ok</button></div>`);
   } catch (e) { modal(`<h3>O Bling não aceitou o pedido</h3><p style="color:var(--soft)">A venda ficou salva no app. Corrija o que o Bling pediu e reenvie pelo perfil do cliente.</p><p style="font-size:13px;color:var(--t-bad)">${esc(e.message)}</p><div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn pri" onclick="fecharModal()">Ok</button></div>`); }
 }

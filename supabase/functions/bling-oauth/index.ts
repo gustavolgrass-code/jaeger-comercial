@@ -395,7 +395,7 @@ async function contasPedido(pedidoId: string) {
   return { pedido: ped.numero, lancou, contas };
 }
 // baixa (recebimento) das contas do pedido: só as que não são boleto; conta financeira pela forma (Regras e metas)
-async function baixarPedido(pedidoId: string) {
+async function baixarPedido(pedidoId: string, portadorEscolhido?: number | null) {
   const token = await tokenValido(), { contas, lancou } = await contasPedido(pedidoId);
   const { data: rb } = await db.from('regras').select('valor').eq('chave', 'bling').maybeSingle(), { data: rp } = await db.from('regras').select('valor').eq('chave', 'fin_portadores').maybeSingle();
   const formas: Record<string, any> = rb?.valor?.formas ?? {}, port: Record<string, any> = rp?.valor ?? {}, nomeForma: Record<string, string> = {};
@@ -412,10 +412,17 @@ async function baixarPedido(pedidoId: string) {
   for (const c of contas) {
     if (![1, 3].includes(Number(c.situacao))) { out.push({ id: c.id, ok: true, ja: true }); continue; }
     if (ehBoleto(c.forma)) { out.push({ id: c.id, ok: true, boleto: true }); continue; }
-    const pid = await portadorDe(c.forma);
-    // Bling Conta: o Bling recusa a baixa informando a conta financeira; sem informar, a baixa cai na própria conta (como a "Baixa total" da tela)
-    const naBlingConta = /bling conta/i.test(String(c.conta || '')) || (!!pid && pid === blingConta);
-    const corpo: any = { data: hojeBR(), valorRecebido: Number(c.saldo || c.valor), historico: 'Recebido na entrega (app Jaeger)', ...(pid && !naBlingConta ? { portador: { id: pid } } : {}) };
+    // conta financeira: a escolhida na hora (app) ou a da forma em Regras e metas
+    const pid = portadorEscolhido ? Number(portadorEscolhido) : await portadorDe(c.forma);
+    if (blingConta == null) { try { const cs = ((await chamar('/contas-contabeis', token)) as any)?.data ?? []; blingConta = Number(cs.find((x: any) => /bling conta/i.test(x.descricao))?.id) || 0; } catch { blingConta = 0; } }
+    const naBlingConta = !!pid && pid === blingConta;
+    // a conta a receber passa a apontar para a conta escolhida (senão ela segue mostrando a da forma, ex.: Bling Conta) e a baixa leva a categoria,
+    // para o lançamento em Caixas e bancos já vir classificado
+    let det: any = null; try { det = ((await chamar(`/contas/receber/${c.id}`, token)) as any)?.data; } catch { /* segue */ }
+    if (det && pid && !naBlingConta && String(det.portador?.id ?? '') !== String(pid)) {
+      const corpoC: any = { vencimento: det.vencimento, valor: Number(det.valor), contato: { id: det.contato?.id }, formaPagamento: { id: det.formaPagamento?.id }, dataEmissao: det.dataEmissao, competencia: det.competencia, historico: det.historico || '', numeroDocumento: det.numeroDocumento || '', portador: { id: pid }, ...(det.categoria?.id ? { categoria: { id: det.categoria.id } } : {}), ...(det.ocorrencia ? { ocorrencia: det.ocorrencia } : {}) };
+      try { await enviarBling('PUT', `/contas/receber/${c.id}`, corpoC, token); } catch { /* a baixa vai para a conta escolhida mesmo assim */ } }
+    const corpo: any = { data: hojeBR(), valorRecebido: Number(c.saldo || c.valor), historico: `Recebido na entrega · ${c.historico || 'pedido'} (app Jaeger)`, ...(pid && !naBlingConta ? { portador: { id: pid } } : {}), ...(det?.categoria?.id ? { categoria: { id: det.categoria.id } } : {}) };
     const r = await enviarBling('POST', `/contas/receber/${c.id}/baixar`, corpo, token);
     out.push({ id: c.id, valor: corpo.valorRecebido, forma: nomeDe(c.forma), ok: r.ok, ...(r.ok ? {} : { erro: `Bling (${r.status}): ${r.txt}` }) });
   }
@@ -886,7 +893,7 @@ Deno.serve(async (req) => {
   const jwt = (req.headers.get('Authorization') ?? '').replace('Bearer ', '');
   const { data: u } = await db.auth.getUser(jwt);
   if (!u?.user) return json({ erro: 'não autorizado' }, 401);
-  const { acao, inicio, caminho, pedido_id, pdv_id, contato_id, metodo, corpo, paginas, itens, nfe_id, numero, serie, url: linkNfce } = await req.json().catch(() => ({}));
+  const { acao, inicio, caminho, pedido_id, pdv_id, portador_id, contato_id, metodo, corpo, paginas, itens, nfe_id, numero, serie, url: linkNfce } = await req.json().catch(() => ({}));
   try {
     if (acao === 'status') {
       const { data } = await db.from('bling_conexao').select('conectado_em, ultima_sync, ultimo_resultado, ultimo_erro, refresh_token').eq('id', 1).maybeSingle();
@@ -918,7 +925,7 @@ Deno.serve(async (req) => {
     if (acao === 'atualizar_precos') return json(await atualizarPrecos(itens));
     if (acao === 'contas_pedido') return json(await contasPedido(String(pedido_id || '')));
     if (acao === 'atender_recebidos') return json(await atenderRecebidos());
-    if (acao === 'baixar_pedido') return json(await baixarPedido(String(pedido_id || '')));
+    if (acao === 'baixar_pedido') return json(await baixarPedido(String(pedido_id || ''), portador_id ? Number(portador_id) : null));
     if (acao === 'gerar_nfe') return json(await gerarNfe(String(pedido_id || ''), nfe_id ? String(nfe_id) : undefined, Number(numero) || undefined));
     if (acao === 'nfe_pdf') return json(await pdfNfe(String(nfe_id || '')));
     if (acao === 'nfe_proximo') return json(await proximoNumeroNfe(await tokenValido(), serie ?? undefined));
