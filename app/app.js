@@ -3520,7 +3520,7 @@ function faltasFiscais(p) {
   if (!p || p.consumidor_final) return [];
   const sp = separarRua(p), f = [];
   if (!cnpjValido(p.cnpj)) f.push('CNPJ'); if (!String(p.razao_social || '').trim()) f.push('razão social');
-  if (!String(sp.rua || '').trim()) f.push('rua'); if (!String(sp.num || '').trim()) f.push('número'); if (!p.bairro) f.push('bairro'); if (!p.cidade) f.push('cidade'); if (!p.uf) f.push('UF'); if (soDig(p.cep || '').length !== 8) f.push('CEP');
+  if (!String(sp.rua || '').trim()) f.push('rua'); if (!p.bairro) f.push('bairro'); if (!p.cidade) f.push('cidade'); if (!p.uf) f.push('UF'); if (soDig(p.cep || '').length !== 8) f.push('CEP');
   return f;
 }
 // popup obrigatório: só segue para a venda com tudo preenchido; ao salvar, o cadastro do cliente no Bling é completado também
@@ -3530,10 +3530,10 @@ function cadastroFiscal(p) {
     modal(`<h3>Complete o cadastro de ${esc(p.nome)} para lançar a venda</h3>
      <p style="color:var(--soft);margin-top:0">O Bling precisa do CNPJ e do endereço completo do negócio para aceitar o pedido e a nota. Falta: <b>${esc(falta.join(', '))}</b>.</p>
      ${campoEmpresa('fx', p)}
-     <div class="row"><div style="flex:3"><label>Rua</label><input id="fxRua" value="${esc(sp.rua || '')}"></div><div style="flex:1"><label>Número</label><input id="fxNum" value="${esc(sp.num || '')}"></div></div>
+     <div class="row"><div style="flex:3"><label>Rua</label><input id="fxRua" value="${esc(sp.rua || '')}"></div><div style="flex:1"><label>Número</label><input id="fxNum" value="${esc(sp.num || '')}" placeholder="S/N"></div></div>
      <div class="row"><div style="flex:2"><label>Bairro</label><input id="fxBai" value="${esc(p.bairro || '')}"></div><div style="flex:2"><label>Cidade</label><input id="fxCid" value="${esc(p.cidade || '')}"></div><div style="flex:.8"><label>UF</label><input id="fxUf" maxlength="2" value="${esc(p.uf || 'RS')}"></div></div>
      <div class="row"><div style="flex:1"><label>CEP</label><input id="fxCep" inputmode="numeric" value="${esc(p.cep || '')}" placeholder="00000-000"></div><div style="flex:2"></div></div>
-     <small style="color:var(--mute)">Dica: toque em <b>Buscar</b> no CNPJ que razão social e endereço vêm da Receita; ou digite o CEP para preencher a rua.</small>
+     <small style="color:var(--mute)">Dica: toque em <b>Buscar</b> no CNPJ que razão social, endereço e número vêm da Receita. Sem número, deixe em branco que vai como S/N.</small>
      <p class="msg" id="fxMsg"></p>
      <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn" id="fxNao">Agora não</button><button class="btn pri" id="fxOk">Salvar e continuar</button></div>`);
     ligarEmpresa('fx');
@@ -3548,11 +3548,11 @@ function cadastroFiscal(p) {
     $('#fxNao').onclick = () => { sair(false); toast('Venda não lançada: o cadastro do cliente está incompleto'); };
     $('#fxOk').onclick = async () => {
       const v = id => $('#' + id).value.trim(), emp = lerEmpresa('fx'), rua = v('fxRua'), num = v('fxNum'), bai = v('fxBai'), cid = v('fxCid'), uf = v('fxUf').toUpperCase(), cep = soDig(v('fxCep'));
-      const fal = [!cnpjValido(emp.cnpj) && 'CNPJ válido', !emp.razao_social && 'razão social', !rua && 'rua', !num && 'número', !bai && 'bairro', !cid && 'cidade', uf.length !== 2 && 'UF', cep.length !== 8 && 'CEP'].filter(Boolean);
+      const fal = [!cnpjValido(emp.cnpj) && 'CNPJ válido', !emp.razao_social && 'razão social', !rua && 'rua', !bai && 'bairro', !cid && 'cidade', uf.length !== 2 && 'UF', cep.length !== 8 && 'CEP'].filter(Boolean);
       if (fal.length) return $('#fxMsg').innerHTML = 'Preencha: ' + esc(fal.join(', ')) + '.';
       $('#fxOk').disabled = true; $('#fxOk').textContent = 'Salvando…';
       try {
-        await db.atualizarPdv(p.id, { ...emp, endereco: rua + ', ' + num, numero: num, bairro: bai, cidade: cid, uf, cep: cep.slice(0, 5) + '-' + cep.slice(5) }); await atualizarUm(p.id);
+        const nn = num || 'S/N'; await db.atualizarPdv(p.id, { ...emp, endereco: rua + ', ' + nn, numero: nn, bairro: bai, cidade: cid, uf, cep: cep.slice(0, 5) + '-' + cep.slice(5) }); await atualizarUm(p.id);
         try { await db.bling('sincronizar_cliente', { pdv_id: p.id }); } catch (e) { if (!/desconhecida/.test(e.message)) toast('Bling: ' + e.message); }
         toast('Cadastro completo ✓'); sair(true);
       } catch (e) { $('#fxOk').disabled = false; $('#fxOk').textContent = 'Salvar e continuar'; $('#fxMsg').innerHTML = 'Erro: ' + esc(e.message); }
