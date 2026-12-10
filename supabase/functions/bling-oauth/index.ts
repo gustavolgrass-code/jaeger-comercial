@@ -539,6 +539,37 @@ async function idForma(nome: string, cfg: Record<string, any>, token: string): P
   return achou ? Number(achou.id) : null;
 }
 
+// cliente já existente no Bling mas sem CNPJ/endereço (cadastrado antes, incompleto): completa com os dados do app antes da venda,
+// para o pedido e a nota saírem com os dados fiscais. Só preenche o que está faltando ou mudou; não apaga nada do Bling
+async function completarContatoBling(contatoId: number, p: any, doc: string, token: string) {
+  const atual = (await chamar(`/contatos/${contatoId}`, token))?.data; if (!atual) return { ok: false, motivo: 'contato não encontrado no Bling' };
+  const g = atual.endereco?.geral || {}, rua = String(p.endereco || '').replace(/,\s*\d+.*$/, '').trim(), num = p.numero || (String(p.endereco || '').match(/,\s*(\d+)/)?.[1]) || '';
+  const cep = String(p.cep || '').replace(/\D/g, ''), docB = String(atual.numeroDocumento || '').replace(/\D/g, '');
+  const precisa = (doc && docB !== doc) || (rua && !g.endereco) || (cep && String(g.cep || '').replace(/\D/g, '') !== cep) || (p.bairro && !g.bairro) || (p.cidade && !g.municipio) || (p.razao_social && atual.nome !== p.razao_social);
+  if (!precisa) return { ok: true, mudou: false };
+  const corpo: Record<string, any> = { ...atual }; delete corpo.id;
+  if (!corpo.dadosAdicionais?.dataNascimento || /^0000/.test(corpo.dadosAdicionais.dataNascimento)) delete corpo.dadosAdicionais;
+  if (corpo.financeiro?.categoria && !corpo.financeiro.categoria.id) delete corpo.financeiro.categoria;
+  if (corpo.pais && !corpo.pais.nome) delete corpo.pais; if (!corpo.orgaoPublico) delete corpo.orgaoPublico;
+  if (p.razao_social) corpo.nome = String(p.razao_social).trim(); if (p.nome) corpo.fantasia = p.nome;
+  if (doc) { corpo.numeroDocumento = doc; corpo.tipo = doc.length === 11 ? 'F' : 'J'; if (!corpo.indicadorIe) corpo.indicadorIe = 9; }
+  corpo.endereco = { ...(atual.endereco || {}), geral: { ...g, ...(rua ? { endereco: rua } : {}), ...(num ? { numero: String(num) } : {}), ...(p.bairro ? { bairro: p.bairro } : {}), ...(p.cidade ? { municipio: p.cidade } : {}), uf: p.uf || g.uf || 'RS', ...(cep ? { cep } : {}) } };
+  const put = (c: unknown) => fetchB(`${API}/contatos/${contatoId}`, { method: 'PUT', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json', 'enable-jwt': '1' }, body: JSON.stringify(c) });
+  let r = await put(corpo);
+  if (!r.ok) { const res = await r.json().catch(() => ({})); throw new Error(`O Bling recusou completar o cadastro do cliente (${r.status}): ${JSON.stringify(res?.error ?? res).slice(0, 400)}`); }
+  return { ok: true, mudou: true };
+}
+async function sincronizarCliente(pdvId: string) {
+  const token = await tokenValido();
+  const { data: p } = await db.from('pdvs').select('*, contatos!pdvs_contato_id_fkey(nome, telefone, whatsapp, email)').eq('id', pdvId).single();
+  if (!p) throw new Error('Negócio não encontrado');
+  const doc = String(p.cnpj ?? '').replace(/\D/g, '');
+  let id = p.bling_contato_id ? Number(p.bling_contato_id) : null;
+  if (!id && doc) { const r = await chamar(`/contatos?limite=1&numeroDocumento=${doc}`, token); id = r?.data?.[0]?.id ?? null; if (id) await db.from('pdvs').update({ bling_contato_id: String(id) }).eq('id', p.id); }
+  if (!id) { id = await criarContatoBling(p, doc, token); return { ok: true, criado: true, bling_contato_id: id }; }
+  return { ...(await completarContatoBling(id, p, doc, token)), bling_contato_id: id };
+}
+
 async function enviarPedido(pedidoId: string, atualizar = false) { // atualizar: reescreve no Bling o pedido já enviado (mesmo número), sem excluir
   const token = await tokenValido();
   const { data: ped, error } = await db.from('pedidos').select('*, pdvs(*, contatos!pdvs_contato_id_fkey(nome, telefone, whatsapp, email)), pedido_itens(quantidade, bonificado, preco_unit, produtos(id, linha, sabor, preco, bling_produto_id, bling_codigo))').eq('id', pedidoId).single();
@@ -552,6 +583,7 @@ async function enviarPedido(pedidoId: string, atualizar = false) { // atualizar:
   const doc = String(ped.pdvs?.cnpj ?? '').replace(/\D/g, '');
   if (!contatoId && doc) { const r = await chamar(`/contatos?limite=1&numeroDocumento=${doc}`, token); contatoId = r?.data?.[0]?.id ?? null; }
   if (!contatoId) contatoId = await criarContatoBling(ped.pdvs, doc, token);
+  else if (doc) { try { await completarContatoBling(contatoId, ped.pdvs, doc, token); } catch (e) { console.warn('completar contato', (e as Error).message); } }
   if (!contatoId) throw new Error('Não consegui achar nem criar o cliente no Bling.');
   const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
   // vencimento antes da data do pedido o Bling não aceita ao lançar as contas: vira a data de hoje
@@ -854,7 +886,7 @@ Deno.serve(async (req) => {
   const jwt = (req.headers.get('Authorization') ?? '').replace('Bearer ', '');
   const { data: u } = await db.auth.getUser(jwt);
   if (!u?.user) return json({ erro: 'não autorizado' }, 401);
-  const { acao, inicio, caminho, pedido_id, contato_id, metodo, corpo, paginas, itens, nfe_id, numero, serie, url: linkNfce } = await req.json().catch(() => ({}));
+  const { acao, inicio, caminho, pedido_id, pdv_id, contato_id, metodo, corpo, paginas, itens, nfe_id, numero, serie, url: linkNfce } = await req.json().catch(() => ({}));
   try {
     if (acao === 'status') {
       const { data } = await db.from('bling_conexao').select('conectado_em, ultima_sync, ultimo_resultado, ultimo_erro, refresh_token').eq('id', 1).maybeSingle();
@@ -897,6 +929,7 @@ Deno.serve(async (req) => {
     if (acao === 'resolver_link') return json(await resolverLinkMaps(String(linkNfce || '')));
     if (acao === 'atualizar_pedido') return json(await enviarPedido(String(pedido_id || ''), true));
     if (acao === 'excluir_pedido') return json(await excluirPedido(String(pedido_id || '')));
+    if (acao === 'sincronizar_cliente') return json(await sincronizarCliente(String(pdv_id || '')));
     if (acao === 'atualizar_contato') return json(await atualizarContatoBling(String(contato_id || '')));
     return json({ erro: 'ação desconhecida' }, 400);
   } catch (e) {

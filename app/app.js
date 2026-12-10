@@ -1645,8 +1645,13 @@ function telaAbertura() {
     $('#encVDesc').onclick = async e => { e.preventDefault(); await apagarEncomenda(p.id); toast('Entrega descartada'); telaAbertura(); }; }
   const entO = ligarEntrega('o', on => { $('#oSave').textContent = on ? '📦 Salvar para entrega' : 'Lançar venda'; });
   atualizaPix();
+  // cliente sem CNPJ/endereço completo: aviso no topo e o popup para completar já ao abrir (a venda fica bloqueada até completar)
+  if (p && faltasFiscais(p).length) { $('#main .panel').insertAdjacentHTML('afterbegin', `<div class="esteira" style="margin:0 0 12px;border-color:var(--t-bad)"><b>⚠️ Cadastro incompleto para vender:</b> falta ${esc(faltasFiscais(p).join(', '))}. <a href="#" id="fxAbrir">Completar agora</a></div>`);
+    $('#fxAbrir').onclick = e => { e.preventDefault(); cadastroFiscal(p).then(ok => ok && telaAbertura()); };
+    if (S._fxAviso !== p.id) { S._fxAviso = p.id; setTimeout(() => cadastroFiscal(p).then(ok => ok && S.aba === 'abertura' && telaAbertura()), 60); } }
   if (p) db.precosCliente(p.id).then(pc => { if (S.abPdv !== p.id || !Object.keys(pc || {}).length) return; S.precosCli = pc; const q = {}; document.querySelectorAll('.oq').forEach(i => q[i.dataset.p] = i.value); fill(); document.querySelectorAll('.oq').forEach(i => i.value = q[i.dataset.p] || 0); calc(); toast('Preços combinados com este cliente carregados'); });
   $('#oSave').onclick = async () => {
+    if (p && !$('#oCons')?.checked && !(await exigirFiscal(p.id))) return;
     const t = calc(); if (!t.un) return toast('Coloque os itens do pedido');
     const div = $('#oDiv').checked && document.querySelectorAll('#oParc .parc').length > 1, parc = div ? lerParc(t.tot) : [];
     if (div && parc.some(x => !(x.valor > 0))) return toast('Cada parcela precisa ter valor, e a soma não pode passar do total');
@@ -3344,6 +3349,7 @@ async function telaReposicao() {
   };
   $('#bVoltar').onclick = () => { S.reabrir = null; voltarDaRep(); };
   $('#fechar').onclick = async () => {
+    if (calc().val > 0 && !(await exigirFiscal(p.id))) return;
     const t = calc(), g = pag.ler(), pg = g.condicao, venc = g.vencimento, mandar = $('#rBling').checked;
     if (!g.ok) return toast('Cada parcela precisa ter valor, e a soma não pode passar do total');
     if (ent?.on()) { const e = ent.ler(), ln = {}; linhas().forEach(r => { const v = c => r.querySelector('.' + c).value, rp = +v('rep') || 0, bn = +v('bon') || 0, en = v('enc'), tr = +v('trc') || 0; ln[r.dataset.p] = { rep: rp, bon: bn, trc: tr, enc: en === '' ? null : +en }; });
@@ -3478,6 +3484,52 @@ function ligarEmpresa(pre, nomeId) {
     catch (e) { toast(e.message); } b.disabled = false; b.textContent = 'Buscar'; };
 }
 const lerEmpresa = pre => ({ cnpj: soDig($('#' + pre + 'Cnpj').value) || null, razao_social: $('#' + pre + 'Razao').value.trim() || null });
+
+/* ---------- venda só com cadastro fiscal completo (o Bling precisa para pedido e nota) ---------- */
+const cnpjValido = v => { const c = soDig(v); if (c.length !== 14 || /^(\d)\1+$/.test(c)) return false;
+  const dv = n => { let s = 0, w = n - 7; for (let i = 0; i < n; i++) { s += +c[i] * w--; if (w < 2) w = 9; } const r = s % 11; return r < 2 ? 0 : 11 - r; }; return dv(12) === +c[12] && dv(13) === +c[13]; };
+function faltasFiscais(p) {
+  if (!p || p.consumidor_final) return [];
+  const sp = separarRua(p), f = [];
+  if (!cnpjValido(p.cnpj)) f.push('CNPJ'); if (!String(p.razao_social || '').trim()) f.push('razão social');
+  if (!String(sp.rua || '').trim()) f.push('rua'); if (!String(sp.num || '').trim()) f.push('número'); if (!p.bairro) f.push('bairro'); if (!p.cidade) f.push('cidade'); if (!p.uf) f.push('UF'); if (soDig(p.cep || '').length !== 8) f.push('CEP');
+  return f;
+}
+// popup obrigatório: só segue para a venda com tudo preenchido; ao salvar, o cadastro do cliente no Bling é completado também
+function cadastroFiscal(p) {
+  return new Promise(resolve => {
+    const sp = separarRua(p), falta = faltasFiscais(p);
+    modal(`<h3>Complete o cadastro de ${esc(p.nome)} para lançar a venda</h3>
+     <p style="color:var(--soft);margin-top:0">O Bling precisa do CNPJ e do endereço completo do negócio para aceitar o pedido e a nota. Falta: <b>${esc(falta.join(', '))}</b>.</p>
+     ${campoEmpresa('fx', p)}
+     <div class="row"><div style="flex:3"><label>Rua</label><input id="fxRua" value="${esc(sp.rua || '')}"></div><div style="flex:1"><label>Número</label><input id="fxNum" value="${esc(sp.num || '')}"></div></div>
+     <div class="row"><div style="flex:2"><label>Bairro</label><input id="fxBai" value="${esc(p.bairro || '')}"></div><div style="flex:2"><label>Cidade</label><input id="fxCid" value="${esc(p.cidade || '')}"></div><div style="flex:.8"><label>UF</label><input id="fxUf" maxlength="2" value="${esc(p.uf || 'RS')}"></div></div>
+     <div class="row"><div style="flex:1"><label>CEP</label><input id="fxCep" inputmode="numeric" value="${esc(p.cep || '')}" placeholder="00000-000"></div><div style="flex:2"></div></div>
+     <small style="color:var(--mute)">Dica: toque em <b>Buscar</b> no CNPJ que razão social e endereço vêm da Receita; ou digite o CEP para preencher a rua.</small>
+     <p class="msg" id="fxMsg"></p>
+     <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn" id="fxNao">Agora não</button><button class="btn pri" id="fxOk">Salvar e continuar</button></div>`);
+    ligarEmpresa('fx');
+    const pore = a => { const s = (id, v) => { if (v) $('#' + id).value = v; }; s('fxRua', a.rua); if (a.num != null && a.num !== '') $('#fxNum').value = a.num; s('fxBai', a.bairro); s('fxCid', a.cidade); s('fxUf', a.uf); s('fxCep', a.cep); };
+    const ouvir = e => { if (!$('#fxRua')) return; const j = e.detail; pore({ rua: abreviarRua([j.descricao_tipo_de_logradouro, j.logradouro].filter(Boolean).join(' ')), num: j.numero && j.numero !== 'S/N' ? j.numero : '', bairro: j.bairro, cidade: j.municipio ? j.municipio.toLowerCase().replace(/(^|\s)\S/g, x => x.toUpperCase()) : '', uf: j.uf, cep: j.cep ? String(j.cep).replace(/^(\d{5})(\d{3})$/, '$1-$2') : '' }); };
+    document.addEventListener('cnpj-encontrado', ouvir);
+    $('#fxCep').addEventListener('input', async () => { const c = soDig($('#fxCep').value); if (c.length !== 8) return; $('#fxCep').value = c.slice(0, 5) + '-' + c.slice(5);
+      try { const j = await (await fetch('https://brasilapi.com.br/api/cep/v2/' + c)).json(); if (j.street || j.city) pore({ rua: j.street ? abreviarRua(j.street) : null, bairro: j.neighborhood, cidade: j.city, uf: j.state }); } catch { } });
+    const sair = ok => { document.removeEventListener('cnpj-encontrado', ouvir); fecharModal(); resolve(ok); };
+    $('#fxNao').onclick = () => { sair(false); toast('Venda não lançada: o cadastro do cliente está incompleto'); };
+    $('#fxOk').onclick = async () => {
+      const v = id => $('#' + id).value.trim(), emp = lerEmpresa('fx'), rua = v('fxRua'), num = v('fxNum'), bai = v('fxBai'), cid = v('fxCid'), uf = v('fxUf').toUpperCase(), cep = soDig(v('fxCep'));
+      const fal = [!cnpjValido(emp.cnpj) && 'CNPJ válido', !emp.razao_social && 'razão social', !rua && 'rua', !num && 'número', !bai && 'bairro', !cid && 'cidade', uf.length !== 2 && 'UF', cep.length !== 8 && 'CEP'].filter(Boolean);
+      if (fal.length) return $('#fxMsg').innerHTML = 'Preencha: ' + esc(fal.join(', ')) + '.';
+      $('#fxOk').disabled = true; $('#fxOk').textContent = 'Salvando…';
+      try {
+        await db.atualizarPdv(p.id, { ...emp, endereco: rua + ', ' + num, numero: num, bairro: bai, cidade: cid, uf, cep: cep.slice(0, 5) + '-' + cep.slice(5) }); await atualizarUm(p.id);
+        try { await db.bling('sincronizar_cliente', { pdv_id: p.id }); } catch (e) { if (!/desconhecida/.test(e.message)) toast('Bling: ' + e.message); }
+        toast('Cadastro completo ✓'); sair(true);
+      } catch (e) { $('#fxOk').disabled = false; $('#fxOk').textContent = 'Salvar e continuar'; $('#fxMsg').innerHTML = 'Erro: ' + esc(e.message); }
+    };
+  });
+}
+async function exigirFiscal(id) { const p = S.pdvs.find(x => x.id === id); if (!p || !faltasFiscais(p).length) return true; return cadastroFiscal(p); }
 
 /* ---------- depois de uma visita de prospecção: cadastrar o contato e completar os dados do negócio ---------- */
 function completarCadastro(p, depois, semContato) {
