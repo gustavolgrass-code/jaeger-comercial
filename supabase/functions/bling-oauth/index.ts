@@ -383,10 +383,10 @@ async function contasPedido(pedidoId: string) {
     if (nf) {
       if (![5, 6, 7].includes(Number(nf.situacao))) throw new Error(`Este pedido está ligado à nota fiscal ${nf.numero || ''}, que ainda não foi autorizada (situação ${nf.situacao}). Emita a nota pelo botão "Gerar nota fiscal" (ou exclua a nota no Bling) e depois lance a conta.`);
       const r = await enviarBling('POST', `/nfe/${nfId}/lancar-contas`, {}, token);
-      if (!r.ok && !/j[aá] existem contas|lan[cç]ad/i.test(r.txt)) throw new Error(`O Bling não lançou as contas da nota: ${r.txt}`);
+      if (!r.ok && !/j[aá] (existem|foram|est[aã]o) (as )?contas|contas? j[aá] (foram |est[aã]o )?lan[cç]ad/i.test(r.txt)) throw new Error(`O Bling não lançou as contas da nota: ${r.txt}`);
     } else {
       const r = await enviarBling('POST', `/pedidos/vendas/${ped.bling_id}/lancar-contas`, {}, token);
-      if (!r.ok && !/j[aá] existem contas|lan[cç]ad/i.test(r.txt)) throw new Error(`O Bling não lançou as contas: ${r.txt}`);
+      if (!r.ok && !/j[aá] (existem|foram|est[aã]o) (as )?contas|contas? j[aá] (foram |est[aã]o )?lan[cç]ad/i.test(r.txt)) throw new Error(`O Bling não lançou as contas: ${r.txt}`);
     }
     lancou = true;
     // o Bling demora alguns segundos para a conta recém-lançada aparecer na busca: tenta de novo até achar (até ~12 s)
@@ -554,6 +554,8 @@ async function enviarPedido(pedidoId: string, atualizar = false) { // atualizar:
   if (!contatoId) contatoId = await criarContatoBling(ped.pdvs, doc, token);
   if (!contatoId) throw new Error('Não consegui achar nem criar o cliente no Bling.');
   const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
+  // vencimento antes da data do pedido o Bling não aceita ao lançar as contas: vira a data de hoje
+  const maxD = (a: string, b: string) => String(a) < String(b) ? b : a;
   // preço abaixo da tabela vai como preço de tabela + desconto no pedido (o Bling mostra o desconto)
   let descontoReais = 0;
   const itens = (ped.pedido_itens ?? []).filter((i: any) => i.quantidade > 0).map((i: any) => {
@@ -578,12 +580,12 @@ async function enviarPedido(pedidoId: string, atualizar = false) { // atualizar:
     for (const x of lista) {
       const id = await idForma(x.forma, cfg, token);
       if (!id) throw new Error(`Não existe a forma de pagamento "${x.forma}" no Bling. Crie em Cadastros → Formas de pagamento e tente de novo.`);
-      parcelas.push({ dataVencimento: x.vencimento ?? ped.vencimento ?? hoje, valor: Math.round(Number(x.valor) * fator * 100) / 100, formaPagamento: { id } });
+      parcelas.push({ dataVencimento: maxD(x.vencimento ?? ped.vencimento ?? hoje, hoje), valor: Math.round(Number(x.valor) * fator * 100) / 100, formaPagamento: { id } });
     }
     const dif = Math.round((total - parcelas.reduce((a, x) => a + x.valor, 0)) * 100) / 100; parcelas[parcelas.length - 1].valor = Math.round((parcelas[parcelas.length - 1].valor + dif) * 100) / 100;
   } else {
     const forma = (await idForma(ped.condicao, cfg, token).catch(() => null)) ?? (cfg.forma_padrao ? Number(cfg.forma_padrao) : null);
-    if (forma) parcelas = [{ dataVencimento: ped.vencimento ?? hoje, valor: Math.round(total * 100) / 100, formaPagamento: { id: forma } }];
+    if (forma) parcelas = [{ dataVencimento: maxD(ped.vencimento ?? hoje, hoje), valor: Math.round(total * 100) / 100, formaPagamento: { id: forma } }];
   }
   const corpo: Record<string, unknown> = {
     data: hoje, dataSaida: hoje, dataPrevista: hoje,
