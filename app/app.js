@@ -70,8 +70,34 @@ async function geoReverso(lat, lng) {
   try {
     const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=16&accept-language=pt-BR&lat=${lat}&lon=${lng}`);
     const a = (await r.json()).address || {};
-    return { cidade: a.city || a.town || a.village || a.municipality || '', bairro: a.suburb || a.neighbourhood || a.quarter || a.city_district || '', rua: [a.road, a.house_number].filter(Boolean).join(', ') };
-  } catch { return { cidade: '', bairro: '', rua: '' }; }
+    const uf = String(a['ISO3166-2-lvl4'] || '').replace(/^BR-/, '') || '', cidade = a.city || a.town || a.village || a.municipality || '';
+    let cep = String(a.postcode || '').replace(/\D/g, '');
+    if (cep.length !== 8 && a.road && cidade) cep = await cepPorRua(uf || 'RS', cidade, a.road, a.house_number);
+    return { cidade, bairro: a.suburb || a.neighbourhood || a.quarter || a.city_district || '', rua: [a.road, a.house_number].filter(Boolean).join(', '), uf, cep: cep.length === 8 ? cep.slice(0, 5) + '-' + cep.slice(5) : '' };
+  } catch { return { cidade: '', bairro: '', rua: '', uf: '', cep: '' }; }
+}
+// CEP pelo endereço (ViaCEP, gratuito): rua longa tem vários CEPs por faixa de número ("de 901 a 1999", "lado par"); escolhe a faixa do número
+async function cepPorRua(uf, cidade, rua, numero) {
+  try { const limpa = x => String(x || '').replace(/[\/#?]/g, ' ').trim(); if (limpa(rua).length < 3) return '';
+    const ls = await (await fetch(`https://viacep.com.br/ws/${encodeURIComponent(uf)}/${encodeURIComponent(limpa(cidade))}/${encodeURIComponent(limpa(rua))}/json/`)).json();
+    if (!Array.isArray(ls) || !ls.length) return '';
+    const n = parseInt(numero, 10), cabe = c => { const t = semAcento(String(c.complemento || '')).toLowerCase(); if (!t || !n) return 0;
+      if (/lado par/.test(t) && n % 2) return -1; if (/lado impar/.test(t) && !(n % 2)) return -1;
+      const ate = t.match(/ate (\d+)/), de = t.match(/de (\d+)/), fim = /ao fim/.test(t);
+      if (de && n < +de[1]) return -1; if (ate && n > +ate[1]) return -1; if (de || ate || fim) return 2; return 0; };
+    const alvo = semAcento(String(rua)).toLowerCase(), mesmas = ls.filter(c => semAcento(String(c.logradouro || '')).toLowerCase() === alvo), base = mesmas.length ? mesmas : ls;
+    const best = base.map(c => ({ c, sc: cabe(c) })).filter(x => x.sc >= 0).sort((a, b) => b.sc - a.sc)[0]?.c || base[0];
+    return String(best?.cep || '').replace(/\D/g, '');
+  } catch { return ''; }
+}
+// completa CEP/UF do negócio que tem localização mas não tem CEP (cadastro pela localização, ponto mapeado…)
+async function garantirCep(id) {
+  const p = S.pdvs.find(x => x.id === id); if (!p || soDig(p.cep || '').length === 8) return p?.cep || '';
+  let cep = '', uf = p.uf || '';
+  const sp = separarRua(p); if (sp.rua && p.cidade) cep = await cepPorRua(uf || 'RS', p.cidade, sp.rua, sp.num);
+  if (soDig(cep).length !== 8 && p.lat && p.lng) { const g = await geoReverso(p.lat, p.lng); cep = g.cep; uf = uf || g.uf; }
+  cep = soDig(cep); if (cep.length !== 8) return '';
+  const fmt = cep.slice(0, 5) + '-' + cep.slice(5); try { await db.atualizarPdv(id, { cep: fmt, ...(uf ? { uf } : {}) }); await atualizarUm(id); } catch (e) { return ''; } return fmt;
 }
 // região: as 6 zonas de POA e Canoas; fora delas, uma região por cidade (criada na hora)
 async function garantirRegiao(lng, lat, cidade) {
@@ -949,7 +975,7 @@ function abrirCadastro(loc, etapaIni) {
       const contato_id = await contatoDoForm(nome);
       const etC = $('#cEt').value || 'mapeado'; S.cadEtapa = null;
       const n = await db.criarPdv({ contato_id, etapa: etC, ...(etC === 'avaliacao' ? { avaliacao_inicio: hojeISO() } : {}), geo_precisao: 'exata', nome, ...lerEmpresa('c'), canal: lerCanal('cCanal'), endereco: rua || $('#cEnd').value.trim() || null, bairro: $('#cBairro').value.trim() || null, cidade, lng: pos[0], lat: pos[1], ...(linkG ? { link_maps: linkG } : {}), regiao: await garantirRegiao(pos[0], pos[1], cidade), potencial: +$('#cPot').value, observacao: $('#cObs').value.trim() || null, melhor_horario: $('#cHor').value.trim() || null, ...lerJanela('cj'), origem: $('#cLink').value ? 'link_maps' : 'manual', link_maps: $('#cLink').value.trim() || null, criado_por: S.eu.id });
-      fecharModal(); await atualizarUm(n.id); S.sel = n.id; if (S.aba === 'mapa') { desenhar(); painel(); } if (S.aba === 'abertura') { S.abPdv = n.id; telaAbertura(); } if (S.aba === 'carteira') telaCarteira(); toast(nome + ' entrou no funil como ' + etapa(etC).n);
+      fecharModal(); await atualizarUm(n.id); await garantirCep(n.id).catch(() => { }); S.sel = n.id; if (S.aba === 'mapa') { desenhar(); painel(); } if (S.aba === 'abertura') { S.abPdv = n.id; telaAbertura(); } if (S.aba === 'carteira') telaCarteira(); toast(nome + ' entrou no funil como ' + etapa(etC).n);
     } catch (e) { erro(e); $('#cSalvar').disabled = false; }
   };
   // consumidor final: só o nome é obrigatório; sem localização não aparece no mapa, mas vende e vai para o Bling
@@ -999,7 +1025,7 @@ window.addSug = async i => {
   const s = S.sugestoes[i]; if (!s) return;
   const dup = duplicado(s.nome, s.lat, s.lng); if (dup) { mapa.closePopup(); toast(`Já existe ${dup.nome} no funil (${etapa(dup.etapa).n}).`); return; }
   S.sugestoes[i] = null;
-  try { const g = await geoReverso(s.lat, s.lng); const n = await db.criarPdv({ nome: s.nome, canal: s.canal, endereco: s.rua || g.rua || null, bairro: s.bairro || g.bairro || null, cidade: g.cidade || null, lat: s.lat, lng: s.lng, regiao: await garantirRegiao(s.lng, s.lat, g.cidade), potencial: 3, origem: 'sugestao', criado_por: S.eu.id });
+  try { const g = await geoReverso(s.lat, s.lng); const n = await db.criarPdv({ nome: s.nome, canal: s.canal, endereco: s.rua || g.rua || null, bairro: s.bairro || g.bairro || null, cidade: g.cidade || null, ...(g.cep ? { cep: g.cep } : {}), ...(g.uf ? { uf: g.uf } : {}), lat: s.lat, lng: s.lng, regiao: await garantirRegiao(s.lng, s.lat, g.cidade), potencial: 3, origem: 'sugestao', criado_por: S.eu.id });
     mapa.closePopup(); S.sugestoes[i] = null; await atualizarUm(n.id); S.sel = n.id; desenhar(); painel(); toast(s.nome + ' adicionado ao funil'); } catch (e) { erro(e); }
 };
 
@@ -1468,15 +1494,15 @@ function confirmarVisitaVoz(txt, f, pos, enviadoEm) {
     try {
       const melhor = [falar ? 'falar com ' + falar : '', horTxt].filter(Boolean).join(' · ') || null;
       if (!p) { const g = await geoReverso(pos.lat, pos.lng);
-        p = await db.criarPdv({ nome, etapa: 'visitado', canal: $('#vzCanal').value || null, geo_precisao: 'exata', lat: pos.lat, lng: pos.lng, endereco: g.rua || null, bairro: g.bairro || null, cidade: g.cidade || null, regiao: await garantirRegiao(pos.lng, pos.lat, g.cidade), potencial: 3, observacao: obs || null, melhor_horario: melhor, origem: 'manual', criado_por: S.eu.id }); }
+        p = await db.criarPdv({ nome, etapa: 'visitado', canal: $('#vzCanal').value || null, geo_precisao: 'exata', lat: pos.lat, lng: pos.lng, endereco: g.rua || null, bairro: g.bairro || null, cidade: g.cidade || null, ...(g.cep ? { cep: g.cep } : {}), ...(g.uf ? { uf: g.uf } : {}), regiao: await garantirRegiao(pos.lng, pos.lat, g.cidade), potencial: 3, observacao: obs || null, melhor_horario: melhor, origem: 'manual', criado_por: S.eu.id }); }
       else { const patch = { ...(melhor ? { melhor_horario: melhor } : {}), ...(p.etapa === 'mapeado' ? { etapa: 'visitado' } : {}) };
-        if (usaLoc) { const g = await geoReverso(pos.lat, pos.lng); Object.assign(patch, { lat: pos.lat, lng: pos.lng, geo_precisao: 'exata', ...(g.rua ? { endereco: g.rua } : {}), ...(g.bairro ? { bairro: g.bairro } : {}), ...(g.cidade ? { cidade: g.cidade } : {}) }); }
+        if (usaLoc) { const g = await geoReverso(pos.lat, pos.lng); Object.assign(patch, { lat: pos.lat, lng: pos.lng, geo_precisao: 'exata', ...(g.rua ? { endereco: g.rua } : {}), ...(g.bairro ? { bairro: g.bairro } : {}), ...(g.cidade ? { cidade: g.cidade } : {}), ...(g.cep ? { cep: g.cep } : {}), ...(g.uf ? { uf: g.uf } : {}) }); }
         if (Object.keys(patch).length) await db.atualizarPdv(p.id, patch); }
       const desc = ['🎙️ Visita por voz · ' + enviadoEm.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }), falei && 'Falei com: ' + falei, falar && 'Falar com: ' + falar, horTxt && 'Melhor horário: ' + horTxt, obs && 'Observação: ' + obs].filter(Boolean).join('\n');
       await db.criarTarefa({ titulo: `Visitar ${nome}${falar ? ' · falar com ' + falar.split(/,| que /)[0] : ''}`, tipo: 'visita', data: dia, hora, duracao_min: 15, pdv_id: p.id, contato_id: p.contato_id || null, descricao: desc, dono: S.eu.id });
       // a saída da rota de prospecção é recalculada a partir daqui (hora e lugar deste áudio)
       if (pos) { const ap = { ...(S.base.regras.audio_pos || {}), [S.eu.id]: { em: enviadoEm.toISOString(), lat: pos.lat, lng: pos.lng } }; await db.salvarRegra('audio_pos', ap).catch(() => { }); S.base.regras.audio_pos = ap; }
-      await atualizarUm(p.id);
+      await atualizarUm(p.id); await garantirCep(p.id).catch(() => { });
       if ($('#vzRota').checked) await porNaRotaHoje(p.id, false, dia, 'prospeccao');
       fecharModal(); toast(`Tarefa criada para ${nome}${$('#vzRota')?.checked ? ' e na rota' : ''}`); if (S.aba === 'agenda') telaAgenda();
     } catch (e) { $('#vzOk').disabled = false; $('#vzOk').textContent = 'Criar tarefa'; msg('Erro: ' + esc(e.message)); }
@@ -3514,6 +3540,8 @@ function cadastroFiscal(p) {
     const pore = a => { const s = (id, v) => { if (v) $('#' + id).value = v; }; s('fxRua', a.rua); if (a.num != null && a.num !== '') $('#fxNum').value = a.num; s('fxBai', a.bairro); s('fxCid', a.cidade); s('fxUf', a.uf); s('fxCep', a.cep); };
     const ouvir = e => { if (!$('#fxRua')) return; const j = e.detail; pore({ rua: abreviarRua([j.descricao_tipo_de_logradouro, j.logradouro].filter(Boolean).join(' ')), num: j.numero && j.numero !== 'S/N' ? j.numero : '', bairro: j.bairro, cidade: j.municipio ? j.municipio.toLowerCase().replace(/(^|\s)\S/g, x => x.toUpperCase()) : '', uf: j.uf, cep: j.cep ? String(j.cep).replace(/^(\d{5})(\d{3})$/, '$1-$2') : '' }); };
     document.addEventListener('cnpj-encontrado', ouvir);
+    // sem CEP: procura pela rua/cidade ou pela localização do ponto
+    if (soDig(p.cep || '').length !== 8) { $('#fxCep').placeholder = 'procurando o CEP…'; garantirCep(p.id).then(c => { if (c && $('#fxCep') && !soDig($('#fxCep').value)) $('#fxCep').value = c; if ($('#fxCep')) $('#fxCep').placeholder = '00000-000'; }); }
     $('#fxCep').addEventListener('input', async () => { const c = soDig($('#fxCep').value); if (c.length !== 8) return; $('#fxCep').value = c.slice(0, 5) + '-' + c.slice(5);
       try { const j = await (await fetch('https://brasilapi.com.br/api/cep/v2/' + c)).json(); if (j.street || j.city) pore({ rua: j.street ? abreviarRua(j.street) : null, bairro: j.neighborhood, cidade: j.city, uf: j.state }); } catch { } });
     const sair = ok => { document.removeEventListener('cnpj-encontrado', ouvir); fecharModal(); resolve(ok); };
@@ -3740,7 +3768,7 @@ async function telaPerfil() {
   $('#pMapa').onclick = () => { if (p.etapa === 'fechado') return toast('Estabelecimento fechado não aparece no mapa'); if (!p.lat) return toast('Este negócio ainda não tem localização: use Ajustar localização');
     S.etapasMapa = new Set([p.etapa]); S.modoPend = false; S.sel = p.id; irPara('mapa'); mapa.setView([p.lat, p.lng], 16); }; // abre o mapa filtrado na etapa deste negócio
   $('#pAjustar').onclick = () => { irPara('mapa'); if (p.lat) mapa.setView([p.lat, p.lng], 17); marcando = true; $('#hint').textContent = 'Toque no lugar exato de ' + p.nome; $('#hint').style.display = 'block';
-    aoMarcar = async ([lng, lat]) => { try { const g = await geoReverso(lat, lng); await db.atualizarPdv(p.id, { lat, lng, geo_precisao: 'manual', regiao: await garantirRegiao(lng, lat, g.cidade || p.cidade), endereco: g.rua || p.endereco, bairro: g.bairro || p.bairro, cidade: g.cidade || p.cidade }); $('#hint').textContent = 'Toque no mapa onde fica o ponto'; await atualizarUm(p.id); toast('Localização ajustada'); } catch (e) { erro(e); } }; };
+    aoMarcar = async ([lng, lat]) => { try { const g = await geoReverso(lat, lng); await db.atualizarPdv(p.id, { lat, lng, geo_precisao: 'manual', regiao: await garantirRegiao(lng, lat, g.cidade || p.cidade), endereco: g.rua || p.endereco, bairro: g.bairro || p.bairro, cidade: g.cidade || p.cidade, ...(g.cep ? { cep: g.cep } : {}), ...(g.uf ? { uf: g.uf } : {}) }); $('#hint').textContent = 'Toque no mapa onde fica o ponto'; await atualizarUm(p.id); toast('Localização ajustada'); } catch (e) { erro(e); } }; };
   ligarFrequencia(p);
   $('#pEditar').onclick = () => { modal(`<h3>Editar ${esc(p.nome)}</h3><label>Nome fantasia</label><input id="eNome" value="${esc(p.nome)}">${campoEmpresa('e', p)}<label>Canal</label>${campoCanal('eCanal', p.canal)}
     ${(() => { const sp = separarRua(p); return `<div class="row"><div style="flex:3"><label>Rua</label><input id="eEnd" value="${esc(sp.rua)}" placeholder="Av. Benjamin Constant"></div><div style="flex:1"><label>Número</label><input id="eNum" value="${esc(sp.num)}" inputmode="numeric"></div></div>
@@ -3956,6 +3984,14 @@ function editarPedidoModal(o, d, p) {
     catch (e) { $('#epOk').disabled = false; $('#epOk').textContent = 'Salvar'; erro(e); } };
 }
 // um pedido em detalhe: itens, pagamento e a contagem do expositor (tinha, vendeu, trocas, repôs, bonificação, ficou); dá para excluir e refazer
+// o Bling recusou por falta de dado do cliente (CEP, endereço, CNPJ): abre o cadastro para completar, atualiza o cliente no Bling e tenta de novo
+const erroDeCliente = m => /cep|endere[cç]o|munic[ií]pio|bairro|cnpj|cpf|documento do (cliente|destinat)|destinat[aá]rio/i.test(String(m || ''));
+async function corrigirClienteETentar(pdvId, msg, tentar) {
+  const p = S.pdvs.find(x => x.id === pdvId); if (!p) return false;
+  toast('O Bling pediu dados do cliente: ' + msg); const ok = await cadastroFiscal(p); if (!ok) return false;
+  try { await db.bling('sincronizar_cliente', { pdv_id: p.id }); } catch (e) { toast('Cliente não atualizado no Bling: ' + msgBling(e)); return false; }
+  await tentar(); return true;
+}
 async function verPedido(id, p) {
   modal('<div class="loading">Abrindo o pedido…</div>');
   let d; try { d = await db.detalhePedido(id); } catch (e) { fecharModal(); return erro(e); }
@@ -5638,10 +5674,10 @@ function ligarFinPedido(o, p) {
   if ($('#vpBol')) $('#vpBol').onclick = async () => { $('#vpBol').disabled = true; $('#vpBol').textContent = 'Gerando…';
     try { const r = await db.bling('contas_pedido', { pedido_id: o.id }); await salvarPedFin(o.id, { contas: r.contas }); const b = (r.contas || []).filter(c => c.linkBoleto);
       toast(b.length ? `Boleto${b.length > 1 ? 's' : ''} pronto${b.length > 1 ? 's' : ''}` : 'Conta lançada no Bling, mas sem boleto: confira se a forma do pedido é "Boleto - Bling Conta"'); }
-    catch (e) { toast('Boleto não gerado: ' + msgBling(e)); } volta(); };
+    catch (e) { if (erroDeCliente(msgBling(e)) && await corrigirClienteETentar(o.pdv_id, msgBling(e), () => $('#vpBol')?.click() ?? db.bling('contas_pedido', { pedido_id: o.id }).then(r => { salvarPedFin(o.id, { contas: r.contas }); toast('Boleto pronto'); }))) return; toast('Boleto não gerado: ' + msgBling(e)); } volta(); };
   if ($('#vpConta')) $('#vpConta').onclick = async () => { $('#vpConta').disabled = true; $('#vpConta').textContent = 'Lançando…';
     try { const r = await db.bling('contas_pedido', { pedido_id: o.id }); await salvarPedFin(o.id, { contas: r.contas, conta_erro: null }); toast(r.contas?.length ? 'Conta a receber lançada no Bling' : 'O Bling diz que as contas já estão lançadas, mas não aparecem em Contas a receber: confira em Caixas e bancos no Bling'); if (!r.contas?.length) await salvarPedFin(o.id, { conta_erro: 'O Bling diz que as contas deste pedido já foram lançadas, mas elas não aparecem em Contas a receber. Com a forma Dinheiro, o Bling pode lançar direto no caixa (já recebido): confira em Financeiro → Caixas e bancos.' }); }
-    catch (e) { await salvarPedFin(o.id, { conta_erro: msgBling(e).slice(0, 500) }); toast('Conta não lançada: ' + msgBling(e)); } volta(); };
+    catch (e) { if (erroDeCliente(msgBling(e)) && await corrigirClienteETentar(o.pdv_id, msgBling(e), () => db.bling('contas_pedido', { pedido_id: o.id }).then(r => { salvarPedFin(o.id, { contas: r.contas, conta_erro: null }); toast('Conta a receber lançada no Bling'); }))) return; await salvarPedFin(o.id, { conta_erro: msgBling(e).slice(0, 500) }); toast('Conta não lançada: ' + msgBling(e)); } volta(); };
   if ($('#vpPago')) $('#vpPago').onclick = async () => { const port = await perguntarContaPago(o.condicao); if (!port) return volta(); $('#vpPago').disabled = true; $('#vpPago').textContent = 'Dando baixa…';
     try { const { r, falha } = await baixarNoBling(o.id, port), feita = (r.contas || []).some(c => c.ok && !c.boleto); toast(falha.length ? 'O Bling não aceitou a baixa: veja o aviso no pedido' : feita ? 'Pagamento baixado no Bling ✓ (aparece em Caixas e bancos)' : 'Nenhuma conta foi baixada: tente Marcar como pago de novo'); } catch (e) { await salvarPedFin(o.id, { pago_erro: msgBling(e).slice(0, 400) }); toast('Baixa não feita: ' + msgBling(e)); } volta(); };
   document.querySelectorAll('[data-cpy]').forEach(b => b.onclick = () => { navigator.clipboard?.writeText(b.dataset.cpy).then(() => toast('Link copiado')).catch(() => prompt('Copie o link', b.dataset.cpy)); });
