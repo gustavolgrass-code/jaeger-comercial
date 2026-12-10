@@ -478,15 +478,25 @@ async function gerarNfe(pedidoId: string, nfeId?: string, numero?: number) {
   if (id) { try { await chamar(`/nfe/${id}`, token); } catch { id = 0; } } // a nota rejeitada foi excluída no Bling: gera outra
   if (!id) { const ped = await pedidoBling(pedidoId);
     const r = await fetchB(`${API}/pedidos/vendas/${ped.bling_id}/gerar-nfe`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'enable-jwt': '1' } });
-    const j: any = await r.json().catch(() => ({})); if (!r.ok) throw new Error(`O Bling não gerou a nota (${r.status}): ${JSON.stringify(j?.error ?? j).slice(0, 600)}`);
-    id = Number(j?.data?.idNotaFiscal ?? j?.idNotaFiscal); if (!id) throw new Error('O Bling não devolveu o número da nota'); }
+    const j: any = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      // a venda já tem uma nota (rejeitada/pendente) ligada a ela: reaproveita essa nota em vez de gerar outra
+      if (/referenciada/i.test(JSON.stringify(j))) { const pv: any = (await chamar(`/pedidos/vendas/${ped.bling_id}`, token))?.data ?? {}; id = Number(pv.notaFiscal?.id) || 0; }
+      if (!id) throw new Error(`O Bling não gerou a nota (${r.status}): ${JSON.stringify(j?.error ?? j).slice(0, 600)}`);
+    } else { id = Number(j?.data?.idNotaFiscal ?? j?.idNotaFiscal); if (!id) throw new Error('O Bling não devolveu o número da nota'); } }
   // numeração: usa o número informado (ou o próximo da série) antes de transmitir
   const nota: any = (await chamar(`/nfe/${id}`, token))?.data ?? {};
   const alvo = Number(numero) || (await proximoNumeroNfe(token, nota.serie)).numero, atual = parseInt(String(nota.numero || '0'), 10) || 0;
-  if (alvo && alvo !== atual) {
-    const corpo: any = { ...nota, numero: String(alvo).padStart(6, '0') }; ['id', 'situacao', 'chaveAcesso', 'xml', 'linkDanfe', 'linkPDF'].forEach(k => delete corpo[k]);
+  // nota reaproveitada guarda o destinatário de quando foi gerada: atualiza com o cadastro atual do cliente no Bling (IE, CEP, endereço corrigidos depois)
+  let contatoNovo: any = null;
+  if (nota.contato?.id) { try { const c: any = (await chamar(`/contatos/${nota.contato.id}`, token))?.data; const g = c?.endereco?.geral || {};
+    if (c) { contatoNovo = { ...nota.contato, nome: c.nome || nota.contato.nome, tipoPessoa: c.tipo || nota.contato.tipoPessoa, numeroDocumento: c.numeroDocumento || nota.contato.numeroDocumento, ie: c.ie ?? nota.contato.ie, ...(c.indicadorIe ? { contribuinte: Number(c.indicadorIe) } : {}),
+      endereco: { ...(nota.contato.endereco || {}), ...(g.endereco ? { endereco: g.endereco } : {}), ...(g.numero ? { numero: g.numero } : {}), ...(g.complemento ? { complemento: g.complemento } : {}), ...(g.bairro ? { bairro: g.bairro } : {}), ...(g.cep ? { cep: g.cep } : {}), ...(g.municipio ? { municipio: g.municipio } : {}), ...(g.uf ? { uf: g.uf } : {}) } };
+      if (JSON.stringify(contatoNovo) === JSON.stringify(nota.contato)) contatoNovo = null; } } catch { /* segue com o destinatário da nota */ } }
+  if ((alvo && alvo !== atual) || contatoNovo) {
+    const corpo: any = { ...nota, numero: String(alvo || atual).padStart(6, '0'), ...(contatoNovo ? { contato: contatoNovo } : {}) }; ['id', 'situacao', 'chaveAcesso', 'xml', 'linkDanfe', 'linkPDF'].forEach(k => delete corpo[k]);
     const u = await enviarBling('PUT', `/nfe/${id}`, corpo, token);
-    if (!u.ok) throw new Error(`O Bling não aceitou o número ${alvo} na nota (${u.status}): ${u.txt}`);
+    if (!u.ok) throw new Error(`O Bling não aceitou atualizar a nota (número ${alvo}${contatoNovo ? ' e dados do cliente' : ''}) (${u.status}): ${u.txt}`);
   }
   const env = await enviarBling('POST', `/nfe/${id}/enviar`, {}, token);
   await new Promise(res => setTimeout(res, 1500));
