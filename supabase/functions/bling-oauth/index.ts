@@ -388,7 +388,9 @@ async function contasPedido(pedidoId: string) {
       const r = await enviarBling('POST', `/pedidos/vendas/${ped.bling_id}/lancar-contas`, {}, token);
       if (!r.ok && !/j[aá] existem contas|lan[cç]ad/i.test(r.txt)) throw new Error(`O Bling não lançou as contas: ${r.txt}`);
     }
-    lancou = true; await new Promise(res => setTimeout(res, 1200)); contas = await contasDoPedido(String(ped.bling_id), token, ped.criado_em, nfId);
+    lancou = true;
+    // o Bling demora alguns segundos para a conta recém-lançada aparecer na busca: tenta de novo até achar (até ~12 s)
+    for (const espera of [1500, 2500, 3500, 4500]) { await new Promise(res => setTimeout(res, espera)); contas = await contasDoPedido(String(ped.bling_id), token, ped.criado_em, nfId); if (contas.length) break; }
   }
   return { pedido: ped.numero, lancou, contas };
 }
@@ -405,6 +407,7 @@ async function baixarPedido(pedidoId: string) {
   const portadorDe = async (id: any) => { const n = nomeDe(id), k = Object.keys(port).find(x => semAc(n).startsWith(semAc(x))); if (k && port[k]) return Number(port[k]);
     if (/pix/i.test(n)) { if (blingConta == null) { try { const cs = ((await chamar('/contas-contabeis', token)) as any)?.data ?? []; blingConta = Number(cs.find((c: any) => /bling conta/i.test(c.descricao))?.id) || 0; } catch { blingConta = 0; } } return blingConta || null; }
     return null; };
+  if (!contas.length) throw new Error('O Bling lançou a conta a receber, mas ela ainda não apareceu para dar baixa. Toque em "Marcar como pago" de novo em alguns segundos.');
   const out: any[] = [];
   for (const c of contas) {
     if (![1, 3].includes(Number(c.situacao))) { out.push({ id: c.id, ok: true, ja: true }); continue; }
