@@ -4480,33 +4480,12 @@ async function buscarCxCat(ls, depois) { if (buscarCxCat.rodando) return;
   // o que o Bling não respondeu (limite de chamadas) tenta de novo até 3 vezes; depois disso aparece sem categoria
   ls.forEach(x => { const id = String(x.id); if (!(id in CXCAT) && (TENT_CX[id] || 0) >= 3) CXCAT[id] = null; });
   setTimeout(depois, ls.some(x => !(String(x.id) in CXCAT)) ? 3000 : 0); }
-// recebimentos de contas a receber (baixas): o Bling não manda esses lançamentos em /caixas (ficam em borderôs, que a integração
-// não lê). O app busca as contas recebidas no período pela data de recebimento e mostra cada uma na conta financeira em que caiu.
-// Bling Conta fica de fora (o extrato dele já traz o recebimento)
-async function recebimentosPeriodo(de, ate) {
-  const k = de + '|' + ate; FIN.rcbCache = FIN.rcbCache || {}; if (FIN.rcbCache[k] && !telaCaixas._forca) return FIN.rcbCache[k];
-  const dia = (d, n) => { const x = new Date(d + 'T12:00'); x.setDate(x.getDate() + n); return isoDe(x); };
-  const ler = async (a, b) => { const l = await finLer(`/contas/receber?situacoes[]=2&tipoFiltroData=R&dataInicial=${a}&dataFinal=${b}`, 5).catch(() => []); if (!l.length) return [];
-    if (a === b) return l.map(c => ({ ...c, _dia: a }));
-    const nd = Math.round((new Date(b + 'T12:00') - new Date(a + 'T12:00')) / DIA), meio = dia(a, Math.floor(nd / 2));
-    const [x, y] = await Promise.all([ler(a, meio), ler(dia(meio, 1), b)]); return [...x, ...y]; };
-  const ls = (await ler(de, ate > hojeISO() ? hojeISO() : ate)).filter(c => c.contaContabil?.id && !/bling conta/i.test(c.contaContabil.descricao || ''));
-  FIN.rcbCat = FIN.rcbCat || {};
-  const sem = ls.filter(c => !(c.id in FIN.rcbCat)); for (let i = 0; i < sem.length; i += 4) await Promise.all(sem.slice(i, i + 4).map(async c => { try { FIN.rcbCat[c.id] = (await finUm('/contas/receber/' + c.id))?.categoria?.id || null; } catch (e) { FIN.rcbCat[c.id] = null; } }));
-  const out = ls.map(c => ({ id: 'rcb' + c.id, _rcb: c.id, data: c._dia, valor: +c.valor, debCred: 'C', contaFinanceira: { id: c.contaContabil.id, descricao: c.contaContabil.descricao },
-    historico: `${c.origem?.numero ? 'Recebimento do pedido nº ' + c.origem.numero : 'Recebimento de conta'} · ${nomeContato(c.contato)}`, descricao: 'Recebimento (baixa de conta a receber)', ...(FIN.rcbCat[c.id] ? { categoria: { id: FIN.rcbCat[c.id] } } : {}), _num: c.origem?.numero || '' }));
-  FIN.rcbCache[k] = out; return out;
-}
 async function telaCaixas() {
   const F = FIN.cx = FIN.cx || aplicarPer({ per: 'mes', conta: '' });
   $('#main').innerHTML = `<section class="view on"><div class="dash pnl"><div class="loading">Lendo caixas e bancos no Bling…</div></div></section>`;
   const chaveCx = `${F.de}|${F.ate}|${F.conta}`; let ls;
   if (FIN.cxCache?.k === chaveCx && !telaCaixas._forca) ls = FIN.cxCache.ls;
   else { try { FIN.cats = null; buscarCxCat.catsTent = 0; await finCadastros(); ls = await finLer(`/caixas?dataInicial=${F.de}&dataFinal=${F.ate}${F.conta ? '&idContaFinanceira=' + F.conta : ''}`, 20); FIN.cxCache = { k: chaveCx, ls }; } catch (e) { return $('#main .dash').innerHTML = erroFin(e); } }
-  // + recebimentos (baixas) do período; se já existe um lançamento manual igual (mesma conta e valor, citando o pedido), não repete
-  try { const rc = await recebimentosPeriodo(F.de, F.ate), cid = x => String(x.contaFinanceira?.id ?? x.contaContabil?.id ?? '');
-    const novos = rc.filter(r => (!F.conta || String(r.contaFinanceira.id) === String(F.conta)) && !ls.some(x => cid(x) === String(r.contaFinanceira.id) && Math.abs(Math.abs(+x.valor) - r.valor) < 0.011 && r._num && new RegExp('\\b' + r._num + '\\b').test(String(x.observacoes || x.historico || ''))));
-    novos.forEach(r => { CXCAT[r.id] = r.categoria || null; }); ls = [...ls.filter(x => !String(x.id).startsWith('rcb')), ...novos]; } catch (e) { console.warn('recebimentos', e); }
   telaCaixas._forca = false; F.mov = F.mov || ''; F.q = F.q || '';
   // o Bling manda debCred (C = entrada, D = saída) e o valor já com sinal
   const sinal = x => { const t = String(x.debCred ?? x.debitoCredito ?? x.tipo ?? '').toUpperCase(); return t.startsWith('D') || t === '2' || t === 'S' || (!t && val(x.valor) < 0) ? -1 : 1; }, absV = x => Math.abs(val(x.valor));
