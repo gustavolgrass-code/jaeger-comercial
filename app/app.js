@@ -249,6 +249,7 @@ const ICO = {
 const ico = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" stroke-linejoin="miter">${ICO[k] || ''}</svg>`;
 const MENU = [{ g: 'CRM', lado: 'comercial', it: ['funil', 'mapa', 'agenda', 'carteira', 'contatos', 'abertura', 'pedidos', 'painel', 'uploads'] },
   { g: 'Reposição', lado: 'operacao', it: ['rota', 'reposicao', 'resumo'] }, { g: 'Estoque', lado: 'operacao', it: ['estoque'] }, { g: 'Financeiro', lado: 'comercial', it: ['fpainel', 'freceber', 'fpagar', 'fcaixa', 'fficha', 'ffat', 'fdia', 'fcomis'] }, { g: 'Ajustes', lado: 'comercial', it: ['regras'] }];
+const TABS = [['rota', 'Rota'], ['agenda', 'Tarefas'], ['abertura', 'Venda'], ['pedidos', 'Pedidos'], ['mais', 'Mais']];
 const nomeAba = k => (Object.values(ABAS).flat().find(([x]) => x === k) || [, k])[1];
 const grupoDe = k => MENU.find(m => m.it.includes(k));
 const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { } };
@@ -264,13 +265,18 @@ function montar() {
     <div class="sb-bot"><div class="sb-user" title="${esc(S.eu.nome)}"><span class="sb-av">${esc(ini)}</span><b>${esc(S.eu.nome)}</b><button id="bSair">Sair</button></div></div></div>
    <div class="sb-veu" id="sbVeu"></div>
    <div class="corpo"><div class="topo"><button class="sb-ic mob" id="sbMob" title="Menu">${ico('menu')}</button><span class="trilha" id="tTri"></span><h1 id="tTit"></h1><div class="tacoes" id="tAcoes"></div>
-    <div class="dir"><button class="sb-ic" id="bTema"></button></div></div><main id="main"></main></div></div>`;
+    <div class="dir"><button class="sb-ic" id="bTema"></button></div></div><main id="main"></main></div>
+   <nav class="tabbar" id="tabbar">${TABS.map(([k, n]) => `<button class="tab ${k === 'abertura' ? 'tabvenda' : ''}" data-tab="${k}">${k === 'abertura' ? `<span class="tabmais">${ico('abertura')}</span>` : ico(k === 'mais' ? 'menu' : k)}<span>${n}</span></button>`).join('')}</nav></div>`;
   aplicarTema(document.documentElement.dataset.tema || 'claro'); aplicarSb(document.documentElement.dataset.sb || 'aberta');
   $('#bTema').onclick = () => aplicarTema(document.documentElement.dataset.tema === 'escuro' ? 'claro' : 'escuro');
   $('#sbTog').onclick = () => aplicarSb(document.documentElement.dataset.sb === 'fechada' ? 'aberta' : 'fechada');
   const fechaMob = () => { $('#sb').classList.remove('aberta'); $('#sbVeu').classList.remove('on'); };
   $('#sbMob').onclick = () => { $('#sb').classList.add('aberta'); $('#sbVeu').classList.add('on'); };
   $('#sbVeu').onclick = fechaMob;
+  // celular: barra de abas embaixo (as telas mais usadas na rua); "Mais" abre o menu completo
+  $('#tabbar').onclick = e => { const b = e.target.closest('[data-tab]'); if (!b) return; const k = b.dataset.tab;
+    if (k === 'mais') { $('#sb').classList.add('aberta'); $('#sbVeu').classList.add('on'); return; }
+    fechaMob(); S.vendaVolta = null; S.repVolta = null; S.hist = []; irPara(k, true); };
   $('#nav').onclick = e => { const g = e.target.closest('.sb-g'); if (g) { const f = JSON.parse(lerG('jg-grupos') || '{}'); f[g.dataset.g] = !f[g.dataset.g]; guardar('jg-grupos', JSON.stringify(f)); return pintarMenu(); }
     const b = e.target.closest('.sb-it'); if (!b) return; fechaMob(); S.vendaVolta = null; S.repVolta = null; S.hist = []; irPara(b.dataset.a, true); };
   $('#bSair').onclick = async () => { await db.sair(); location.reload(); };
@@ -281,6 +287,7 @@ function pintarMenu() {
   $('#nav').innerHTML = MENU.map(m => `<button class="sb-g ${fech[m.g] && m.g !== ativo ? 'fech' : ''}" data-g="${m.g}"><span>${m.g}</span><span class="sb-car">${ico('seta')}</span></button>
     <div class="sb-grp" ${fech[m.g] && m.g !== ativo ? 'style="display:none"' : ''}>${m.it.map(k => `<button class="sb-it ${k === a ? 'on' : ''}" data-a="${k}" title="${esc(nomeAba(k))}">${ico(k)}<span class="sb-lbl">${esc(nomeAba(k))}</span></button>`).join('')}</div>`).join('');
   const g = grupoDe(a); if (g) lado = g.lado; $('#tAcoes').innerHTML = '';
+  const naTab = TABS.some(([k]) => k === a); document.querySelectorAll('#tabbar [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === a || (!naTab && b.dataset.tab === 'mais')));
   $('#tTri').textContent = g ? g.g : (lado === 'operacao' ? 'Reposição' : 'CRM');
   $('#tTit').textContent = a === 'carteiramet' ? 'Detalhes da carteira' : a === 'perfil' ? 'Perfil do negócio' : a === 'contato' ? 'Contato' : a === 'pedcli' ? 'Detalhes dos pedidos' : nomeAba(a);
 }
