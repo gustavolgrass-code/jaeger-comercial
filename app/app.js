@@ -5632,6 +5632,14 @@ function linkWhatsNF(o, n) {
   const nome = (ct.nome || '').split(' ')[0], txt = `Olá${nome ? ', ' + nome : ''}! Aqui é da Jaeger's Doces. Segue a nota fiscal nº ${n.numero || ''} do seu pedido nº ${o.bling_pedido_id || o.numero || ''} (${brl(+o.valor || 0)}):\n${n.linkDanfe || n.linkPDF}\n\nObrigado pela parceria!`;
   return `https://wa.me/${f}?text=${encodeURIComponent(txt)}`;
 }
+// mensagens prontas para copiar e colar no WhatsApp
+const valorBR = v => (+v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function msgNF(o, n) { return `Segue a nota fiscal nº ${parseInt(n.numero, 10) || n.numero || ''} do pedido nº ${o.bling_pedido_id || o.numero || ''} da Jaeger's Doces, no valor de R$ ${valorBR(n.valor || o.valor)}.\n\nObrigado! 🐶🍫`; }
+function msgBoleto(o, c) {
+  const p = S.pdvs.find(x => x.id === o.pdv_id) || {}, ct = S.contatos?.find(x => x.id === p.contato_id) || {}, nome = (ct.nome || '').trim().split(/\s+/)[0] || p.nome || '';
+  return `Olá, ${nome}! Tudo bem? 😊\n\nAqui é da Jaeger's Doces (Brownie do Mankey). Segue o boleto do seu pedido:\n\n🧾 Pedido nº ${o.bling_pedido_id || o.numero || ''}\n💰 Valor: R$ ${valorBR(c.valor)}\n📅 Vencimento: ${c.vencimento ? dstr(c.vencimento + 'T12:00') : ''}\n\n${c.linkBoleto || ''}\n\nSe preferir pagar por Pix, é só avisar que mandamos a chave.\nQualquer dúvida, estamos por aqui!\n\nObrigado pela parceria! 🐶🍫\nEquipe Jaeger's Doces`;
+}
+async function copiarTexto(t, ok) { try { await navigator.clipboard.writeText(t); } catch { const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); } toast(ok || 'Mensagem copiada ✓'); }
 // cliente que pede nota fiscal: fica guardado e vem marcado em todo Repor e venda
 const nfCliente = id => !!(S.base.regras.nf_clientes || {})[id];
 async function setNfCliente(id, on) { if (!id || nfCliente(id) === !!on) return; const t = { ...(S.base.regras.nf_clientes || {}) }; if (on) t[id] = true; else delete t[id]; S.base.regras.nf_clientes = t; await db.salvarRegra('nf_clientes', t).catch(() => { }); }
@@ -5641,8 +5649,8 @@ function blocoFinPedido(o) {
   const F = pedFin(o.id), n0 = F.nfe, n = n0 && ![4, 2].includes(+n0.situacao) ? n0 : null, temBol = /boleto/i.test(o.condicao || ''), bols = (F.contas || []).filter(c => c.linkBoleto);
   return `<div class="pfin"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
     <button class="btn" id="vpPdf">📄 Pedido em PDF</button>
-    ${n ? `<span class="fst" style="--c:${nfeOk(n) ? COR.bom : COR.aviso}">NF-e ${esc(n.numero || '')} · ${NFE_SIT[n.situacao] || 'enviada'}</span>${nfeOk(n) && (n.linkDanfe || n.linkPDF) ? `<a class="btn" href="${esc(n.linkDanfe || n.linkPDF)}" target="_blank" rel="noopener">📄 DANFE</a><button class="btn" id="vpWhats" data-link="${esc(linkWhatsNF(o, n))}">📲 Enviar NF por WhatsApp</button>` : ''}${!nfeOk(n) ? '<button class="btn" id="vpNfe">🧾 Emitir a nota de novo</button>' : ''}` : `<button class="btn" id="vpNfe">🧾 Gerar nota fiscal</button>${n0 ? `<small style="color:var(--mute)">tentativa anterior (nº ${esc(n0.numero || '')}) ${NFE_SIT[n0.situacao]?.toLowerCase() || ''}</small>` : ''}`}
-    ${temBol ? (bols.length ? bols.map((c, i) => `<a class="btn" href="${esc(c.linkBoleto)}" target="_blank" rel="noopener">💳 Boleto${bols.length > 1 ? ' ' + (i + 1) : ''} · ${brl(c.valor)}</a><button class="mini" data-cpy="${esc(c.linkBoleto)}">copiar link</button>`).join('') : '<button class="btn" id="vpBol">💳 Gerar boleto</button>') : ''}
+    ${n ? `<span class="fst" style="--c:${nfeOk(n) ? COR.bom : COR.aviso}">NF-e ${esc(n.numero || '')} · ${NFE_SIT[n.situacao] || 'enviada'}</span>${nfeOk(n) && (n.linkDanfe || n.linkPDF) ? `<a class="btn" href="${esc(n.linkDanfe || n.linkPDF)}" target="_blank" rel="noopener">📄 DANFE</a><button class="btn" id="vpCpNF">📋 Copiar mensagem da NF</button>` : ''}${!nfeOk(n) ? '<button class="btn" id="vpNfe">🧾 Emitir a nota de novo</button>' : ''}` : `<button class="btn" id="vpNfe">🧾 Gerar nota fiscal</button>${n0 ? `<small style="color:var(--mute)">tentativa anterior (nº ${esc(n0.numero || '')}) ${NFE_SIT[n0.situacao]?.toLowerCase() || ''}</small>` : ''}`}
+    ${temBol ? (bols.length ? bols.map((c, i) => `<a class="btn" href="${esc(c.linkBoleto)}" target="_blank" rel="noopener">💳 Boleto${bols.length > 1 ? ' ' + (i + 1) : ''} · ${brl(c.valor)}</a><button class="btn" data-cpbol="${i}">📋 Copiar mensagem do boleto</button>`).join('') : '<button class="btn" id="vpBol">💳 Gerar boleto</button>') : ''}
     ${F.pago ? `<span class="fst" style="--c:${COR.bom}">Pago · baixado no Bling${F.pago_em ? ' em ' + dstr(F.pago_em + 'T12:00') : ''}</span>${F.pix ? `<a class="btn" href="${esc(F.pix)}" target="_blank" rel="noopener">QR Code Pix</a>` : ''}` : /^(pix|dinheiro|cart)/i.test(o.condicao || '') || (o.condicao || '').includes('+') ? '<button class="btn" id="vpPago">✅ Marcar como pago</button>' : ''}
     ${!F.pago && !(F.contas || []).length ? '<button class="btn" id="vpConta">📥 Lançar conta a receber</button>' : ''}
    </div>${F.conta_erro ? `<small style="color:var(--t-bad);display:block;margin-top:6px">${esc(F.conta_erro)}</small>` : ''}${F.pago_erro ? `<small style="color:var(--t-bad);display:block;margin-top:6px">Pagamento não baixado no Bling: ${esc(F.pago_erro)}</small>` : ''}${n?.erro ? `<small style="color:var(--t-bad);display:block;margin-top:6px">${esc(n.erro)}</small>` : ''}</div>`;
@@ -5651,6 +5659,8 @@ function ligarFinPedido(o, p) {
   const volta = () => verPedido(o.id, p);
   if ($('#vpPdf')) $('#vpPdf').onclick = e => baixarPedidoPDF(o.id, p, e.currentTarget);
   // enviar a NF: no celular compartilha o PDF da nota direto (escolhe o WhatsApp); no computador baixa o PDF e abre o WhatsApp com a mensagem
+  if ($('#vpCpNF')) $('#vpCpNF').onclick = () => copiarTexto(msgNF(o, pedFin(o.id).nfe), 'Mensagem da nota copiada: cole no WhatsApp ✓');
+  document.querySelectorAll('[data-cpbol]').forEach(b => b.onclick = () => { const c = (pedFin(o.id).contas || []).filter(x => x.linkBoleto)[+b.dataset.cpbol]; if (c) copiarTexto(msgBoleto(o, c), 'Mensagem do boleto copiada: cole no WhatsApp ✓'); });
   if ($('#vpWhats')) $('#vpWhats').onclick = async e => { const b = e.currentTarget, link = b.dataset.link, n = pedFin(o.id).nfe, txt = decodeURIComponent(link.split('text=')[1] || '').replace(/\n.*https?:\/\/\S+/, '');
     b.disabled = true; b.textContent = 'Preparando o PDF…';
     try { const r = await db.bling('nfe_pdf', { nfe_id: n.id }), bin = atob(r.base64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
