@@ -805,3 +805,26 @@ section:fullscreen #mapa{height:100vh}
  aside{max-width:none;padding-bottom:env(safe-area-inset-bottom)}
 }
 @keyframes sobe{from{transform:translateY(40px);opacity:.4}to{transform:none;opacity:1}}
+/* celular: tabelas largas viram cartões (um por linha), rolando só para baixo */
+@media (max-width:820px){
+ .tablewrap{padding:12px}
+ .tablewrap .toolbar>input,.tablewrap #q{width:100%!important;flex:1 1 100%}
+ .toolbar .msbtn{min-width:0;flex:1 1 45%}
+ .panel:has(> table.tcard),.panel:has(> div > table.tcard){overflow:visible}
+ table.tcard{display:block;background:none;border-radius:0;overflow:visible;font-size:14px}
+ table.tcard tbody,table.tcard thead{display:block}
+ table.tcard tr.tcab,table.tcard thead tr{display:none}
+ table.tcard tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:0 0 10px}
+ .panel table.tcard tr{background:var(--sand)}
+ table.tcard td{display:block;border:0;padding:0;text-align:left;background:none!important;white-space:normal!important;min-width:0;overflow-wrap:anywhere;font-size:14px}
+ table.tcard td::before{content:attr(data-lb);display:block;color:var(--mute);font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.03em;margin-bottom:2px}
+ table.tcard td[data-lb=""]::before{display:none}
+ table.tcard td:first-child{grid-column:1/-1;font-size:16px;font-weight:600;padding:0 0 8px;border-bottom:1px solid var(--line)}
+ table.tcard td:first-child::before{display:none}
+ table.tcard td:empty,table.tcard td.tvazio{display:none}
+ table.tcard td:last-child:not(:first-child) .btn,table.tcard td .mini{margin-top:2px}
+ table.tcard tr.tsolo td{border:0;padding:0;margin:0;grid-column:1/-1}
+ table.tcard tr.tsolo{background:none;border:0;padding:4px 2px;font-weight:700}
+}
+.sócel{display:none}
+@media (max-width:820px){.sócel{display:block;flex:1 1 100%}}

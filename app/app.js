@@ -317,6 +317,22 @@ function irPara(a, semHist) {
   restaurarRola(chaveRola(a, S.histEnt));
 }
 window.irPara = irPara;
+// celular: tabela larga (4+ colunas) vira uma lista de cartões, um por linha, com o nome de cada coluna ao lado do valor;
+// assim se rola só para baixo. Tabelas de digitar (com campos) e grades de números pequenas ficam como estão
+const ehCel = () => matchMedia('(max-width:820px)').matches;
+function tabelasEmCartoes(raiz) {
+  if (!raiz || !ehCel()) return;
+  raiz.querySelectorAll('table:not(.tcard):not(.coh):not(.bo):not(.sem-cartao)').forEach(t => {
+    if (t.querySelector('input:not([type=checkbox]),select,textarea')) return;
+    const linhas = [...t.rows], cab = linhas.find(r => r.querySelector('th') && !r.querySelector('td')); if (!cab) return;
+    const nomes = []; [...cab.cells].forEach(c => { for (let i = 0; i < (c.colSpan || 1); i++) nomes.push(c.textContent.replace(/[↑↓▲▼]/g, '').trim()); });
+    if (nomes.length < 4) return;
+    t.classList.add('tcard'); cab.classList.add('tcab');
+    linhas.forEach(r => { if (r === cab) return; let i = 0; [...r.cells].forEach(c => { if (!c.dataset.lb) c.dataset.lb = nomes[i] || ''; c.classList.toggle('tvazio', /^[—–-]?$/.test(c.textContent.trim()) && !c.querySelector('button,a,img,svg,i')); i += c.colSpan || 1; }); if (r.cells.length === 1) r.classList.add('tsolo'); });
+  });
+}
+let _tcT = null; new MutationObserver(() => { clearTimeout(_tcT); _tcT = setTimeout(() => { tabelasEmCartoes(document.getElementById('main')); tabelasEmCartoes(document.getElementById('modalBox')); }, 60); })
+  .observe(document.body, { childList: true, subtree: true });
 // texto do botão Voltar: diz para onde vai (ex.: "← Almeida 68" quando veio do perfil do negócio)
 function rotuloVoltar(padrao) { const t = S.hist[S.hist.length - 1];
   if (!t) return padrao;
@@ -1542,17 +1558,19 @@ function msLigar(id, set, todos, plural, nomeDe, aoMudar, atalhos = {}) {
 function telaCarteira() {
   const FC = S.fil.cartMs = S.fil.cartMs || { et: new Set(), pr: new Set() };
   const RP = {}; let RU = S.rupCache || {};
-  $('#main').innerHTML = `<section class="view on"><div class="tablewrap"><div class="toolbar"><input id="q" placeholder="Buscar PDV…" style="width:240px">${msHtml('tEt', ETAPAS.map(e => ({ k: e.k, n: e.n, c: e.c })), [['todas', 'Todas'], ['carteira', 'Carteira'], ['prosp', 'Prospecção']])}${msHtml('tPr', [...Object.entries(PRIOR).map(([k, x]) => ({ k, n: 'Reativar · ' + x.n })), { k: '-', n: 'Sem prioridade definida' }], [['todas', 'Todas']])}<span id="tN" style="color:var(--mute)"></span><button class="btn pri" id="tNovo" style="margin-left:auto">+ Novo negócio</button></div><table id="tbl"></table></div></section>`;
+  $('#main').innerHTML = `<section class="view on"><div class="tablewrap"><div class="toolbar"><input id="q" placeholder="Buscar PDV…" style="width:240px">${msHtml('tEt', ETAPAS.map(e => ({ k: e.k, n: e.n, c: e.c })), [['todas', 'Todas'], ['carteira', 'Carteira'], ['prosp', 'Prospecção']])}${msHtml('tPr', [...Object.entries(PRIOR).map(([k, x]) => ({ k, n: 'Reativar · ' + x.n })), { k: '-', n: 'Sem prioridade definida' }], [['todas', 'Todas']])}<select id="tOrd" class="sócel" title="Ordenar"></select><span id="tN" style="color:var(--mute)"></span><button class="btn pri" id="tNovo" style="margin-left:auto">+ Novo negócio</button></div><table id="tbl"></table></div></section>`;
   const cols = [['nome', 'PDV'], ['regiao', 'Região'], ['canal', 'Canal'], ['etapa', 'Etapa'], ['classe', 'Classe'], ['potencial', 'Potencial'], ['so', 'Sell-out médio'], ['rup', 'Ruptura'], ['ultima_compra', 'Última compra'], ['proxima_reposicao', 'Próx. reposição'], ['pr', 'Reativar']];
   const desenhaT = () => {
     const q = $('#q').value.toLowerCase(), et = FC.et, pr = FC.pr;
     let ds = S.pdvs.filter(p => (!et.size || et.has(p.etapa)) && (!pr.size || (pr.has('-') && !(REATIVAR.includes(p.etapa) && p.prioridade_reativacao)) || (REATIVAR.includes(p.etapa) && pr.has(p.prioridade_reativacao))) && (!q || p.nome.toLowerCase().includes(q))).map(p => { const s = (S.sellouts[p.id] || []).slice(-6), rp = RP[p.id]; return { ...p, so: s.length ? s.reduce((a, x) => a + x.sellout, 0) / s.length : rp ? rp.un / rp.n : null, soPed: !s.length && !!rp, ultima_compra: rp?.ult || null, rup: RU[p.id] ? RU[p.id].r : null, rupI: RU[p.id], pr: REATIVAR.includes(p.etapa) ? PRIOR[p.prioridade_reativacao]?.v || 0 : 0 }; });
     ds.sort((a, b) => { const nul = ord.k === 'rup' ? -1 : '', x = a[ord.k] ?? nul, y = b[ord.k] ?? nul; return (x > y ? 1 : x < y ? -1 : 0) * ord.d; });
     $('#tN').textContent = ds.length + ' pontos';
+    $('#tOrd').innerHTML = cols.flatMap(([k, n]) => [[k, 1, n + ' ↑'], [k, -1, n + ' ↓']]).map(([k, d, n]) => `<option value="${k}|${d}" ${ord.k === k && ord.d === d ? 'selected' : ''}>Ordenar: ${esc(n)}</option>`).join('');
     $('#tbl').innerHTML = `<tr>${cols.map(([k, n]) => `<th data-k="${k}">${n}${ord.k === k ? (ord.d > 0 ? ' ↑' : ' ↓') : ''}</th>`).join('')}</tr>` + ds.map(p => `<tr data-id="${p.id}" style="cursor:pointer"><td><b>${esc(p.nome)}</b></td><td>${p.regiao || '—'}</td><td>${esc(p.canal || '')}</td><td><i class="dot" style="background:${etapa(p.etapa).c}"></i> ${etapa(p.etapa).n}</td><td>${p.classe || '—'}</td><td>${'★'.repeat(p.potencial || 0)}</td><td ${p.soPed ? 'title="Média de unidades por pedido (Bling)"' : ''}>${p.so === null ? '—' : Math.round(p.so) + ' un.' + (p.soPed ? '<small style="color:var(--mute)"> /pedido</small>' : '')}</td><td title="${p.rupI ? `${p.rupI.z} de ${p.rupI.n} sabores zerados nas ${p.rupI.vis} últimas contagens` : 'sem contagens'}">${p.rup == null ? '—' : `<span style="color:${p.rup === 0 ? 'var(--t-ok)' : p.rup <= 0.2 ? 'var(--car-d)' : 'var(--t-bad)'};font-weight:600">${Math.round(p.rup * 100)}%</span>`}</td><td>${p.ultima_compra ? dataLonga(p.ultima_compra) + `<br><small style="color:var(--mute)">há ${Math.floor((Date.now() - new Date(p.ultima_compra)) / DIA)} dias</small>` : '—'}</td><td>${p.proxima_reposicao || agendadoRota(p) ? proxRepTxt(p) : '—'}</td><td>${seloPrior(p).replace('Reativar · ', '') || '—'}</td></tr>`).join('');
     $('#tbl').querySelectorAll('th').forEach(th => th.onclick = () => { ord = { k: th.dataset.k, d: ord.k === th.dataset.k ? -ord.d : 1 }; desenhaT(); });
     $('#tbl').querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => abrirPerfil(tr.dataset.id));
   };
+  $('#tOrd').onchange = () => { const [k, d] = $('#tOrd').value.split('|'); ord = { k, d: +d }; desenhaT(); };
   manter('carteira', ['q']);
   $('#tNovo').onclick = () => abrirCadastro(null, ETAPAS_CAD.includes(FC.et.size === 1 ? [...FC.et][0] : '') ? [...FC.et][0] : 'visitado');
   msLigar('tEt', FC.et, 'Todas as etapas', 'etapas', k => etapa(k).n, desenhaT, { todas: [], carteira: CART, prosp: PROSP });
