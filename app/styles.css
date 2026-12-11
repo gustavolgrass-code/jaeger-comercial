@@ -843,3 +843,10 @@ section:fullscreen #mapa{height:100vh}
  .pf-res .kv{grid-template-columns:1fr 1fr!important}
  .pf-cont .row .btn{flex:1 1 auto}
 }
+/* celular: consignados e pedidos em caixas bem separadas */
+@media (max-width:820px){
+ .pd-cons{border-color:#C9A46A;background:linear-gradient(var(--card),var(--card)) padding-box}
+ .pd-cons table.tcard tr{border-left:4px solid #C9A46A}
+ .pd-peds{margin-top:10px}
+ .pd-cons h3,.pd-peds h3{font-size:15px}
+}
