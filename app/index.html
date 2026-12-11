@@ -26,6 +26,11 @@ try{var t=localStorage.getItem('jg-tema')||(matchMedia('(prefers-color-scheme: d
 <script type="module" src="app.js"></script>
 <script>if('serviceWorker' in navigator)addEventListener('load',function(){navigator.serviceWorker.register('/sw.js').catch(function(){})});
 /* app instalado na tela de início: marca para o CSS (barra de abas e áreas do entalhe) */
-if(matchMedia('(display-mode: standalone)').matches||navigator.standalone)document.documentElement.classList.add('instalado');</script>
+if(matchMedia('(display-mode: standalone)').matches||navigator.standalone)document.documentElement.classList.add('instalado');
+/* app instalado não recarrega sozinho: ao voltar para ele, confere se saiu versão nova (etag do app.js) e recarrega */
+(function(){var v=null;function ver(){return fetch('/app.js',{method:'HEAD',cache:'no-store'}).then(function(r){return r.headers.get('etag')||r.headers.get('last-modified')}).catch(function(){return null})}
+ver().then(function(e){v=e});
+document.addEventListener('visibilitychange',function(){if(document.visibilityState!=='visible')return;ver().then(function(e){if(e&&v&&e!==v&&!document.querySelector('.modal.on')){location.reload()}else if(e)v=v||e})});
+window.atualizarApp=function(){var f=function(){location.reload()};if(window.caches)caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x)}))}).then(f,f);else f()};})();</script>
 </body>
 </html>

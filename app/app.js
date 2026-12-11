@@ -273,6 +273,8 @@ function montar() {
   const fechaMob = () => { $('#sb').classList.remove('aberta'); $('#sbVeu').classList.remove('on'); };
   $('#sbMob').onclick = () => { $('#sb').classList.add('aberta'); $('#sbVeu').classList.add('on'); };
   $('#sbVeu').onclick = fechaMob;
+  if (!$('#sbAtualizar') && $('#sb')) $('#sb').insertAdjacentHTML('beforeend', `<button class="sb-it" id="sbAtualizar" style="margin:6px 10px 10px;opacity:.85">↻ <span>Atualizar o app</span></button>`);
+  if ($('#sbAtualizar')) $('#sbAtualizar').onclick = () => { toast('Atualizando…'); (window.atualizarApp || (() => location.reload()))(); };
   // celular: barra de abas embaixo (as telas mais usadas na rua); "Mais" abre o menu completo
   $('#tabbar').onclick = e => { const b = e.target.closest('[data-tab]'); if (!b) return; const k = b.dataset.tab;
     if (k === 'mais') { $('#sb').classList.add('aberta'); $('#sbVeu').classList.add('on'); return; }
