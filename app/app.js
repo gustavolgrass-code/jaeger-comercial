@@ -5542,6 +5542,7 @@ async function dadosPedidoPDF(id, p) {
       if (Math.abs((+b.total || 0) - (+o.valor || 0)) > 0.009) toast(`Atenção: no Bling este pedido está com ${brl(+b.total || 0)}, no app ${brl(+o.valor || 0)}. O PDF saiu com o valor do app; atualize o pedido no Bling.`);
     } catch (e) { console.warn('PDF: dados do Bling', e); }
   }
+  vendedor = S.base.regras.pdf_vendedor || 'Gustavo'; // PDF do pedido sai sempre com o nome do Gustavo como vendedor (o vendedor do Bling pode ser outro)
   return { E, numero, data, prevista: data, vendedor, cli, itens: [...itens, ...bon], sub, desc: Math.max(0, sub + frete - +o.valor), frete, total: +o.valor,
     parcelas: pags.map(x => ({ venc: x.vencimento, forma: String(x.forma || '').replace(/\s*-\s*Bling Conta/i, ''), valor: +x.valor, obs: '' })), obs: o.observacao || '', pago: !!F.pago, nfe: F.nfe };
 }
