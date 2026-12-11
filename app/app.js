@@ -921,6 +921,10 @@ function painel() {
   ligarComentario(() => painel());
   s.querySelectorAll('[data-rev]').forEach(b => b.onclick = () => revisar(p, b.dataset.rev));
 }
+// depois de salvar CNPJ/IE/endereço: cria ou completa o cliente no Bling (para pedido e nota saírem sem ir ao Bling)
+function sincronizarNoBling(id, avisar = true) { const p = S.pdvs.find(x => x.id === id); if (!p || !cnpjValido(p.cnpj)) return Promise.resolve();
+  return db.bling('sincronizar_cliente', { pdv_id: id }).then(r => { if (avisar && r?.mudou !== false) toast(r?.criado ? 'Cliente criado no Bling com os dados fiscais ✓' : 'Cliente atualizado no Bling ✓'); })
+    .catch(e => { if (!/desconhecida|unknown/i.test(e.message)) toast('Bling: cliente não atualizado: ' + msgBling(e)); }); }
 async function atualizarUm(id) { const n = await db.carregarPdv(id); estimarUm(n); const i = S.pdvs.findIndex(x => x.id === id); if (i >= 0) S.pdvs[i] = n; else S.pdvs.push(n); if (S.aba === 'mapa' && !S.prosp) { desenhar(); painel(); } }
 async function salvarPdv(id, patch, msg) { try { await db.atualizarPdv(id, patch); await atualizarUm(id); toast(msg); if (S.aba !== 'mapa') irPara(S.aba); } catch (e) { erro(e); } }
 async function revisar(p, acao) {
@@ -951,6 +955,25 @@ function abrirCadastro(loc, etapaIni) {
   <label>Observação</label><textarea id="cObs" rows="2" placeholder="Quem decide, espaço no caixa…"></textarea>
   <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="cSalvar">Salvar no funil</button></div>`);
   ligarCanal('cCanal'); ligarEmpresa('c', 'cNome'); ligarJanela('cj');
+  // CNPJ buscado: oferece o endereço da Receita como localização (o ponto pode ser outra loja da rede, longe de onde você está)
+  let endCnpj = null, usouCnpj = false;
+  const capC = x => String(x || '').toLowerCase().replace(/(^|\s)\S/g, m => m.toUpperCase());
+  const usarEndCnpj = async () => { if (!endCnpj) return; const e = endCnpj; msg('Localizando o endereço do CNPJ…', true);
+    let g = await geocodificar(`${e.rua}${e.num ? ', ' + e.num : ''} - ${e.bairro || ''} - ${e.cidade}/${e.uf}`).catch(() => null);
+    if ((!g || g.precisao === 'cidade') && e.cep) g = (await geocodificar(`${e.cep} - ${e.cidade}/${e.uf}`).catch(() => null)) || g;
+    if (!g) return msg('Não achei o endereço do CNPJ no mapa. Use "Marcar no mapa" ou o link do Google.', false);
+    pos = [g.lng, g.lat]; posGps = false; usouCnpj = true; rua = e.rua + (e.num ? ', ' + e.num : ''); $('#cEnd').value = rua; $('#cBairro').value = e.bairro || g.bairro || ''; $('#cCidade').value = e.cidade || g.cidade || '';
+    const z = regiaoDe(g.lng, g.lat); msg(`🏢 Localização pelo endereço do CNPJ${g.precisao === 'exata' ? '' : ' (aproximada: confira o pino depois)'}: ${esc(rua)} · ${esc(e.bairro || '')} · ${esc(e.cidade)}/${esc(e.uf)} · região ${z ? z + ' · ' + esc(regNome(z)) : '—'}`, true); $('#cEndCnpj')?.remove(); };
+  document.removeEventListener('cnpj-encontrado', window._cadCnpj);
+  window._cadCnpj = e => { const j = e.detail; if (j._pre !== 'c' || !$('#cNome')) return;
+    const r0 = [j.descricao_tipo_de_logradouro, j.logradouro].filter(Boolean).join(' ').trim(); if (!r0 || !j.municipio) return;
+    endCnpj = { rua: abreviarRua(r0), num: j.numero && !/^s\/?n$/i.test(j.numero) ? String(j.numero) : '', bairro: capC(j.bairro), cidade: capC(j.municipio), uf: j.uf || 'RS', cep: soDig(j.cep).length === 8 ? soDig(j.cep).replace(/^(\d{5})(\d{3})$/, '$1-$2') : '' };
+    const txt = `${endCnpj.rua}${endCnpj.num ? ', ' + endCnpj.num : ''} · ${endCnpj.bairro} · ${endCnpj.cidade}/${endCnpj.uf}${endCnpj.cep ? ' · ' + endCnpj.cep : ''}`;
+    $('#cEndCnpj')?.remove();
+    if (!pos) { usarEndCnpj(); return; }
+    $('#cLocBox').insertAdjacentHTML('afterend', `<div id="cEndCnpj" class="esteira" style="margin-top:8px"><div>🏢 <b>Endereço do CNPJ:</b> ${esc(txt)}</div><div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap"><button class="btn pri" id="cUsaCnpj" type="button">Usar este endereço</button><button class="btn" id="cMantem" type="button">Manter a localização atual</button></div></div>`);
+    $('#cUsaCnpj').onclick = usarEndCnpj; $('#cMantem').onclick = () => { usouCnpj = false; $('#cEndCnpj').remove(); msg('📍 O pino fica na localização atual; o endereço do cadastro (e da nota) é o do CNPJ.', true); }; };
+  document.addEventListener('cnpj-encontrado', window._cadCnpj);
   // consumidor final: esconde o que é de ponto de venda; salvar já abre a venda
   const ehCF = () => $('#cCF').checked;
   $('#cCF').onchange = () => { const cf = ehCF(); $('#cLocBox').hidden = cf; $('#cPjBox').hidden = cf; $('#cPjBox2').hidden = cf; $('#cCpfBox').hidden = !cf; $('#cNomeL').textContent = cf ? 'Nome do cliente' : 'Nome fantasia'; $('#cSalvar').textContent = cf ? 'Salvar e gerar a venda' : 'Salvar no funil'; };
@@ -994,11 +1017,12 @@ function abrirCadastro(loc, etapaIni) {
     if (dup && !$('#cSalvar').dataset.forca) { msg(`Já existe <b>${esc(dup.nome)}</b> (${etapa(dup.etapa).n}) nesse lugar ou com esse nome. <a href="#" id="cAbrirDup">Abrir o perfil dele</a> ou toque em Salvar de novo para cadastrar mesmo assim.`, false); $('#cAbrirDup').onclick = e => { e.preventDefault(); fecharModal(); abrirPerfil(dup.id); }; $('#cSalvar').dataset.forca = 1; return; }
     $('#cSalvar').disabled = true;
     try {
+      if (endCnpj) { rua = endCnpj.rua + ', ' + (endCnpj.num || 'S/N'); $('#cBairro').value = endCnpj.bairro || $('#cBairro').value; $('#cCidade').value = endCnpj.cidade || $('#cCidade').value; } // o endereço da nota é o do CNPJ; o pino fica onde você escolheu
       const cidade = $('#cCidade').value.trim() || null;
       const contato_id = await contatoDoForm(nome);
       const etC = $('#cEt').value || 'mapeado'; S.cadEtapa = null;
-      const n = await db.criarPdv({ contato_id, etapa: etC, ...(etC === 'avaliacao' ? { avaliacao_inicio: hojeISO() } : {}), geo_precisao: 'exata', nome, ...lerEmpresa('c'), canal: lerCanal('cCanal'), endereco: rua || $('#cEnd').value.trim() || null, bairro: $('#cBairro').value.trim() || null, cidade, lng: pos[0], lat: pos[1], ...(linkG ? { link_maps: linkG } : {}), regiao: await garantirRegiao(pos[0], pos[1], cidade), potencial: +$('#cPot').value, observacao: $('#cObs').value.trim() || null, melhor_horario: $('#cHor').value.trim() || null, ...lerJanela('cj'), origem: $('#cLink').value ? 'link_maps' : 'manual', link_maps: $('#cLink').value.trim() || null, criado_por: S.eu.id });
-      fecharModal(); await atualizarUm(n.id); await garantirCep(n.id).catch(() => { }); S.sel = n.id; if (S.aba === 'mapa') { desenhar(); painel(); } if (S.aba === 'abertura') { S.abPdv = n.id; telaAbertura(); } if (S.aba === 'carteira') telaCarteira(); toast(nome + ' entrou no funil como ' + etapa(etC).n);
+      const n = await db.criarPdv({ contato_id, etapa: etC, ...(etC === 'avaliacao' ? { avaliacao_inicio: hojeISO() } : {}), geo_precisao: 'exata', nome, ...lerEmpresa('c'), ...(endCnpj ? { numero: endCnpj.num || 'S/N', uf: endCnpj.uf, ...(endCnpj.cep ? { cep: endCnpj.cep } : {}) } : {}), canal: lerCanal('cCanal'), endereco: rua || $('#cEnd').value.trim() || null, bairro: $('#cBairro').value.trim() || null, cidade, lng: pos[0], lat: pos[1], ...(linkG ? { link_maps: linkG } : {}), regiao: await garantirRegiao(pos[0], pos[1], cidade), potencial: +$('#cPot').value, observacao: $('#cObs').value.trim() || null, melhor_horario: $('#cHor').value.trim() || null, ...lerJanela('cj'), origem: $('#cLink').value ? 'link_maps' : 'manual', link_maps: $('#cLink').value.trim() || null, criado_por: S.eu.id });
+      fecharModal(); await atualizarUm(n.id); await garantirCep(n.id).catch(() => { }); sincronizarNoBling(n.id); S.sel = n.id; if (S.aba === 'mapa') { desenhar(); painel(); } if (S.aba === 'abertura') { S.abPdv = n.id; telaAbertura(); } if (S.aba === 'carteira') telaCarteira(); toast(nome + ' entrou no funil como ' + etapa(etC).n);
     } catch (e) { erro(e); $('#cSalvar').disabled = false; }
   };
   // consumidor final: só o nome é obrigatório; sem localização não aparece no mapa, mas vende e vai para o Bling
@@ -3522,19 +3546,30 @@ function ligarCanal(id) { const s = $('#' + id); if (s) s.onchange = () => { $('
 const lerCanal = id => $('#' + id).value === 'Outro' ? ($('#' + id + 'Outro').value.trim() || 'Outro') : $('#' + id).value;
 const campoPot = (id, v = 3) => `<select id="${id}">${[1, 2, 3, 4, 5].map(x => `<option ${x === (v || 3) ? 'selected' : ''}>${x}</option>`).join('')}</select>`;
 function campoEmpresa(pre, p = {}) {
-  return `<div class="row"><div style="flex:1"><label>CNPJ</label><div class="row" style="gap:6px"><input id="${pre}Cnpj" inputmode="numeric" value="${esc(p.cnpj || '')}" style="flex:1"><button class="btn" type="button" id="${pre}BuscaCnpj" title="Preencher pelo CNPJ">Buscar</button></div></div><div style="flex:1"><label>Razão social</label><input id="${pre}Razao" value="${esc(p.razao_social || '')}"></div></div>`;
+  return `<div class="row"><div style="flex:1"><label>CNPJ</label><div class="row" style="gap:6px"><input id="${pre}Cnpj" inputmode="numeric" value="${esc(p.cnpj || '')}" style="flex:1"><button class="btn" type="button" id="${pre}BuscaCnpj" title="Preencher pelo CNPJ">Buscar</button></div></div><div style="flex:1"><label>Razão social</label><input id="${pre}Razao" value="${esc(p.razao_social || '')}"></div></div>
+   <div class="row"><div style="flex:1"><label>Inscrição estadual</label><input id="${pre}Ie" inputmode="numeric" value="${esc(p.ie || '')}" placeholder="vem do CNPJ"></div>
+    <div style="flex:1"><label>Contribuinte do ICMS</label><select id="${pre}Contrib"><option value="">—</option><option value="1" ${+p.contribuinte_icms === 1 ? 'selected' : ''}>Sim (tem IE)</option><option value="2" ${+p.contribuinte_icms === 2 ? 'selected' : ''}>Isento</option><option value="9" ${+p.contribuinte_icms === 9 ? 'selected' : ''}>Não contribuinte</option></select></div></div>
+   <small id="${pre}Fisc" style="display:block;color:var(--mute);margin-top:4px">${p.regime_tributario ? 'Regime: <b>' + esc(p.regime_tributario) + '</b>' : ''}</small><input type="hidden" id="${pre}Regime" value="${esc(p.regime_tributario || '')}">`;
 }
 function ligarEmpresa(pre, nomeId) {
   const b = $('#' + pre + 'BuscaCnpj'); if (!b) return;
   b.onclick = async () => { const c = soDig($('#' + pre + 'Cnpj').value); if (c.length !== 14) return toast('CNPJ precisa ter 14 números');
     b.disabled = true; b.textContent = '…';
-    try { const r = await fetch('https://brasilapi.com.br/api/cnpj/v1/' + c); if (!r.ok) throw new Error('CNPJ não encontrado'); const j = await r.json();
+    try {
+      // Receita + inscrição estadual (pelo servidor); se o servidor ainda não tiver essa ação, só a Receita (BrasilAPI), sem IE
+      let j = null; try { j = await db.bling('consultar_cnpj', { cnpj: c }); } catch (e) { if (!/desconhecida|unknown/i.test(e.message)) console.warn(e); }
+      if (!j) { const r = await fetch('https://brasilapi.com.br/api/cnpj/v1/' + c); if (!r.ok) throw new Error('CNPJ não encontrado'); j = await r.json(); j.regime_tributario = j.opcao_pelo_mei ? 'MEI' : j.opcao_pelo_simples ? 'Simples Nacional' : 'Regime normal'; }
       $('#' + pre + 'Razao').value = j.razao_social || ''; if (nomeId && !$('#' + nomeId).value) $('#' + nomeId).value = j.nome_fantasia || j.razao_social || '';
-      document.dispatchEvent(new CustomEvent('cnpj-encontrado', { detail: j }));
-      toast('Dados do CNPJ preenchidos' + (j.descricao_situacao_cadastral && j.descricao_situacao_cadastral !== 'ATIVA' ? ' · situação: ' + j.descricao_situacao_cadastral : '')); }
+      if ($('#' + pre + 'Ie')) { $('#' + pre + 'Ie').value = j.ie || ''; if (j.contribuinte_icms) $('#' + pre + 'Contrib').value = String(j.contribuinte_icms); $('#' + pre + 'Regime').value = j.regime_tributario || '';
+        $('#' + pre + 'Fisc').innerHTML = [j.regime_tributario && 'Regime: <b>' + esc(j.regime_tributario) + '</b>', j.ie ? `IE <b>${esc(j.ie)}</b> ativa → contribuinte do ICMS` : j.ie_situacao === 'inativa' ? '⚠️ IE inativa → não contribuinte' : j.ie_situacao === 'sem IE' ? 'Sem inscrição estadual → não contribuinte' : 'IE não consultada: confira no Sintegra', j.atividade && esc(j.atividade)].filter(Boolean).join(' · '); }
+      document.dispatchEvent(new CustomEvent('cnpj-encontrado', { detail: { ...j, _pre: pre } }));
+      toast('Dados do CNPJ preenchidos' + (j.descricao_situacao_cadastral && !/ATIVA/i.test(j.descricao_situacao_cadastral) ? ' · situação: ' + j.descricao_situacao_cadastral : '')); }
     catch (e) { toast(e.message); } b.disabled = false; b.textContent = 'Buscar'; };
 }
-const lerEmpresa = pre => ({ cnpj: soDig($('#' + pre + 'Cnpj').value) || null, razao_social: $('#' + pre + 'Razao').value.trim() || null });
+const lerEmpresa = pre => { const o = { cnpj: soDig($('#' + pre + 'Cnpj').value) || null, razao_social: $('#' + pre + 'Razao').value.trim() || null };
+  // dados fiscais só entram se preenchidos (sem o 037_dados_fiscais.sql as colunas não existem)
+  const ie = $('#' + pre + 'Ie') ? soDig($('#' + pre + 'Ie').value) : '', ct = $('#' + pre + 'Contrib')?.value, rg = $('#' + pre + 'Regime')?.value;
+  if (ie) o.ie = ie; if (ct) o.contribuinte_icms = +ct; if (rg) o.regime_tributario = rg; return o; };
 
 /* ---------- venda só com cadastro fiscal completo (o Bling precisa para pedido e nota) ---------- */
 const cnpjValido = v => { const c = soDig(v); if (c.length !== 14 || /^(\d)\1+$/.test(c)) return false;
@@ -3839,7 +3874,7 @@ async function telaPerfil() {
         const g = await geocodificar(`${end}${bai ? ' - ' + bai : ''} - ${cid || 'Porto Alegre'}/${uf || 'RS'}${cep ? ' - ' + cep : ''}`).catch(() => null);
         if (g) Object.assign(patch, { lat: g.lat, lng: g.lng, geo_precisao: g.precisao, regiao: await garantirRegiao(g.lng, g.lat, g.cidade || cid), cidade: cid || g.cidade || null, bairro: bai || g.bairro || null });
         else toast('Não achei esse endereço no mapa: o pino ficou onde estava (use Ajustar localização)'); }
-      await db.atualizarPdv(p.id, patch); fecharModal(); await atualizarUm(p.id); toast('Dados salvos'); telaPerfil(); } catch (e) { erro(e); } }; };
+      await db.atualizarPdv(p.id, patch); fecharModal(); await atualizarUm(p.id); toast('Dados salvos'); telaPerfil(); sincronizarNoBling(p.id); } catch (e) { erro(e); } }; };
   if ($('#pVerContato')) $('#pVerContato').onclick = () => abrirContato(c.id);
   $('#pTrocarContato').onclick = () => { modal(`<h3>Contato de ${esc(p.nome)}</h3>${campoContato()}<div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="kOk">Vincular</button></div>`); document.querySelector('#modalBox details').open = true;
     $('#kOk').onclick = async () => { try { const id = await contatoDoForm(p.nome); if (!id) return toast('Escolha um contato ou preencha o nome'); await db.atualizarPdv(p.id, { contato_id: id }); fecharModal(); await atualizarUm(p.id); toast('Contato vinculado'); telaPerfil(); } catch (e) { erro(e); } }; };

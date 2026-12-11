@@ -528,7 +528,7 @@ async function criarContatoBling(p: any, doc: string, token: string): Promise<nu
   const cel = fones.find(x => x.length === 11 && x[2] === '9') || '', fixo = fones.find(x => x.length === 10) || '';
   const rua = String(p.endereco || '').replace(/,\s*\d+.*$/, '').trim();
   const corpo: Record<string, unknown> = {
-    nome, fantasia: p.nome, situacao: 'A', tipo: doc.length === 11 ? 'F' : doc.length === 14 ? 'J' : (p.consumidor_final ? 'F' : 'J'), indicadorIe: 9,
+    nome, fantasia: p.nome, situacao: 'A', tipo: doc.length === 11 ? 'F' : doc.length === 14 ? 'J' : (p.consumidor_final ? 'F' : 'J'), indicadorIe: p.ie ? Number(p.contribuinte_icms || 1) : Number(p.contribuinte_icms || 9), ...(p.ie ? { ie: String(p.ie) } : {}),
     ...(doc ? { numeroDocumento: doc } : {}), ...(cel ? { celular: cel } : {}), ...(fixo ? { telefone: fixo } : {}), ...(p.contatos?.email ? { email: p.contatos.email } : {}),
     endereco: { geral: { endereco: rua || undefined, numero: p.numero || (String(p.endereco || '').match(/,\s*(\d+)/)?.[1]) || 'S/N', bairro: p.bairro || undefined, municipio: p.cidade || undefined, uf: p.uf || 'RS', cep: String(p.cep || '').replace(/\D/g, '') || undefined } },
   };
@@ -562,7 +562,7 @@ async function completarContatoBling(contatoId: number, p: any, doc: string, tok
   const atual = (await chamar(`/contatos/${contatoId}`, token))?.data; if (!atual) return { ok: false, motivo: 'contato não encontrado no Bling' };
   const g = atual.endereco?.geral || {}, rua = String(p.endereco || '').replace(/,\s*\d+.*$/, '').trim(), num = p.numero || (String(p.endereco || '').match(/,\s*(\d+)/)?.[1]) || '';
   const cep = String(p.cep || '').replace(/\D/g, ''), docB = String(atual.numeroDocumento || '').replace(/\D/g, '');
-  const precisa = (doc && docB !== doc) || (rua && !g.endereco) || (cep && String(g.cep || '').replace(/\D/g, '') !== cep) || (p.bairro && !g.bairro) || (p.cidade && !g.municipio) || (p.razao_social && atual.nome !== p.razao_social);
+  const precisa = (doc && docB !== doc) || (rua && !g.endereco) || (cep && String(g.cep || '').replace(/\D/g, '') !== cep) || (p.bairro && !g.bairro) || (p.cidade && !g.municipio) || (p.razao_social && atual.nome !== p.razao_social) || (p.ie && String(atual.ie || '').replace(/\D/g, '') !== String(p.ie).replace(/\D/g, '')) || (p.contribuinte_icms && Number(atual.indicadorIe) !== Number(p.contribuinte_icms));
   if (!precisa) return { ok: true, mudou: false };
   const corpo: Record<string, any> = { ...atual }; delete corpo.id;
   if (!corpo.dadosAdicionais?.dataNascimento || /^0000/.test(corpo.dadosAdicionais.dataNascimento)) delete corpo.dadosAdicionais;
@@ -570,6 +570,7 @@ async function completarContatoBling(contatoId: number, p: any, doc: string, tok
   if (corpo.pais && !corpo.pais.nome) delete corpo.pais; if (!corpo.orgaoPublico) delete corpo.orgaoPublico;
   if (p.razao_social) corpo.nome = String(p.razao_social).trim(); if (p.nome) corpo.fantasia = p.nome;
   if (doc) { corpo.numeroDocumento = doc; corpo.tipo = doc.length === 11 ? 'F' : 'J'; if (!corpo.indicadorIe) corpo.indicadorIe = 9; }
+  if (p.ie) { corpo.ie = String(p.ie); corpo.indicadorIe = Number(p.contribuinte_icms || 1); } else if (p.contribuinte_icms) corpo.indicadorIe = Number(p.contribuinte_icms);
   corpo.endereco = { ...(atual.endereco || {}), geral: { ...g, ...(rua ? { endereco: rua } : {}), ...(num ? { numero: String(num) } : {}), ...(p.bairro ? { bairro: p.bairro } : {}), ...(p.cidade ? { municipio: p.cidade } : {}), uf: p.uf || g.uf || 'RS', ...(cep ? { cep } : {}) } };
   const put = (c: unknown) => fetchB(`${API}/contatos/${contatoId}`, { method: 'PUT', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json', 'enable-jwt': '1' }, body: JSON.stringify(c) });
   let r = await put(corpo);
@@ -585,6 +586,27 @@ async function sincronizarCliente(pdvId: string) {
   if (!id && doc) { const r = await chamar(`/contatos?limite=1&numeroDocumento=${doc}`, token); id = r?.data?.[0]?.id ?? null; if (id) await db.from('pdvs').update({ bling_contato_id: String(id) }).eq('id', p.id); }
   if (!id) { id = await criarContatoBling(p, doc, token); return { ok: true, criado: true, bling_contato_id: id }; }
   return { ...(await completarContatoBling(id, p, doc, token)), bling_contato_id: id };
+}
+
+// CNPJ → dados da Receita e do Sintegra (gratuitos): endereço, inscrição estadual ativa na UF, contribuinte do ICMS e regime.
+// publica.cnpj.ws traz a IE; BrasilAPI completa o que faltar. Contribuinte: com IE ativa = 1; sem IE = 9 (não contribuinte)
+async function consultarCnpj(cnpjIn: string) {
+  const c = String(cnpjIn || '').replace(/\D/g, ''); if (c.length !== 14) throw new Error('CNPJ precisa ter 14 números');
+  const pega = async (u: string) => { try { const r = await fetch(u, { headers: { Accept: 'application/json' } }); return r.ok ? await r.json() : null; } catch { return null; } };
+  const [ws, ba]: any[] = await Promise.all([pega(`https://publica.cnpj.ws/cnpj/${c}`), pega(`https://brasilapi.com.br/api/cnpj/v1/${c}`)]);
+  if (!ws && !ba) throw new Error('CNPJ não encontrado na Receita');
+  const e = ws?.estabelecimento || {}, uf = e.estado?.sigla || ba?.uf || '';
+  const ies = (e.inscricoes_estaduais || []).filter((i: any) => !uf || i.estado?.sigla === uf), ieAt = ies.find((i: any) => i.ativo) || null;
+  const simples = ws?.simples ? (ws.simples.mei === 'Sim' ? 'MEI' : ws.simples.simples === 'Sim' ? 'Simples Nacional' : 'Regime normal') : ba ? (ba.opcao_pelo_mei ? 'MEI' : ba.opcao_pelo_simples ? 'Simples Nacional' : 'Regime normal') : null;
+  const cap = (x: string) => String(x || '').toLowerCase().replace(/(^|\s)\S/g, (m) => m.toUpperCase());
+  const rua = [e.tipo_logradouro, e.logradouro].filter(Boolean).join(' ') || [ba?.descricao_tipo_de_logradouro, ba?.logradouro].filter(Boolean).join(' ');
+  return {
+    cnpj: c, razao_social: ws?.razao_social || ba?.razao_social || '', nome_fantasia: e.nome_fantasia || ba?.nome_fantasia || '', descricao_situacao_cadastral: e.situacao_cadastral || ba?.descricao_situacao_cadastral || '',
+    descricao_tipo_de_logradouro: '', logradouro: cap(rua), numero: e.numero || ba?.numero || '', complemento: e.complemento || ba?.complemento || '', bairro: cap(e.bairro || ba?.bairro || ''),
+    municipio: e.cidade?.nome || ba?.municipio || '', uf, cep: String(e.cep || ba?.cep || '').replace(/\D/g, ''),
+    ie: ieAt?.inscricao_estadual || null, ie_situacao: ieAt ? 'ativa' : ies.length ? 'inativa' : (ws ? 'sem IE' : 'não consultada'), contribuinte_icms: ieAt ? 1 : (ws ? 9 : null), regime_tributario: simples,
+    atividade: e.atividade_principal?.descricao || ba?.cnae_fiscal_descricao || '',
+  };
 }
 
 async function enviarPedido(pedidoId: string, atualizar = false) { // atualizar: reescreve no Bling o pedido já enviado (mesmo número), sem excluir
@@ -903,7 +925,7 @@ Deno.serve(async (req) => {
   const jwt = (req.headers.get('Authorization') ?? '').replace('Bearer ', '');
   const { data: u } = await db.auth.getUser(jwt);
   if (!u?.user) return json({ erro: 'não autorizado' }, 401);
-  const { acao, inicio, caminho, pedido_id, pdv_id, portador_id, contato_id, metodo, corpo, paginas, itens, nfe_id, numero, serie, url: linkNfce } = await req.json().catch(() => ({}));
+  const { acao, inicio, caminho, pedido_id, pdv_id, portador_id, cnpj, contato_id, metodo, corpo, paginas, itens, nfe_id, numero, serie, url: linkNfce } = await req.json().catch(() => ({}));
   try {
     if (acao === 'status') {
       const { data } = await db.from('bling_conexao').select('conectado_em, ultima_sync, ultimo_resultado, ultimo_erro, refresh_token').eq('id', 1).maybeSingle();
@@ -946,6 +968,7 @@ Deno.serve(async (req) => {
     if (acao === 'resolver_link') return json(await resolverLinkMaps(String(linkNfce || '')));
     if (acao === 'atualizar_pedido') return json(await enviarPedido(String(pedido_id || ''), true));
     if (acao === 'excluir_pedido') return json(await excluirPedido(String(pedido_id || '')));
+    if (acao === 'consultar_cnpj') return json(await consultarCnpj(String(cnpj || '')));
     if (acao === 'sincronizar_cliente') return json(await sincronizarCliente(String(pdv_id || '')));
     if (acao === 'atualizar_contato') return json(await atualizarContatoBling(String(contato_id || '')));
     return json({ erro: 'ação desconhecida' }, 400);
