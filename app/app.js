@@ -1016,7 +1016,17 @@ function abrirCadastro(loc, etapaIni) {
     if (!pos) return msg('Informe a localização: link, endereço, localização do aparelho ou marcar no mapa.', false);
     const nome = $('#cNome').value.trim(); if (!nome) return msg('Coloque o nome do estabelecimento.', false);
     const dup = posGps ? duplicado(nome) : duplicado(nome, pos[1], pos[0]); // pela localização do aparelho: só avisa se já existe com o mesmo nome
-    if (dup && !$('#cSalvar').dataset.forca) { msg(`Já existe <b>${esc(dup.nome)}</b> (${etapa(dup.etapa).n}) nesse lugar ou com esse nome. <a href="#" id="cAbrirDup">Abrir o perfil dele</a> ou toque em Salvar de novo para cadastrar mesmo assim.`, false); $('#cAbrirDup').onclick = e => { e.preventDefault(); fecharModal(); abrirPerfil(dup.id); }; $('#cSalvar').dataset.forca = 1; return; }
+    // já tem algo mapeado ali (o mapa às vezes marca outro estabelecimento no mesmo ponto): vale sempre o que você está lançando;
+    // você escolhe se o mapeado sai (é este mesmo lugar) ou fica (é outro negócio)
+    if (dup && !$('#cSalvar').dataset.forca) {
+      const soMapa = dup.etapa === 'mapeado' && !(dup.ultima_prospeccao || dup.ultima_visita || dup.contato_id || dup.acao_data), mesmoNome = norm(dup.nome) === norm(nome);
+      msg(`<div>Já existe <b>${esc(dup.nome)}</b> (${etapa(dup.etapa).n}) ${mesmoNome ? 'com esse nome' : 'nesse mesmo lugar'}. O cadastro novo vai com o nome <b>${esc(nome)}</b> e os dados que você preencheu.</div>
+        <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px">${soMapa ? `<button class="btn pri" type="button" id="cDupTroca">Salvar e tirar "${esc(dup.nome)}" do mapa</button>` : ''}<button class="btn ${soMapa ? '' : 'pri'}" type="button" id="cDupNovo">Salvar e manter os dois</button><button class="btn" type="button" id="cAbrirDup">Abrir ${esc(dup.nome)}</button></div>
+        ${soMapa ? '' : `<small style="color:var(--mute)">${esc(dup.nome)} já tem histórico, por isso não dá para tirar daqui.</small>`}`, false);
+      $('#cAbrirDup').onclick = () => { fecharModal(); abrirPerfil(dup.id); };
+      $('#cDupNovo').onclick = () => { $('#cSalvar').dataset.forca = 1; $('#cSalvar').click(); };
+      if ($('#cDupTroca')) $('#cDupTroca').onclick = () => { $('#cSalvar').dataset.forca = 1; $('#cSalvar').dataset.tirar = dup.id; $('#cSalvar').click(); };
+      return; }
     $('#cSalvar').disabled = true;
     try {
       if (endCnpj) { rua = endCnpj.rua + ', ' + (endCnpj.num || 'S/N'); $('#cBairro').value = endCnpj.bairro || $('#cBairro').value; $('#cCidade').value = endCnpj.cidade || $('#cCidade').value; } // o endereço da nota é o do CNPJ; o pino fica onde você escolheu
@@ -1024,7 +1034,9 @@ function abrirCadastro(loc, etapaIni) {
       const contato_id = await contatoDoForm(nome);
       const etC = $('#cEt').value || 'mapeado'; S.cadEtapa = null;
       const n = await db.criarPdv({ contato_id, etapa: etC, ...(etC === 'avaliacao' ? { avaliacao_inicio: hojeISO() } : {}), geo_precisao: 'exata', nome, ...lerEmpresa('c'), ...(endCnpj ? { numero: endCnpj.num || 'S/N', uf: endCnpj.uf, ...(endCnpj.cep ? { cep: endCnpj.cep } : {}) } : {}), canal: lerCanal('cCanal'), endereco: rua || $('#cEnd').value.trim() || null, bairro: $('#cBairro').value.trim() || null, cidade, lng: pos[0], lat: pos[1], ...(linkG ? { link_maps: linkG } : {}), regiao: await garantirRegiao(pos[0], pos[1], cidade), potencial: +$('#cPot').value, observacao: $('#cObs').value.trim() || null, melhor_horario: $('#cHor').value.trim() || null, ...lerJanela('cj'), origem: $('#cLink').value ? 'link_maps' : 'manual', link_maps: $('#cLink').value.trim() || null, criado_por: S.eu.id });
-      fecharModal(); await atualizarUm(n.id); await garantirCep(n.id).catch(() => { }); sincronizarNoBling(n.id); S.sel = n.id; if (S.aba === 'mapa') { desenhar(); painel(); } if (S.aba === 'abertura') { S.abPdv = n.id; telaAbertura(); } if (S.aba === 'carteira') telaCarteira(); toast(nome + ' entrou no funil como ' + etapa(etC).n);
+      const tirar = $('#cSalvar')?.dataset.tirar; fecharModal(); await atualizarUm(n.id);
+      if (tirar) { try { await db.excluirPdv(tirar); S.pdvs = S.pdvs.filter(x => x.id !== tirar); toast('Cadastrado; o mapeado antigo saiu do mapa'); } catch (e) { toast('Cadastrado, mas não consegui tirar o mapeado antigo: ' + e.message); } }
+      await garantirCep(n.id).catch(() => { }); sincronizarNoBling(n.id); S.sel = n.id; if (S.aba === 'mapa') { desenhar(); painel(); } if (S.aba === 'abertura') { S.abPdv = n.id; telaAbertura(); } if (S.aba === 'carteira') telaCarteira(); toast(nome + ' entrou no funil como ' + etapa(etC).n);
     } catch (e) { erro(e); $('#cSalvar').disabled = false; }
   };
   // consumidor final: só o nome é obrigatório; sem localização não aparece no mapa, mas vende e vai para o Bling
