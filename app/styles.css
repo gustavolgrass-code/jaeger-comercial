@@ -828,3 +828,18 @@ section:fullscreen #mapa{height:100vh}
 }
 .sócel{display:none}
 @media (max-width:820px){.sócel{display:block;flex:1 1 100%}}
+/* celular: perfil do negócio em uma coluna, na ordem de uso (dados → contatos → próximas ações → resumo → … → histórico) */
+@media (max-width:820px){
+ .pfgrid{display:flex!important;flex-direction:column;gap:12px!important}
+ .pfcol{display:contents!important}
+ .pf-topo{order:-5}.pf-cont{order:-4}.pf-tar{order:-3}.pf-res{order:-2}.pf-prior{order:-1}.pf-hist{order:90}.pf-excl{order:99}
+ .pf-nome{font-size:22px!important;line-height:1.2}
+ .pf-topo #pTarTopo{padding:8px 12px}
+ .pf-topo .badges{display:flex;flex-wrap:wrap;gap:6px}
+ .pf-acoes{display:grid!important;grid-template-columns:1fr 1fr;gap:8px!important}
+ .pf-acoes>*{width:100%;margin:0!important;min-width:0}
+ .pf-acoes .btn.pri,.pf-acoes .btn.car,.pf-acoes select{grid-column:1/-1}
+ .pf-acoes #pExcluirTopo{display:none}
+ .pf-res .kv{grid-template-columns:1fr 1fr!important}
+ .pf-cont .row .btn{flex:1 1 auto}
+}
