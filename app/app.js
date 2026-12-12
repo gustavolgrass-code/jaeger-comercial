@@ -4413,6 +4413,7 @@ const CTDET = (() => { try { return JSON.parse(localStorage.getItem('jg-ctdet') 
 const salvaCtDet = () => { try { localStorage.setItem('jg-ctdet', JSON.stringify(CTDET)); } catch { } };
 async function buscarCtDet(tipo, ls, depois) { const falta = ls.map(x => String(x.id)).filter(id => !(id in CTDET) || !('forma' in CTDET[id])); if (!falta.length || buscarCtDet.rodando) return; buscarCtDet.rodando = true;
   try { for (let i = 0; i < falta.length; i += 40) { const r = await db.bling('contas_detalhes', { caminho: tipo, itens: falta.slice(i, i + 40) }); Object.assign(CTDET, r?.data ?? r ?? {}); salvaCtDet(); } depois(); } catch (e) { console.warn('detalhes', e); } finally { buscarCtDet.rodando = false; } }
+const formasAtivas = () => (FIN.formas || []).filter(f => f.situacao == null || +f.situacao === 1);
 const nomeForma = id => (FIN.formas || []).find(f => String(f.id) === String(id))?.descricao || 'forma ' + id;
 const catConta = x => x.categoria?.id || CTDET[String(x.id)]?.categoria || null;
 // classe de cada categoria do Bling (usada nos indicadores: custo fixo entra no ponto de equilíbrio, insumo e revenda no custo do produto)
@@ -6300,7 +6301,7 @@ function blocoPagtoPC(o, modoPadrao) {
    <div class="row" style="gap:12px;flex-wrap:wrap;margin-top:6px">${[['pago', 'Já paguei (sai em Caixas e bancos)'], ['aberto', 'Fica a pagar (conta em aberto)'], ['nada', 'Não lançar (já lancei)']].map(([v, t], k) => `<label class="chkcomp" style="margin:0"><input type="radio" name="pgM" value="${v}" ${v === mp ? 'checked' : ''}> ${t}</label>`).join('')}</div>
    <div class="row pgCampos" style="gap:10px;flex-wrap:wrap"><div><label>Valor (R$)</label><input type="number" step="0.01" min="0" id="pgV" value="${(pago > 0 ? saldo : totalPC(o)).toFixed(2)}" style="width:110px"></div><div><label id="pgDl">Data do pagamento</label><input type="date" id="pgD" value="${hojeISO()}"></div>
     <div style="flex:1;min-width:160px"><label>Conta financeira</label><select id="pgC">${opcoes(FIN.contas || [], '', '— escolha —')}</select></div>
-    <div style="flex:1;min-width:140px"><label>Forma</label><select id="pgF">${opcoes(FIN.formas || [], '', '— forma —')}</select></div>
+    <div style="flex:1;min-width:140px"><label>Forma</label><select id="pgF">${opcoes(formasAtivas(), '', '— forma —')}</select></div>
     <div style="flex:1;min-width:200px"><label>Categoria</label><select id="pgCat">${opcoes(cats, catSug, '— sem categoria —')}</select></div></div>
    <div id="pgPartes" class="pgCampos"></div>
    <div class="pgCampos pgSoPago" style="margin-top:6px"><button class="mini" type="button" id="pgMaisP">+ pagar parte com outra conta/forma</button> <small id="pgSomaP" style="color:var(--soft)"></small></div>
@@ -6316,7 +6317,7 @@ function ligarPagtoPC() { const muda = () => { const m = document.querySelector(
   if ($('#pgMaisP')) $('#pgMaisP').onclick = () => { const v = $('#pgV'), metade = Math.round((+v.value || 0) / 2 * 100) / 100;
     if (!document.querySelector('#pgPartes .pgParte') && metade > 0) v.value = (Math.round(((+v.value || 0) - metade) * 100) / 100).toFixed(2);
     $('#pgPartes').insertAdjacentHTML('beforeend', `<div class="row pgParte" style="gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:6px;padding-top:6px;border-top:1px dashed var(--line)"><div><label>Valor (R$)</label><input type="number" step="0.01" min="0" class="ppV" value="${document.querySelector('#pgPartes .pgParte') ? '' : metade.toFixed(2)}" style="width:110px"></div>
-      <div style="flex:1;min-width:160px"><label>Conta financeira</label><select class="ppC">${opcoes(FIN.contas || [], '', '— escolha —')}</select></div><div style="flex:1;min-width:140px"><label>Forma</label><select class="ppF">${opcoes(FIN.formas || [], '', '— forma —')}</select></div><button class="mini ppX" type="button" title="Tirar esta parte">✕</button></div>`);
+      <div style="flex:1;min-width:160px"><label>Conta financeira</label><select class="ppC">${opcoes(FIN.contas || [], '', '— escolha —')}</select></div><div style="flex:1;min-width:140px"><label>Forma</label><select class="ppF">${opcoes(formasAtivas(), '', '— forma —')}</select></div><button class="mini ppX" type="button" title="Tirar esta parte">✕</button></div>`);
     const r = [...document.querySelectorAll('#pgPartes .pgParte')].pop(); r.querySelector('.ppV').addEventListener('input', muda); r.querySelector('.ppX').onclick = () => { r.remove(); muda(); }; muda(); };
   muda(); }
 function lerPagtoPC() { const modo = document.querySelector('[name=pgM]:checked')?.value || 'nada'; if (modo === 'nada') return { modo };
@@ -6344,8 +6345,10 @@ async function lancarPagtoPC0(o, pg) {
     if (dup.length && confirm(`Já existe em Caixas e bancos uma saída de ${brl(pg.valor)} em ${dstr(String(dup[0].data).slice(0, 10) + 'T12:00')}${dup[0].observacoes || dup[0].historico ? ` (${String(dup[0].observacoes || dup[0].historico).slice(0, 60)})` : ''}.\n\nÉ este pagamento?\nOK: usa esse lançamento e não lança de novo\nCancelar: lança um pagamento novo`)) {
       await registrarPagoPC(o.id, { modo: 'pago', manual: true, caixa: dup[0].id, valor: pg.valor, data: pg.data }); return 'caixa'; } } const forn = o.fornecedor?.id || o.contato?.id; if (!forn) throw new Error('O pedido de compra não tem fornecedor');
   const parc = pagosLista(o.id).filter(x => x.modo !== 'nada').length, hist = `Pedido de compra nº ${o.numero || o.id}${parc || pg.valor < totalPC(o) - 0.01 ? ` (pagamento ${parc + 1})` : ''}`;
-  const r = await finEsc('POST', '/contas/pagar', { contato: { id: +forn }, valor: pg.valor, vencimento: pg.data, competencia: pg.data, dataEmissao: o.data && o.data !== '0000-00-00' ? o.data : hojeISO(), numeroDocumento: 'PC ' + (o.numero || o.id) + (parc ? '-' + (parc + 1) : ''), historico: hist,
-    ...(pg.cat ? { categoria: { id: +pg.cat } } : {}), ...(pg.conta ? { portador: { id: +pg.conta } } : {}), ...(pg.forma ? { formaPagamento: { id: +pg.forma } } : {}) });
+  const corpoCP = { contato: { id: +forn }, valor: pg.valor, vencimento: pg.data, competencia: pg.data, dataEmissao: o.data && o.data !== '0000-00-00' ? o.data : hojeISO(), numeroDocumento: 'PC ' + (o.numero || o.id) + (parc ? '-' + (parc + 1) : ''), historico: hist,
+    ...(pg.cat ? { categoria: { id: +pg.cat } } : {}), ...(pg.conta ? { portador: { id: +pg.conta } } : {}), ...(pg.forma ? { formaPagamento: { id: +pg.forma } } : {}) };
+  // forma inativa no Bling (code 84): lança sem a forma em vez de travar o pagamento
+  let r; try { r = await finEsc('POST', '/contas/pagar', corpoCP); } catch (e) { if (!pg.forma || !/idFormaPagamento|forma de pagamento/i.test(msgBling(e))) throw e; delete corpoCP.formaPagamento; r = await finEsc('POST', '/contas/pagar', corpoCP); toast('A forma escolhida está inativa no Bling: lancei sem a forma'); }
   const cid = r?.data?.id; if (!cid) throw new Error('O Bling não devolveu a conta a pagar');
   if (pg.modo === 'pago') { const nomeC = (FIN.contas || []).find(x => String(x.id) === String(pg.conta))?.descricao || '';
     const corpo = { data: pg.data, valor: pg.valor, valorPago: pg.valor, ...(/bling conta/i.test(nomeC) ? {} : { portador: { id: +pg.conta } }), ...(pg.cat ? { categoria: { id: +pg.cat } } : {}), historico: hist };
