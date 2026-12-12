@@ -221,7 +221,7 @@ function telaPrimeiroAcesso(user) {
 
 /* =================== estrutura =================== */
 const ABAS = {
-  comercial: [['mapa', 'Mapa'], ['funil', 'Funil'], ['agenda', 'Agenda'], ['carteira', 'Negócios'], ['contatos', 'Contatos'], ['abertura', 'Cadastrar venda'], ['painel', 'Painel'], ['uploads', 'Uploads'], ['regras', 'Regras e metas'], ['pedidos', 'Pedidos']],
+  comercial: [['mapa', 'Mapa'], ['funil', 'Funil'], ['tarefas', 'Tarefas'], ['agenda', 'Agenda'], ['carteira', 'Negócios'], ['contatos', 'Contatos'], ['abertura', 'Cadastrar venda'], ['painel', 'Painel'], ['uploads', 'Uploads'], ['regras', 'Regras e metas'], ['pedidos', 'Pedidos']],
   operacao: [['rota', 'Dia de rota'], ['reposicao', 'Reposição'], ['resumo', 'Resumo do dia'], ['estoque', 'Estoque']],
   financeiro: [['fpainel', 'Painel financeiro'], ['freceber', 'Contas a receber'], ['fpagar', 'Contas a pagar'], ['fcaixa', 'Caixas e bancos'], ['fficha', 'Ficha do cliente'], ['ffat', 'Faturamento'], ['fdia', 'Controle do dia'], ['fcomis', 'Comissões']] };
 let lado = 'comercial';
@@ -230,6 +230,7 @@ const ICO = {
   mapa: '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/>',
   funil: '<path d="M3 4h18l-7 8v6l-4 2v-8L3 4Z"/>',
   agenda: '<rect x="3" y="5" width="18" height="16"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  tarefas: '<rect x="4" y="3" width="16" height="18"/><path d="m8 9 2 2 4-4M8 15h8"/>',
   carteira: '<rect x="3" y="7" width="18" height="13"/><path d="M8 7V4h8v3M3 13h18"/>',
   contatos: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.8c2 .7 3.2 2.4 3.5 5.2"/>',
   abertura: '<rect x="3" y="3" width="18" height="18"/><path d="M12 8v8M8 12h8"/>',
@@ -247,9 +248,9 @@ const ICO = {
   fficha: '<rect x="4" y="3" width="16" height="18"/><circle cx="12" cy="9" r="2.5"/><path d="M8 16c.6-2 2.1-3 4-3s3.4 1 4 3"/>', ffat: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   fdia: '<rect x="3" y="6" width="18" height="13"/><circle cx="12" cy="12.5" r="2.5"/><path d="M3 10h2M19 10h2M3 15h2M19 15h2"/>', fcomis: '<path d="M19 5 5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/>' };
 const ico = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" stroke-linejoin="miter">${ICO[k] || ''}</svg>`;
-const MENU = [{ g: 'CRM', lado: 'comercial', it: ['funil', 'mapa', 'agenda', 'carteira', 'contatos', 'abertura', 'pedidos', 'painel', 'uploads'] },
+const MENU = [{ g: 'CRM', lado: 'comercial', it: ['funil', 'mapa', 'tarefas', 'agenda', 'carteira', 'contatos', 'abertura', 'pedidos', 'painel', 'uploads'] },
   { g: 'Reposição', lado: 'operacao', it: ['rota', 'reposicao', 'resumo'] }, { g: 'Estoque', lado: 'operacao', it: ['estoque'] }, { g: 'Financeiro', lado: 'comercial', it: ['fpainel', 'freceber', 'fpagar', 'fcaixa', 'fficha', 'ffat', 'fdia', 'fcomis'] }, { g: 'Ajustes', lado: 'comercial', it: ['regras'] }];
-const TABS = [['rota', 'Rota'], ['agenda', 'Tarefas'], ['abertura', 'Venda'], ['pedidos', 'Pedidos'], ['mais', 'Mais']];
+const TABS = [['rota', 'Rota'], ['tarefas', 'Tarefas'], ['abertura', 'Venda'], ['pedidos', 'Pedidos'], ['mais', 'Mais']];
 const nomeAba = k => (Object.values(ABAS).flat().find(([x]) => x === k) || [, k])[1];
 const grupoDe = k => MENU.find(m => m.it.includes(k));
 const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { } };
@@ -315,7 +316,7 @@ function irPara(a, semHist) {
   else if (!semHist && S.aba && !mesmo) { S.hist.push({ aba: S.aba, ...(S.histEnt || {}) }); if (S.hist.length > 40) S.hist.shift(); }
   S.aba = a; S.histEnt = ctx;
   pintarMenu();
-  ({ agenda: telaAgenda, perfil: telaPerfil, contato: telaContato, contatos: telaContatos, uploads: telaUploads, mapa: telaMapa, funil: telaFunil, carteira: telaCarteira, abertura: telaAbertura, painel: telaPainel, regras: telaRegras, rota: telaRota, reposicao: telaReposicao, pedcli: telaPedidosCliente, resumo: telaResumo, carteiramet: telaCarteiraMet, estoque: telaEstoque, pedidos: telaPedidos, fpainel: telaFinPainel, freceber: () => telaContas('receber'), fpagar: () => telaContas('pagar'), fcaixa: telaCaixas, fficha: telaFicha, ffat: telaFaturamento, fdia: telaControleDia, fcomis: telaComissoes })[a]();
+  ({ tarefas: telaTarefas, agenda: telaAgenda, perfil: telaPerfil, contato: telaContato, contatos: telaContatos, uploads: telaUploads, mapa: telaMapa, funil: telaFunil, carteira: telaCarteira, abertura: telaAbertura, painel: telaPainel, regras: telaRegras, rota: telaRota, reposicao: telaReposicao, pedcli: telaPedidosCliente, resumo: telaResumo, carteiramet: telaCarteiraMet, estoque: telaEstoque, pedidos: telaPedidos, fpainel: telaFinPainel, freceber: () => telaContas('receber'), fpagar: () => telaContas('pagar'), fcaixa: telaCaixas, fficha: telaFicha, ffat: telaFaturamento, fdia: telaControleDia, fcomis: telaComissoes })[a]();
   restaurarRola(chaveRola(a, S.histEnt));
 }
 window.irPara = irPara;
@@ -1360,6 +1361,58 @@ async function telaAgenda() {
   document.querySelectorAll('.slotdia').forEach(s => { s.onclick = e => { if (!e.target.closest('[data-t]')) modalTarefa({ data: s.dataset.dia }); }; s.ondragover = e => e.preventDefault();
     s.ondrop = async e => { e.preventDefault(); try { await db.atualizarTarefa(e.dataTransfer.getData('text'), { data: s.dataset.dia, hora: null }); telaAgenda(); } catch (er) { erro(er); } }; });
 }
+/* =================== tarefas do dia (cartões grandes; a Agenda fica com a visão da semana) =================== */
+const FT = { dia: null, tipo: '', feitas: false };
+async function telaTarefas() {
+  const h = hojeISO(); if (!FT.dia) FT.dia = h;
+  $('#main').innerHTML = '<section class="view on"><div class="loading">Carregando as tarefas…</div></section>';
+  const dIso = n => isoDe(new Date(Date.now() + n * DIA));
+  let tar = [], atras = [];
+  try { [tar, atras] = await Promise.all([FT.dia === 'atrasadas' ? [] : db.listarTarefas(S.eu.id, FT.dia, FT.dia), db.tarefasAbertasAte(S.eu.id, dIso(-1))]); } catch (e) { return erro(e); }
+  const base = FT.dia === 'atrasadas' ? atras : tar;
+  S.tarefas = Object.fromEntries([...tar, ...atras].map(t => [t.id, t]));
+  const lista = base.filter(t => (!FT.tipo || t.tipo === FT.tipo) && (FT.feitas || !t.concluida)).sort((a, b) => (a.concluida - b.concluida) || String(a.data).localeCompare(String(b.data)) || String(a.hora || '99').localeCompare(String(b.hora || '99')));
+  const feitasN = base.filter(t => t.concluida).length, abertasN = base.length - feitasN;
+  const agoraHM = new Date().toTimeString().slice(0, 5);
+  const dias = [['atrasadas', `Atrasadas${atras.length ? ' (' + atras.length + ')' : ''}`], ...[...Array(8)].map((_, i) => { const iso = dIso(i), d = new Date(iso + 'T12:00'); return [iso, i === 0 ? 'Hoje' : i === 1 ? 'Amanhã' : `${DIAS[d.getDay()].slice(0, 3)} ${d.getDate()}`]; })];
+  const tituloDia = FT.dia === 'atrasadas' ? 'Tarefas atrasadas' : FT.dia === h ? 'Hoje' : FT.dia === dIso(1) ? 'Amanhã' : `${DIAS[new Date(FT.dia + 'T12:00').getDay()]}, ${dstr(FT.dia + 'T12:00')}`;
+  const card = t => { const p = S.pdvs.find(x => x.id === t.pdv_id), ct = S.contatos.find(c => c.id === (t.contato_id || p?.contato_id)), tp = TIPOS[t.tipo] || TIPOS.outro;
+    const hm = t.hora ? String(t.hora).slice(0, 5) : '', atr = !t.concluida && (String(t.data) < h || (String(t.data) === h && hm && hm < agoraHM));
+    const desc = String(t.descricao || '').split('\n').filter(l => !/^🎙️/.test(l)).slice(0, 3);
+    const fone = soDig(ct?.whatsapp || ct?.telefone || '');
+    return `<div class="tcardx ${t.concluida ? 'feita' : ''} ${atr ? 'atr' : ''}" data-tk="${t.id}" style="--tc:${tp.c}">
+      <div class="tcx-top"><span class="tcx-hora">${hm || 'Sem hora'}</span><span class="tcx-tipo">${esc(tp.n)}</span>${/🎙️/.test(t.descricao || '') ? '<span class="tcx-tag">🎙️ voz</span>' : ''}${atr ? `<span class="tcx-tag atr">⏰ ${String(t.data) < h ? 'atrasada · ' + dstr(t.data + 'T12:00') : 'passou da hora'}</span>` : ''}${tarNaRota(t) ? '<span class="tcx-tag">✓🚗 na rota</span>' : ''}</div>
+      <div class="tcx-tit">${esc(t.titulo || 'Tarefa')}</div>
+      ${p ? `<div class="tcx-neg">${esc(p.nome)}${p.bairro ? ' · ' + esc(p.bairro) : ''}</div>` : ''}
+      ${desc.length ? `<div class="tcx-desc">${desc.map(esc).join('<br>')}</div>` : ''}
+      <div class="tcx-acoes">
+        <button class="btn ${t.concluida ? '' : 'pri'}" data-tfeita="${t.id}">${t.concluida ? '↺ Reabrir' : '✓ Concluir'}</button>
+        ${p?.lat && !t.concluida ? `<button class="btn" data-trota="${t.id}" ${tarNaRota(t) ? 'disabled' : ''}>${tarNaRota(t) ? '✓ Na rota' : '🚗 Rota'}</button>` : ''}
+        ${p?.lat ? `<a class="btn" href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}" target="_blank" rel="noopener">📍 Ir</a>` : ''}
+        ${fone.length >= 10 ? `<a class="btn" href="https://wa.me/55${fone.replace(/^55/, '')}" target="_blank" rel="noopener">💬</a>` : ''}
+      </div></div>`; };
+  $('#main').innerHTML = `<section class="view on"><div class="dash tarefas-v">
+    <div class="pfiltros"><div><h2>${esc(tituloDia)}</h2><small>${FT.dia === 'atrasadas' ? `${atras.length} em aberto de dias anteriores` : `${abertasN} em aberto · ${feitasN} feita${feitasN === 1 ? '' : 's'}`}</small></div>
+      <div class="row" style="gap:8px"><button class="btn car" id="tkVoz">🎙️ Por voz</button><button class="btn pri" id="tkNova">+ Nova</button></div></div>
+    <div class="chipsx" id="tkDias">${dias.map(([k, n]) => `<button class="chipx ${FT.dia === k ? 'on' : ''} ${k === 'atrasadas' && atras.length ? 'alerta' : ''}" data-dia="${k}">${esc(n)}</button>`).join('')}<label class="chipx calx">📅<input type="date" id="tkData" value="${FT.dia === 'atrasadas' ? h : FT.dia}"></label></div>
+    <div class="chipsx" id="tkTipos"><button class="chipx ${!FT.tipo ? 'on' : ''}" data-tipo="">Todos os tipos</button>${Object.entries(TIPOS).map(([k, v]) => `<button class="chipx ${FT.tipo === k ? 'on' : ''}" data-tipo="${k}" style="--tc:${v.c}"><i class="pto"></i>${esc(v.n)}</button>`).join('')}
+      <label class="chipx"><input type="checkbox" id="tkFeitas" ${FT.feitas ? 'checked' : ''} style="width:auto;min-height:0;margin:0 4px 0 0">Mostrar feitas</label></div>
+    <div class="tgrid">${lista.length ? lista.map(card).join('') : `<div class="vazio-tk">${FT.dia === 'atrasadas' ? 'Nenhuma tarefa atrasada 🎉' : 'Nenhuma tarefa ' + (FT.tipo ? 'desse tipo ' : '') + 'neste dia.'}<br><button class="btn pri" id="tkNova2" style="margin-top:12px">+ Nova tarefa</button></div>`}</div>
+  </div></section>`;
+  const nova = () => modalTarefa({ data: FT.dia === 'atrasadas' ? h : FT.dia });
+  $('#tkNova').onclick = nova; if ($('#tkNova2')) $('#tkNova2').onclick = nova; $('#tkVoz').onclick = () => visitaPorVoz();
+  document.querySelectorAll('#tkDias [data-dia]').forEach(b => b.onclick = () => { FT.dia = b.dataset.dia; telaTarefas(); });
+  $('#tkData').onchange = e => { if (e.target.value) { FT.dia = e.target.value; telaTarefas(); } };
+  document.querySelectorAll('#tkTipos [data-tipo]').forEach(b => b.onclick = () => { FT.tipo = b.dataset.tipo; telaTarefas(); });
+  $('#tkFeitas').onchange = e => { FT.feitas = e.target.checked; telaTarefas(); };
+  document.querySelectorAll('[data-tk]').forEach(c => c.onclick = e => { if (e.target.closest('button,a,label')) return; modalTarefa(S.tarefas[c.dataset.tk]); });
+  document.querySelectorAll('[data-tfeita]').forEach(b => b.onclick = async () => { const t = S.tarefas[b.dataset.tfeita]; b.disabled = true;
+    try { await db.atualizarTarefa(t.id, { concluida: !t.concluida, concluida_em: t.concluida ? null : new Date().toISOString() }); toast(t.concluida ? 'Tarefa reaberta' : 'Tarefa concluída ✓'); telaTarefas(); } catch (e) { b.disabled = false; toast(e.message); } });
+  document.querySelectorAll('.tgrid [data-trota]').forEach(b => b.onclick = async () => { b.disabled = true; await tarefaNaRota(S.tarefas[b.dataset.trota]); telaTarefas(); });
+  // o dia escolhido fica visível na faixa de dias
+  $('#tkDias .chipx.on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+}
+
 function modalTarefa(t = {}, depois) {
   const novo = !t.id;
   modal(`<h3>${novo ? 'Nova tarefa' : 'Tarefa'}</h3>
@@ -1375,7 +1428,7 @@ function modalTarefa(t = {}, depois) {
   <div class="row" style="margin-top:14px;justify-content:space-between;flex-wrap:wrap">
    <div class="row">${novo ? '' : `<button class="btn" id="tDel" style="color:var(--t-bad)">Excluir</button><button class="btn" id="tFeita">${t.concluida ? 'Reabrir' : '✓ Concluir'}</button>${t.pdv_id && !t.concluida ? (tarNaRota(t) ? '<span class="badge" style="background:var(--bg-ok)">✓🚗 na rota do dia</span>' : '<button class="btn car" id="tRota">🚗 Inserir na rota</button>') : ''}`}</div>
    <div class="row"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="tOk">Salvar</button></div></div>`);
-  const fim = () => { fecharModal(); if (depois) depois(); else if (S.aba === 'agenda') telaAgenda(); else if (S.aba === 'perfil') telaPerfil(); else if (S.aba === 'funil') telaFunil(); };
+  const fim = () => { fecharModal(); if (depois) depois(); else if (S.aba === 'agenda') telaAgenda(); else if (S.aba === 'tarefas') telaTarefas(); else if (S.aba === 'perfil') telaPerfil(); else if (S.aba === 'funil') telaFunil(); };
   const pegarIds = () => { const pn = norm($('#tPdv').value), cn = norm($('#tCt').value);
     const pdv = pn ? S.pdvs.find(p => norm(p.nome) === pn) : null, ct = cn ? S.contatos.find(c => norm(c.nome) === cn) : null;
     if (pn && !pdv) throw new Error('Negócio não encontrado: escolha um da lista ou deixe em branco');
@@ -1565,7 +1618,7 @@ function confirmarVisitaVoz(txt, f, pos, enviadoEm) {
       if (pos) { const ap = { ...(S.base.regras.audio_pos || {}), [S.eu.id]: { em: enviadoEm.toISOString(), lat: pos.lat, lng: pos.lng } }; await db.salvarRegra('audio_pos', ap).catch(() => { }); S.base.regras.audio_pos = ap; }
       await atualizarUm(p.id); await garantirCep(p.id).catch(() => { });
       if ($('#vzRota').checked) await porNaRotaHoje(p.id, false, dia, 'prospeccao');
-      fecharModal(); toast(`Tarefa criada para ${nome}${$('#vzRota')?.checked ? ' e na rota' : ''}`); if (S.aba === 'agenda') telaAgenda();
+      fecharModal(); toast(`Tarefa criada para ${nome}${$('#vzRota')?.checked ? ' e na rota' : ''}`); if (S.aba === 'agenda') telaAgenda(); else if (S.aba === 'tarefas') telaTarefas();
     } catch (e) { $('#vzOk').disabled = false; $('#vzOk').textContent = 'Criar tarefa'; msg('Erro: ' + esc(e.message)); }
   };
 }
