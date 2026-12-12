@@ -5945,8 +5945,12 @@ function estoquePorLote() {
   const dV = depDe('Produtos para venda'), ops = opsLista().filter(o => o.tipo !== 'recheio').sort((a, b) => String(b.em).localeCompare(String(a.em)));
   const cods = Object.keys(ROTULO_SABOR).filter(c => EB.prods.some(p => p.cod === c)), res = ops.map(o => ({ o, q: {}, cap: 0 })), semLote = {};
   cods.forEach(cod => { const p = EB.prods.find(x => x.cod === cod); let rest = Math.max(0, p ? EB.saldo[p.id]?.[dV] || 0 : 0);
-    res.forEach(r => { const it = r.o.itens?.[cod]; if (!it) return; const perdeu = [...perdasDaOP(r.o.id).filter(x => x.origem !== 'produção'), ...(S.base.regras.bonificacoes || []).filter(x => x.op === r.o.id)].reduce((a, x) => a + (x.itens || []).filter(i => i.cod === cod).reduce((b, i) => b + (+i.qtd || 0), 0), 0);
-      const q = Math.min(Math.max(0, (+it.bons || 0) - perdeu), rest); r.q[cod] = q; r.cap += +it.bons || 0; rest -= q; });
+    // conferência por lote: o que foi contado em cada lote vale como ponto de partida (só perdas/bonificações depois dela descontam)
+    const cf = S.base.regras.lote_conferencia, tCf = cf?.em ? new Date(cf.em) : null;
+    res.forEach(r => { const it = r.o.itens?.[cod]; if (!it) return; const naCf = tCf && new Date(r.o.registrado_em || r.o.em) <= tCf;
+      const perdeu = [...perdasDaOP(r.o.id).filter(x => x.origem !== 'produção'), ...(S.base.regras.bonificacoes || []).filter(x => x.op === r.o.id)].filter(x => !naCf || new Date(x.em) > tCf).reduce((a, x) => a + (x.itens || []).filter(i => i.cod === cod).reduce((b, i) => b + (+i.qtd || 0), 0), 0);
+      const base = naCf ? +(cf.porOp?.[r.o.id]?.[cod] || 0) : (+it.bons || 0);
+      const q = Math.min(Math.max(0, base - perdeu), rest); r.q[cod] = q; r.cap += +it.bons || 0; rest -= q; });
     if (rest > 0) semLote[cod] = rest; });
   return { cods, res, semLote };
 }
