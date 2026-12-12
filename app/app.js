@@ -278,7 +278,7 @@ function montar() {
   // celular: barra de abas embaixo (as telas mais usadas na rua); "Mais" abre o menu completo
   $('#tabbar').onclick = e => { const b = e.target.closest('[data-tab]'); if (!b) return; const k = b.dataset.tab;
     if (k === 'mais') { $('#sb').classList.add('aberta'); $('#sbVeu').classList.add('on'); return; }
-    fechaMob(); S.vendaVolta = null; S.repVolta = null; S.hist = []; irPara(k, true); };
+    fechaMob(); S.vendaVolta = null; S.repVolta = null; S.hist = []; if (k === 'abertura') S.abPdv = null; irPara(k, true); };
   $('#nav').onclick = e => { const g = e.target.closest('.sb-g'); if (g) { const f = JSON.parse(lerG('jg-grupos') || '{}'); f[g.dataset.g] = !f[g.dataset.g]; guardar('jg-grupos', JSON.stringify(f)); return pintarMenu(); }
     const b = e.target.closest('.sb-it'); if (!b) return; fechaMob(); S.vendaVolta = null; S.repVolta = null; S.hist = []; irPara(b.dataset.a, true); };
   $('#bSair').onclick = async () => { await db.sair(); location.reload(); };
@@ -1733,10 +1733,7 @@ function telaAbertura() {
   const cpO = $('#oPago') ? ligarContaPago($('#oPago'), $('#oPagoC'), cond) : null; document.querySelectorAll('input[name=oc]').forEach(x => x.addEventListener('change', () => cpO?.forma()));
   const entO = ligarEntrega('o', on => { $('#oSave').textContent = on ? '📦 Salvar para entrega' : 'Lançar venda'; });
   atualizaPix();
-  // cliente sem CNPJ/endereço completo: aviso no topo e o popup para completar já ao abrir (a venda fica bloqueada até completar)
-  if (p && faltasFiscais(p).length) { $('#main .panel').insertAdjacentHTML('afterbegin', `<div class="esteira" style="margin:0 0 12px;border-color:var(--t-bad)"><b>⚠️ Cadastro incompleto para vender:</b> falta ${esc(faltasFiscais(p).join(', '))}. <a href="#" id="fxAbrir">Completar agora</a></div>`);
-    $('#fxAbrir').onclick = e => { e.preventDefault(); cadastroFiscal(p).then(ok => ok && telaAbertura()); };
-    if (S._fxAviso !== p.id) { S._fxAviso = p.id; setTimeout(() => cadastroFiscal(p).then(ok => ok && S.aba === 'abertura' && telaAbertura()), 60); } }
+  // cadastro incompleto só é cobrado na hora de lançar a venda (popup no Salvar), não ao abrir a tela
   if (p) db.precosCliente(p.id).then(pc => { if (S.abPdv !== p.id || !Object.keys(pc || {}).length) return; S.precosCli = pc; const q = {}; document.querySelectorAll('.oq').forEach(i => q[i.dataset.p] = i.value); fill(); document.querySelectorAll('.oq').forEach(i => i.value = q[i.dataset.p] || 0); calc(); toast('Preços combinados com este cliente carregados'); });
   $('#oSave').onclick = async () => {
     if (p && !$('#oCons')?.checked && !(await exigirFiscal(p.id))) return;
