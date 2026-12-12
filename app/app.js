@@ -324,6 +324,8 @@ const podeAba = a => { if (!ehRep()) return true; if (NUNCA_REP.has(a)) return f
 // negócio "dele": responsável por ele (carteira) ou, sem responsável, cadastrado por ele ou com venda dele
 function dele(p) { if (!ehRep()) return true; if (!p) return false; const eu = S.eu.id; if (p.responsavel) return p.responsavel === eu; return p.criado_por === eu || !!S.meusPdvIds?.has(p.id); }
 const pdvsVisiveis = () => ehRep() ? S.pdvs.filter(dele) : S.pdvs;
+// mapa do representante: os clientes dele e os pontos só mapeados que ainda não têm dono (para prospectar)
+const noMapa = p => !ehRep() || dele(p) || (p.etapa === 'mapeado' && !p.responsavel);
 // preço mínimo por produto (aba Time): representante não lança abaixo; administrador confirma
 const precoMin = pid => +(S.base.regras.precos_min?.[pid] || 0);
 function irPara(a, semHist) {
@@ -471,7 +473,7 @@ function telaMapa() {
   mapa.on('click', e => { if (!marcando) return; marcando = false; $('#hint').style.display = 'none'; const f = aoMarcar || (ll => abrirCadastro(ll)); aoMarcar = null; f([e.latlng.lng, e.latlng.lat]); });
   { const bu = $('#bBusca'), sug = $('#bSug');
     const listar = () => { const q = norm(bu.value).trim(); if (!q) { sug.style.display = 'none'; return; }
-      const ls = S.pdvs.filter(x => x.etapa !== 'fechado' && norm([x.nome, x.razao_social, x.bairro, x.cidade].filter(Boolean).join(' ')).includes(q)).slice(0, 12);
+      const ls = S.pdvs.filter(x => x.etapa !== 'fechado' && noMapa(x) && norm([x.nome, x.razao_social, x.bairro, x.cidade].filter(Boolean).join(' ')).includes(q)).slice(0, 12);
       sug.innerHTML = ls.map(x => `<div data-pick="${x.id}"><b>${esc(x.nome)}</b> <small style="color:${etapa(x.etapa).c};font-weight:700">${etapa(x.etapa).n}</small><br><small style="color:var(--mute)">${esc([x.bairro, x.cidade].filter(Boolean).join(' · '))}${x.lat ? '' : ' · sem localização'}</small></div>`).join('') || '<div style="color:var(--mute)">Nenhum cliente encontrado</div>';
       sug.style.display = 'block';
       sug.querySelectorAll('[data-pick]').forEach(d => d.onmousedown = e => { e.preventDefault(); const x = S.pdvs.find(y => y.id === d.dataset.pick); bu.value = ''; sug.style.display = 'none'; bu.blur(); if (!S.etapasMapa.has(x.etapa)) { S.etapasMapa.add(x.etapa); document.querySelectorAll('#fEtMenu input').forEach(i => i.checked = S.etapasMapa.has(i.value)); rotEt(); } // mostra a etapa do cliente buscado
@@ -551,7 +553,7 @@ function desenhar() {
   $('#bPend').classList.toggle('car', !!S.modoPend);
   // Pendentes: quem precisa de reposição fica roxo e maior; o resto segue o filtro de status e região, nas cores de sempre
   const pendIds = new Set(pend.map(p => p.id)), ROXO = '#7E22CE';
-  const visiveis = S.pdvs.filter(p => p.lat && p.etapa !== 'fechado' && (S.etapasMapa.has(p.etapa) || (S.modoPend && pendIds.has(p.id))) && (!fr || p.regiao === fr) && (!S.canaisMapa || S.canaisMapa.has(p.canal || 'Sem tipo')));
+  const visiveis = S.pdvs.filter(p => p.lat && p.etapa !== 'fechado' && noMapa(p) && (S.etapasMapa.has(p.etapa) || (S.modoPend && pendIds.has(p.id))) && (!fr || p.regiao === fr) && (!S.canaisMapa || S.canaisMapa.has(p.canal || 'Sem tipo')));
   // pontos no mesmo lugar (mesmo prédio/galeria): abre em leque para nenhum pino ficar escondido embaixo do outro
   const pos = {}, grupos = []; visiveis.forEach(p => { const g = grupos.find(g => Math.abs(g[0].lat - p.lat) < 0.00025 && Math.abs(g[0].lng - p.lng) < 0.00025); g ? g.push(p) : grupos.push([p]); });
   grupos.forEach(g => g.forEach((p, i) => { if (g.length < 2) return pos[p.id] = [p.lat, p.lng]; const ang = 2 * Math.PI * i / g.length, r = 0.00018; pos[p.id] = [p.lat + r * Math.sin(ang), p.lng + r * Math.cos(ang) / Math.cos(p.lat * Math.PI / 180)]; }));
@@ -582,7 +584,7 @@ function caixaEsteira(p) {
 }
 /* ---------- reposições pendentes ---------- */
 function repPendentes() {
-  return S.pdvs.filter(p => repoe(p) && !adiadoAte(p) && (!p.proxima_reposicao || atraso(p) >= 0))
+  return S.pdvs.filter(p => repoe(p) && noMapa(p) && !adiadoAte(p) && (!p.proxima_reposicao || atraso(p) >= 0))
     .sort((a, b) => (atraso(b) ?? 999) - (atraso(a) ?? 999));
 }
 function listaPendentes(s) {
