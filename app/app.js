@@ -6426,7 +6426,7 @@ const opsLista = () => (S.base.regras.producoes || []).map((x, i) => ({ ...x, id
 const perdasDaOP = id => (S.base.regras.perdas || []).filter(x => x.op === id);
 function validadeTxt(v) { if (!v) return '<small style="color:var(--mute)">—</small>'; const d = Math.round((new Date(v + 'T12:00') - new Date(hojeISO() + 'T12:00')) / 864e5);
   return `${dstr(v + 'T12:00')}${d < 0 ? ' <b style="color:var(--t-bad)">vencido</b>' : d <= 7 ? ` <b style="color:var(--t-warn,#d9a400)">vence em ${d}d</b>` : ''}`; }
-const PRODUTORES = () => S.base.regras.produtores || ['Moisés', 'Milleny', 'Gustavo', 'Mara'];
+const PRODUTORES = () => [...new Set([...(S.base.regras.produtores || []), 'Moisés', 'Milleny', 'Gustavo', 'Mara', 'Flavia'])];
 const equipeTxt = o => (o.equipe?.length ? o.equipe.join(', ') : (o.quem || '').split(' ')[0]) || '—';
 const chipsEquipe = (cls, sel) => `<div class="row" style="gap:6px;flex-wrap:wrap">${PRODUTORES().map(n => `<label class="chkcomp" style="margin:0;border:1px solid var(--line,#333);border-radius:999px;padding:4px 10px"><input type="checkbox" class="${cls}" value="${esc(n)}" ${sel.includes(n) ? 'checked' : ''}> ${esc(n)}</label>`).join('')}</div>`;
 async function salvarOPs(ls) { await db.salvarRegra('producoes', ls); S.base.regras.producoes = ls; }
