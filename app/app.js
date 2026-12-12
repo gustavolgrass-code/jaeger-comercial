@@ -1806,6 +1806,7 @@ function telaAbertura() {
           contagens: dx.map(i => ({ produto_id: i.produto_id, deixado_anterior: 0, encontrado: 0, troca: 0, reposto: i.quantidade })), pedido: null, itens: [],
           patch: { etapa: 'consignado', etapa_motivo: 'Abertura em consignado', expositor_id: $('#oExp').value ? +$('#oExp').value : null, condicao: 'Consignado', pedido_minimo: +$('#oMin').value || 150, cadencia_dias: $('#oCad').value ? +$('#oCad').value : 7 } });
         if ($('#oExp').value) registrarExpositor(p.id, +$('#oExp').value, 'consignado');
+        estoqueConsignado(Object.fromEntries(dx.map(i => [i.produto_id, i.quantidade])), `Consignado · ${p.nome}`);
         if (guardar && Object.keys(novosPrecos).length) { try { await db.salvarPrecos(p.id, novosPrecos); } catch (e) { } }
         await atualizarUm(p.id); const n = S.pdvs.find(x => x.id === p.id);
         toast(`🤝 Consignado deixado em ${p.nome}: ${t.un} un. (${brl(t.tot)}). Acerto em ${dstr(n?.proxima_reposicao)}.`); S.abPdv = null;
@@ -3551,7 +3552,9 @@ async function telaReposicao() {
       S.reabrir = null; await recarregar(); await avaliarRisco(); toast('Reposição registrada.' + extra); voltarDaRep();
       setNfCliente(p.id, g.pediuNf);
       if (g.pediuNf && reg.pedido?.id) await salvarPedFin(reg.pedido.id, { pediu_nf: true });
-      if (mandar && reg.pedido && !jaNoBling && (cons ? t.so : t.un) > 0) enviarAoBling(reg.pedido.id, p.nome, g.pago, true, g.pagoConta);
+      if (mandar && reg.pedido && !jaNoBling && (cons ? t.so : t.un) > 0) enviarAoBling(reg.pedido.id, p.nome, g.pago, !cons, g.pagoConta);
+      // consignado: o vendido já tinha saído do estoque quando ficou no cliente; sai agora o que foi reposto (fica no cliente) e as bonificações
+      if (cons) { const q = {}; contagens.forEach(c => { if (+c.reposto > 0) q[c.produto_id] = (q[c.produto_id] || 0) + +c.reposto; }); itens.forEach(i => { if (+i.bonificado > 0) q[i.produto_id] = (q[i.produto_id] || 0) + +i.bonificado; }); estoqueConsignado(q, `Acerto do consignado · ${p.nome}`); }
     } catch (e) { erro(e); $('#fechar').disabled = false; }
   };
 }
@@ -5818,6 +5821,14 @@ function ligarFinPedido(o, p) {
 }
 // estoque no Bling: 'lancar' baixa a venda no depósito de venda; 'relancar' refaz a baixa depois de editar (só se já tinha baixado)
 function estoqueBling(pedidoId, modo = 'lancar') { return db.bling('estoque_pedido', { pedido_id: pedidoId, metodo: modo }).catch(er => { console.warn('estoque', er); toast('Estoque não baixado no Bling: ' + msgBling(er)); }); }
+// consignado tira do estoque na hora em que fica no cliente (Produtos para venda); a venda no acerto não baixa de novo
+async function estoqueConsignado(qtds /* {produto_id: q} */, motivo, op = 'S') {
+  const ls = Object.entries(qtds || {}).filter(([, q]) => +q > 0); if (!ls.length) return;
+  try { await carregarEB(); const dep = EB.deps.find(d => /produtos para venda/i.test(d.nome || d.descricao || ''))?.id || 14889284576;
+    const movs = ls.map(([pid, q]) => { const pr = S.base.produtos.find(x => String(x.id) === String(pid)), bp = pr && EB.prods.find(x => x.cod === pr.bling_codigo); return bp ? { p: bp, dep, op, qtd: +q, obs: op === 'S' ? 'saída para consignado' : 'volta do consignado' } : null; }).filter(Boolean);
+    if (movs.length) await lancarEB(movs, motivo); }
+  catch (e) { toast('Estoque do consignado não lançado no Bling: ' + (e.message || e)); }
+}
 async function enviarAoBling(pedidoId, nome, pago, estoque = true, portador = null) {
   toast('Criando o pedido no Bling…');
   try { const r = await db.bling('enviar_pedido', { pedido_id: pedidoId });
