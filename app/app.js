@@ -6299,24 +6299,41 @@ function blocoPagtoPC(o, modoPadrao) {
   return `<div style="margin-top:12px;padding:10px;border:1px solid var(--line);border-radius:10px"><b>💸 Pagamento</b>${pago > 0 ? `<div style="font-size:13px;color:var(--soft);margin-top:4px">Total ${brl(totalPC(o))} · já lançado ${brl(pago)} · <b>falta ${brl(saldo)}</b>. Pode lançar só uma parte: o resto continua a pagar.</div>` : `<div style="font-size:13px;color:var(--soft);margin-top:4px">Pode lançar só uma parte (ex.: sinal de 50%): o resto continua a pagar.</div>`}
    <div class="row" style="gap:12px;flex-wrap:wrap;margin-top:6px">${[['pago', 'Já paguei (sai em Caixas e bancos)'], ['aberto', 'Fica a pagar (conta em aberto)'], ['nada', 'Não lançar (já lancei)']].map(([v, t], k) => `<label class="chkcomp" style="margin:0"><input type="radio" name="pgM" value="${v}" ${v === mp ? 'checked' : ''}> ${t}</label>`).join('')}</div>
    <div class="row pgCampos" style="gap:10px;flex-wrap:wrap"><div><label>Valor (R$)</label><input type="number" step="0.01" min="0" id="pgV" value="${(pago > 0 ? saldo : totalPC(o)).toFixed(2)}" style="width:110px"></div><div><label id="pgDl">Data do pagamento</label><input type="date" id="pgD" value="${hojeISO()}"></div>
-    <div style="flex:1;min-width:180px"><label>Conta financeira</label><select id="pgC">${opcoes(FIN.contas || [], '', '— escolha —')}</select></div>
+    <div style="flex:1;min-width:160px"><label>Conta financeira</label><select id="pgC">${opcoes(FIN.contas || [], '', '— escolha —')}</select></div>
+    <div style="flex:1;min-width:140px"><label>Forma</label><select id="pgF">${opcoes(FIN.formas || [], '', '— forma —')}</select></div>
     <div style="flex:1;min-width:200px"><label>Categoria</label><select id="pgCat">${opcoes(cats, catSug, '— sem categoria —')}</select></div></div>
+   <div id="pgPartes" class="pgCampos"></div>
+   <div class="pgCampos pgSoPago" style="margin-top:6px"><button class="mini" type="button" id="pgMaisP">+ pagar parte com outra conta/forma</button> <small id="pgSomaP" style="color:var(--soft)"></small></div>
    <div id="pgResto" data-saldo="${(pago > 0 ? saldo : totalPC(o)).toFixed(2)}" class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px" hidden><label class="chkcomp" style="margin:0"><input type="checkbox" id="pgRestoOn" checked> Lançar o que falta (<b id="pgRestoV"></b>) em Contas a pagar, vencendo em</label><input type="date" id="pgVR" value="${o.dataPrevista && o.dataPrevista !== '0000-00-00' && o.dataPrevista >= hojeISO() ? o.dataPrevista : isoDe(new Date(Date.now() + 7 * DIA))}"></div></div>`;
 }
-function ligarPagtoPC() { const muda = () => { const m = document.querySelector('[name=pgM]:checked')?.value; document.querySelector('.pgCampos').style.display = m === 'nada' ? 'none' : ''; $('#pgDl').textContent = m === 'aberto' ? 'Vencimento' : 'Data do pagamento';
+// pagamento dividido: cada parte sai de uma conta (Caixa, PagBank…) e forma diferentes, e vira um lançamento próprio em Caixas e bancos
+const valorPartes = () => [...document.querySelectorAll('#pgPartes .pgParte')].reduce((a, r) => a + (+r.querySelector('.ppV').value || 0), 0);
+function ligarPagtoPC() { const muda = () => { const m = document.querySelector('[name=pgM]:checked')?.value; document.querySelectorAll('.pgCampos').forEach(el => el.style.display = m === 'nada' ? 'none' : ''); document.querySelectorAll('.pgSoPago').forEach(el => el.style.display = m === 'pago' ? '' : 'none'); if (m !== 'pago' && $('#pgPartes')) $('#pgPartes').innerHTML = ''; $('#pgDl').textContent = m === 'aberto' ? 'Vencimento' : 'Data do pagamento';
+    const nP = document.querySelectorAll('#pgPartes .pgParte').length, totP = Math.round(((+$('#pgV').value || 0) + valorPartes()) * 100) / 100; if ($('#pgSomaP')) $('#pgSomaP').innerHTML = nP ? `Total pago: <b>${brl(totP)}</b> em ${nP + 1} partes` : '';
     // pagamento parcial: o que falta vira conta a pagar em aberto
-    const bx = $('#pgResto'); if (bx) { const falta = Math.round((+bx.dataset.saldo - (+$('#pgV').value || 0)) * 100) / 100; bx.hidden = !(m === 'pago' && falta > 0.009 && +$('#pgV').value > 0); $('#pgRestoV').textContent = brl(Math.max(0, falta)); } };
-  document.querySelectorAll('[name=pgM]').forEach(r => r.onchange = muda); if ($('#pgV')) $('#pgV').addEventListener('input', muda); muda(); }
+    const bx = $('#pgResto'); if (bx) { const falta = Math.round((+bx.dataset.saldo - (+$('#pgV').value || 0) - valorPartes()) * 100) / 100; bx.hidden = !(m === 'pago' && falta > 0.009 && +$('#pgV').value > 0); $('#pgRestoV').textContent = brl(Math.max(0, falta)); } };
+  document.querySelectorAll('[name=pgM]').forEach(r => r.onchange = muda); if ($('#pgV')) $('#pgV').addEventListener('input', muda);
+  if ($('#pgMaisP')) $('#pgMaisP').onclick = () => { const v = $('#pgV'), metade = Math.round((+v.value || 0) / 2 * 100) / 100;
+    if (!document.querySelector('#pgPartes .pgParte') && metade > 0) v.value = (Math.round(((+v.value || 0) - metade) * 100) / 100).toFixed(2);
+    $('#pgPartes').insertAdjacentHTML('beforeend', `<div class="row pgParte" style="gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:6px;padding-top:6px;border-top:1px dashed var(--line)"><div><label>Valor (R$)</label><input type="number" step="0.01" min="0" class="ppV" value="${document.querySelector('#pgPartes .pgParte') ? '' : metade.toFixed(2)}" style="width:110px"></div>
+      <div style="flex:1;min-width:160px"><label>Conta financeira</label><select class="ppC">${opcoes(FIN.contas || [], '', '— escolha —')}</select></div><div style="flex:1;min-width:140px"><label>Forma</label><select class="ppF">${opcoes(FIN.formas || [], '', '— forma —')}</select></div><button class="mini ppX" type="button" title="Tirar esta parte">✕</button></div>`);
+    const r = [...document.querySelectorAll('#pgPartes .pgParte')].pop(); r.querySelector('.ppV').addEventListener('input', muda); r.querySelector('.ppX').onclick = () => { r.remove(); muda(); }; muda(); };
+  muda(); }
 function lerPagtoPC() { const modo = document.querySelector('[name=pgM]:checked')?.value || 'nada'; if (modo === 'nada') return { modo };
   const v = +$('#pgV').value; if (!(v > 0)) throw new Error('Coloque o valor do pagamento'); if (modo === 'pago' && !$('#pgC').value) throw new Error('Escolha a conta financeira de onde saiu o pagamento');
   const bx = $('#pgResto'), resto = bx && !bx.hidden && $('#pgRestoOn').checked ? $('#pgVR').value || isoDe(new Date(Date.now() + 7 * DIA)) : null;
-  return { modo, valor: Math.round(v * 100) / 100, data: $('#pgD').value || hojeISO(), conta: $('#pgC').value, cat: $('#pgCat').value, vencResto: resto }; }
+  const partes = [{ valor: Math.round(v * 100) / 100, conta: $('#pgC').value, forma: $('#pgF')?.value || '' }];
+  if (modo === 'pago') document.querySelectorAll('#pgPartes .pgParte').forEach(r => { const pv = Math.round((+r.querySelector('.ppV').value || 0) * 100) / 100; if (!(pv > 0)) return; const c = r.querySelector('.ppC').value; if (!c) throw new Error('Escolha a conta financeira de cada parte do pagamento'); partes.push({ valor: pv, conta: c, forma: r.querySelector('.ppF').value }); });
+  const total = Math.round(partes.reduce((a, x) => a + x.valor, 0) * 100) / 100;
+  return { modo, valor: total, data: $('#pgD').value || hojeISO(), conta: $('#pgC').value, forma: $('#pgF')?.value || '', cat: $('#pgCat').value, vencResto: resto, partes }; }
 // procura em Caixas e bancos uma saída com o mesmo valor (3 dias para cada lado): se já foi lançada à mão, não lança de novo
 async function acharNoCaixa(valor, data, conta) { const d = new Date((data || hojeISO()) + 'T12:00'), ini = isoDe(new Date(d.getTime() - 3 * DIA)), fim = isoDe(new Date(d.getTime() + 3 * DIA));
   const ls = await finLer(`/caixas?dataInicial=${ini}&dataFinal=${fim}${conta ? '&idContaFinanceira=' + conta : ''}`, 5).catch(() => []);
   return (ls || []).filter(x => (String(x.debCred ?? '').toUpperCase().startsWith('D') || +x.valor < 0) && Math.abs(Math.abs(+x.valor) - valor) < 0.011); }
 async function lancarPagtoPC(o, pg) {
-  if (!pg || pg.modo === 'nada') return null; const faltaAntes = saldoPC(o), cid0 = await lancarPagtoPC0(o, pg);
+  if (!pg || pg.modo === 'nada') return null; const faltaAntes = saldoPC(o);
+  // dividido em partes (contas/formas diferentes): um lançamento por parte
+  let cid0 = null; if (pg.partes?.length > 1) { for (const pt of pg.partes) { const c = await lancarPagtoPC0(o, { ...pg, valor: pt.valor, conta: pt.conta, forma: pt.forma }); cid0 = cid0 || c; } } else cid0 = await lancarPagtoPC0(o, pg);
   // pagamento parcial: o que falta vai para Contas a pagar (em aberto), no vencimento escolhido
   const falta = Math.round((faltaAntes - pg.valor) * 100) / 100;
   if (pg.modo === 'pago' && pg.vencResto && falta > 0.009) await lancarPagtoPC0(o, { modo: 'aberto', valor: falta, data: pg.vencResto, conta: pg.conta, cat: pg.cat });
@@ -6328,7 +6345,7 @@ async function lancarPagtoPC0(o, pg) {
       await registrarPagoPC(o.id, { modo: 'pago', manual: true, caixa: dup[0].id, valor: pg.valor, data: pg.data }); return 'caixa'; } } const forn = o.fornecedor?.id || o.contato?.id; if (!forn) throw new Error('O pedido de compra não tem fornecedor');
   const parc = pagosLista(o.id).filter(x => x.modo !== 'nada').length, hist = `Pedido de compra nº ${o.numero || o.id}${parc || pg.valor < totalPC(o) - 0.01 ? ` (pagamento ${parc + 1})` : ''}`;
   const r = await finEsc('POST', '/contas/pagar', { contato: { id: +forn }, valor: pg.valor, vencimento: pg.data, competencia: pg.data, dataEmissao: o.data && o.data !== '0000-00-00' ? o.data : hojeISO(), numeroDocumento: 'PC ' + (o.numero || o.id) + (parc ? '-' + (parc + 1) : ''), historico: hist,
-    ...(pg.cat ? { categoria: { id: +pg.cat } } : {}), ...(pg.conta ? { portador: { id: +pg.conta } } : {}) });
+    ...(pg.cat ? { categoria: { id: +pg.cat } } : {}), ...(pg.conta ? { portador: { id: +pg.conta } } : {}), ...(pg.forma ? { formaPagamento: { id: +pg.forma } } : {}) });
   const cid = r?.data?.id; if (!cid) throw new Error('O Bling não devolveu a conta a pagar');
   if (pg.modo === 'pago') { const nomeC = (FIN.contas || []).find(x => String(x.id) === String(pg.conta))?.descricao || '';
     const corpo = { data: pg.data, valor: pg.valor, valorPago: pg.valor, ...(/bling conta/i.test(nomeC) ? {} : { portador: { id: +pg.conta } }), ...(pg.cat ? { categoria: { id: +pg.cat } } : {}), historico: hist };
