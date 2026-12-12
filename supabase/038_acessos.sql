@@ -165,6 +165,20 @@ create policy "itens gravar" on pedido_itens for all to authenticated
 drop policy if exists "logados leem" on bling_itens;
 create policy "logados leem" on bling_itens for select to authenticated using (exists (select 1 from pedidos o where o.id = pedido_id));
 
+-- contatos: representante vê os que cadastrou e os ligados aos negócios da carteira dele
+alter table contatos alter column criado_por set default auth.uid();
+create or replace function meu_contato(cid uuid) returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from contatos where id = cid and criado_por = auth.uid())
+      or exists (select 1 from pdvs p where p.contato_id = cid and (p.responsavel = auth.uid() or (p.responsavel is null and p.criado_por = auth.uid())))
+      or exists (select 1 from pdv_contatos v join pdvs p on p.id = v.pdv_id where v.contato_id = cid and (p.responsavel = auth.uid() or (p.responsavel is null and p.criado_por = auth.uid()))) $$;
+drop policy if exists "logados leem" on contatos;
+drop policy if exists "logados gravam" on contatos;
+drop policy if exists "contatos ler" on contatos; drop policy if exists "contatos criar" on contatos; drop policy if exists "contatos alterar" on contatos; drop policy if exists "contatos excluir" on contatos;
+create policy "contatos ler" on contatos for select to authenticated using (eh_admin() or meu_contato(id));
+create policy "contatos criar" on contatos for insert to authenticated with check (eh_ativo());
+create policy "contatos alterar" on contatos for update to authenticated using (eh_admin() or meu_contato(id)) with check (true);
+create policy "contatos excluir" on contatos for delete to authenticated using (eh_admin() or meu_contato(id));
+
 -- ---------- a view lista as colunas de pdvs: recriada para incluir "responsavel" ----------
 drop view if exists v_pdv_resumo;
 create view v_pdv_resumo as

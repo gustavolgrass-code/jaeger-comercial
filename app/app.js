@@ -171,7 +171,7 @@ async function iniciar() {
     if (p.ativo === false) { await db.sair().catch(() => { }); $('#raiz').innerHTML = `<div class="login"><div class="box"><h3>Acesso desativado</h3><p style="color:var(--soft)">Seu acesso ao app foi desativado. Fale com o Gustavo.</p></div></div>`; return; }
     S.eu = p;
     try { S.perfisTime = await db.perfisTime(); S.temAdmin = S.perfisTime.some(x => x.papel === 'admin'); } catch (e) { }
-    if (ehRep()) { try { S.meusPdvIds = new Set((await db.pdvsComPedidoDe(p.id)).map(x => x.pdv_id)); } catch (e) { S.meusPdvIds = new Set(); } PV.vend = p.id; }
+    if (ehRep()) { db.vinculosTodos().then(v => { S.vincRep = v; }).catch(() => { }); try { S.meusPdvIds = new Set((await db.pdvsComPedidoDe(p.id)).map(x => x.pdv_id)); } catch (e) { S.meusPdvIds = new Set(); } PV.vend = p.id; }
     S.base = await db.carregarBase();
     if (ehAdmin()) setTimeout(sincCustos, 2000);
     await recarregar();
@@ -325,6 +325,9 @@ const podeAba = a => { if (!ehRep()) return true; if (NUNCA_REP.has(a)) return f
 function dele(p) { if (!ehRep()) return true; if (!p) return false; const eu = S.eu.id; if (p.responsavel) return p.responsavel === eu; return p.criado_por === eu || !!S.meusPdvIds?.has(p.id); }
 const pdvsVisiveis = () => ehRep() ? S.pdvs.filter(dele) : S.pdvs;
 // mapa do representante: os clientes dele e os pontos só mapeados que ainda não têm dono (para prospectar)
+// contato "dele": que ele cadastrou ou ligado (principal ou secundário) a um negócio da carteira dele
+function contatoDele(c) { if (!ehRep()) return true; if (!c) return false; if (c.criado_por === S.eu.id) return true;
+  return S.pdvs.some(p => p.contato_id === c.id && dele(p)) || (S.vincRep || []).some(v => v.contato_id === c.id && dele(S.pdvs.find(p => p.id === v.pdv_id))); }
 const noMapa = p => !ehRep() || dele(p) || (p.etapa === 'mapeado' && !p.responsavel);
 // preço mínimo por produto (aba Time): representante não lança abaixo; administrador confirma
 const precoMin = pid => +(S.base.regras.precos_min?.[pid] || 0);
@@ -3800,7 +3803,7 @@ function campoContato() {
 let kRelido = 0;
 document.addEventListener('input', async e => { if (e.target.id !== 'kBusca') return; const inp = e.target, box = $('#kSugs'), q = norm(inp.value).trim(), dig = soDig(inp.value); $('#kSel').value = '';
   if (q.length < 2) { box.style.display = 'none'; return; }
-  const acha = () => S.contatos.filter(c => norm([c.nome, c.empresa].filter(Boolean).join(' ')).includes(q) || (dig.length >= 4 && (soDig(c.telefone).includes(dig) || soDig(c.whatsapp).includes(dig)))).slice(0, 8);
+  const acha = () => S.contatos.filter(c => contatoDele(c) && (norm([c.nome, c.empresa].filter(Boolean).join(' ')).includes(q) || (dig.length >= 4 && (soDig(c.telefone).includes(dig) || soDig(c.whatsapp).includes(dig))))).slice(0, 8);
   let ls = acha(); if (!ls.length && Date.now() - kRelido > 15000) { kRelido = Date.now(); try { S.contatos = await db.listarContatos(); } catch (er) { } ls = acha(); }
   if (inp.value.trim() !== e.target.value.trim()) return;
   box.innerHTML = ls.length ? ls.map(c => `<div data-kid="${c.id}"><b>${esc(c.nome)}</b>${c.telefone || c.whatsapp ? ' <small>' + esc(c.telefone || c.whatsapp) + '</small>' : ''}${c.empresa ? '<br><small style="color:var(--mute)">' + esc(c.empresa) + '</small>' : ''}</div>`).join('') : '<div><small>Nenhum contato com esse nome: preencha abaixo para criar um novo</small></div>';
@@ -5498,7 +5501,7 @@ async function modalEstoque(tipo, C) {
 function telaContatos() {
   $('#main').innerHTML = `<section class="view on"><div class="tablewrap"><div class="toolbar"><input id="kq" placeholder="Buscar contato…" style="width:240px"><button class="btn pri" id="kNovo">+ Novo contato</button><span id="kN" style="color:var(--mute)"></span></div><table id="ktbl"></table></div></section>`;
   const neg = id => S.pdvs.filter(p => p.contato_id === id);
-  const draw = () => { const q = norm($('#kq').value); const ds = S.contatos.filter(c => !q || norm(c.nome + ' ' + (c.empresa || '') + ' ' + (c.telefone || '')).includes(q));
+  const draw = () => { const q = norm($('#kq').value); const ds = S.contatos.filter(c => contatoDele(c) && (!q || norm(c.nome + ' ' + (c.empresa || '') + ' ' + (c.telefone || '')).includes(q)));
     $('#kN').textContent = ds.length + ' contatos';
     $('#ktbl').innerHTML = `<tr><th>Nome</th><th>Empresa</th><th>Cargo</th><th>Telefone</th><th>E-mail</th><th>Negócios</th></tr>` + ds.map(c => `<tr data-id="${c.id}" style="cursor:pointer"><td><b>${esc(c.nome)}</b>${c.comprador ? ' 🛒' : ''}</td><td>${esc(c.empresa || '')}</td><td>${esc(c.cargo || '')}</td><td>${esc(c.telefone || '')}</td><td>${esc(c.email || '')}</td><td>${neg(c.id).map(p => esc(p.nome)).join(', ') || '—'}</td></tr>`).join('');
     $('#ktbl').querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => abrirContato(tr.dataset.id)); };

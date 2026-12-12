@@ -257,6 +257,7 @@ export async function itensDoCliente(pdvId) {
   return { pitens, bitens };
 }
 // contatos secundários de um negócio (o principal fica em pdvs.contato_id)
+export async function vinculosTodos() { return tudo(() => sb.from('pdv_contatos').select('pdv_id, contato_id')); }
 export async function vinculosDoPdv(pdvId) { return ok(await sb.from('pdv_contatos').select('contato_id').eq('pdv_id', pdvId)).map(x => x.contato_id); }
 export async function vinculosDoContato(contatoId) { return ok(await sb.from('pdv_contatos').select('pdv_id').eq('contato_id', contatoId)).map(x => x.pdv_id); }
 export async function vincularContato(pdvId, contatoId) { return ok(await sb.from('pdv_contatos').upsert({ pdv_id: pdvId, contato_id: contatoId })); }
