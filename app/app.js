@@ -168,9 +168,12 @@ async function iniciar() {
     if (!s) return telaLogin();
     let p = await db.perfil(s.user.id);
     if (!p) return telaPrimeiroAcesso(s.user);
+    if (p.ativo === false) { await db.sair().catch(() => { }); $('#raiz').innerHTML = `<div class="login"><div class="box"><h3>Acesso desativado</h3><p style="color:var(--soft)">Seu acesso ao app foi desativado. Fale com o Gustavo.</p></div></div>`; return; }
     S.eu = p;
+    try { S.perfisTime = await db.perfisTime(); S.temAdmin = S.perfisTime.some(x => x.papel === 'admin'); } catch (e) { }
+    if (ehRep()) { try { S.meusPdvIds = new Set((await db.pdvsComPedidoDe(p.id)).map(x => x.pdv_id)); } catch (e) { S.meusPdvIds = new Set(); } PV.vend = p.id; }
     S.base = await db.carregarBase();
-    setTimeout(sincCustos, 2000);
+    if (ehAdmin()) setTimeout(sincCustos, 2000);
     await recarregar();
     montar();
     avaliarRisco();
@@ -178,7 +181,7 @@ async function iniciar() {
     setTimeout(gerarLigacoesEstoque, 4000);
     abrirPeloLink();
     if (location.hash.startsWith('#bling=')) { const h = new URLSearchParams(location.hash.slice(1)); history.replaceState(null, '', location.pathname); if (h.get('bling') === 'ok') { toast('Bling conectado! Lendo os pedidos…'); irPara('regras'); try { const r = await db.bling('sincronizar'); S.blingSync = Date.now(); await recarregar(); toast('Bling: ' + resumoSync(r)); irPara('regras'); } catch (e) { erro(e); } } else { irPara('regras'); toast('Não conectou ao Bling: ' + (h.get('msg') || 'erro')); } }
-    else setTimeout(syncBlingAuto, 3000);
+    else if (ehAdmin()) setTimeout(syncBlingAuto, 3000);
   } catch (e) { $('#raiz').innerHTML = `<div class="loading">Não foi possível carregar: ${esc(e.message)}</div>`; }
 }
 // Ctrl+clique (ou botão do meio) num negócio ou num item do menu abre em outra aba do navegador
@@ -221,7 +224,7 @@ function telaPrimeiroAcesso(user) {
 
 /* =================== estrutura =================== */
 const ABAS = {
-  comercial: [['mapa', 'Mapa'], ['funil', 'Funil'], ['tarefas', 'Tarefas'], ['agenda', 'Agenda'], ['carteira', 'Negócios'], ['contatos', 'Contatos'], ['abertura', 'Cadastrar venda'], ['painel', 'Painel'], ['uploads', 'Uploads'], ['regras', 'Regras e metas'], ['pedidos', 'Pedidos']],
+  comercial: [['mapa', 'Mapa'], ['funil', 'Funil'], ['tarefas', 'Tarefas'], ['agenda', 'Agenda'], ['carteira', 'Negócios'], ['contatos', 'Contatos'], ['abertura', 'Cadastrar venda'], ['painel', 'Painel'], ['uploads', 'Uploads'], ['regras', 'Regras e metas'], ['pedidos', 'Pedidos'], ['time', 'Time']],
   operacao: [['rota', 'Dia de rota'], ['reposicao', 'Reposição'], ['resumo', 'Resumo do dia'], ['estoque', 'Estoque']],
   financeiro: [['fpainel', 'Painel financeiro'], ['freceber', 'Contas a receber'], ['fpagar', 'Contas a pagar'], ['fcaixa', 'Caixas e bancos'], ['fficha', 'Ficha do cliente'], ['ffat', 'Faturamento'], ['fdia', 'Controle do dia'], ['fcomis', 'Comissões']] };
 let lado = 'comercial';
@@ -246,10 +249,11 @@ const ICO = {
   seta: '<path d="m6 9 6 6 6-6"/>', pedidos: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6M9 12h6"/>', estoque: '<path d="M3 21V9l9-6 9 6v12"/><path d="M7 21v-8h10v8M7 17h10"/>', freceber: '<path d="M12 3v14M6 11l6 6 6-6M4 21h16"/>', fpainel: '<path d="M3 3v18h18"/><path d="M7 14l3-3 3 3 5-6"/><circle cx="18" cy="8" r="1.5"/>', fpagar: '<path d="M12 17V3M6 9l6-6 6 6M4 21h16"/>', fcaixa: '<rect x="3" y="6" width="18" height="13"/><path d="M3 10h18M7 15h4"/>', lupa: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>', filtro: '<path d="M4 6h16M7 12h10M10 18h4"/>',
   pino: '<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/>',
   fficha: '<rect x="4" y="3" width="16" height="18"/><circle cx="12" cy="9" r="2.5"/><path d="M8 16c.6-2 2.1-3 4-3s3.4 1 4 3"/>', ffat: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
-  fdia: '<rect x="3" y="6" width="18" height="13"/><circle cx="12" cy="12.5" r="2.5"/><path d="M3 10h2M19 10h2M3 15h2M19 15h2"/>', fcomis: '<path d="M19 5 5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/>' };
+  fdia: '<rect x="3" y="6" width="18" height="13"/><circle cx="12" cy="12.5" r="2.5"/><path d="M3 10h2M19 10h2M3 15h2M19 15h2"/>', fcomis: '<path d="M19 5 5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/>',
+  time: '<circle cx="8" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M2.5 19c.5-3.2 2.7-5 5.5-5s5 1.8 5.5 5M14 14.6c.9-.4 1.9-.6 3-.6 2.4 0 4.2 1.5 4.6 4.5"/>' };
 const ico = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" stroke-linejoin="miter">${ICO[k] || ''}</svg>`;
 const MENU = [{ g: 'CRM', lado: 'comercial', it: ['funil', 'mapa', 'tarefas', 'agenda', 'carteira', 'contatos', 'abertura', 'pedidos', 'painel', 'uploads'] },
-  { g: 'Reposição', lado: 'operacao', it: ['rota', 'reposicao', 'resumo'] }, { g: 'Estoque', lado: 'operacao', it: ['estoque'] }, { g: 'Financeiro', lado: 'comercial', it: ['fpainel', 'freceber', 'fpagar', 'fcaixa', 'fficha', 'ffat', 'fdia', 'fcomis'] }, { g: 'Ajustes', lado: 'comercial', it: ['regras'] }];
+  { g: 'Reposição', lado: 'operacao', it: ['rota', 'reposicao', 'resumo'] }, { g: 'Estoque', lado: 'operacao', it: ['estoque'] }, { g: 'Financeiro', lado: 'comercial', it: ['fpainel', 'freceber', 'fpagar', 'fcaixa', 'fficha', 'ffat', 'fdia', 'fcomis'] }, { g: 'Ajustes', lado: 'comercial', it: ['regras', 'time'] }];
 const TABS = [['rota', 'Rota'], ['tarefas', 'Tarefas'], ['abertura', 'Venda'], ['pedidos', 'Pedidos'], ['mais', 'Mais']];
 const nomeAba = k => (Object.values(ABAS).flat().find(([x]) => x === k) || [, k])[1];
 const grupoDe = k => MENU.find(m => m.it.includes(k));
@@ -287,7 +291,7 @@ function montar() {
 }
 function pintarMenu() {
   const a = S.aba, ativo = grupoDe(a)?.g, fech = JSON.parse(lerG('jg-grupos') || '{}');
-  $('#nav').innerHTML = MENU.map(m => `<button class="sb-g ${fech[m.g] && m.g !== ativo ? 'fech' : ''}" data-g="${m.g}"><span>${m.g}</span><span class="sb-car">${ico('seta')}</span></button>
+  $('#nav').innerHTML = MENU.map(m => ({ ...m, it: m.it.filter(podeAba) })).filter(m => m.it.length).map(m => `<button class="sb-g ${fech[m.g] && m.g !== ativo ? 'fech' : ''}" data-g="${m.g}"><span>${m.g}</span><span class="sb-car">${ico('seta')}</span></button>
     <div class="sb-grp" ${fech[m.g] && m.g !== ativo ? 'style="display:none"' : ''}>${m.it.map(k => `<button class="sb-it ${k === a ? 'on' : ''}" data-a="${k}" title="${esc(nomeAba(k))}">${ico(k)}<span class="sb-lbl">${esc(nomeAba(k))}</span></button>`).join('')}</div>`).join('');
   const g = grupoDe(a); if (g) lado = g.lado; $('#tAcoes').innerHTML = '';
   const naTab = TABS.some(([k]) => k === a); document.querySelectorAll('#tabbar [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === a || (!naTab && b.dataset.tab === 'mais')));
@@ -308,7 +312,26 @@ function restaurarRola(k) { const ls = ROLA[k]; if (!ls?.length) return; let ten
     ls.forEach(x => { const el = x.raiz ? m : m.querySelectorAll(x.sel)[x.n]; if (!el || el.scrollHeight - el.clientHeight < x.t - 2) { falta++; return; } el.scrollTop = x.t; el.scrollLeft = x.l; });
     if (falta && ++tent < 30) setTimeout(vai, 100); };
   requestAnimationFrame(vai); }
+/* ---------- acessos: administrador (vê tudo) e representante (sem financeiro, estoque e ajustes; negócios, pedidos e painel só dele) ---------- */
+const BLOQ_REP = new Set(['estoque', 'regras', 'time', 'uploads', 'fpainel', 'freceber', 'fpagar', 'fcaixa', 'fficha', 'ffat', 'fdia', 'fcomis']);
+// enquanto o SQL 038 não marcar ninguém como administrador, Gustavo e Moisés valem como administradores
+const ehAdmin = () => { const e = S.eu; if (!e) return false; if (e.papel === 'admin') return true; return !S.temAdmin && /^(gustavo|mois)/i.test(semAcento(e.nome || '')); };
+const ehRep = () => !!S.eu && !ehAdmin();
+const podeAba = a => !(ehRep() && BLOQ_REP.has(a));
+// negócio "dele": responsável por ele (carteira) ou, sem responsável, cadastrado por ele ou com venda dele
+function dele(p) { if (!ehRep()) return true; if (!p) return false; const eu = S.eu.id; if (p.responsavel) return p.responsavel === eu; return p.criado_por === eu || !!S.meusPdvIds?.has(p.id); }
+const pdvsVisiveis = () => ehRep() ? S.pdvs.filter(dele) : S.pdvs;
+// preço mínimo por produto (aba Time): representante não lança abaixo; administrador confirma
+const precoMin = pid => +(S.base.regras.precos_min?.[pid] || 0);
+function checarPrecoMin(lin) {
+  const baixo = lin.filter(x => x.q > 0 && precoMin(x.pid) > 0 && x.preco < precoMin(x.pid) - 0.004); if (!baixo.length) return true;
+  const nm = pid => { const pr = S.base.produtos.find(x => String(x.id) === String(pid)); return pr ? nomeProd(pr) : 'Produto'; };
+  const txt = baixo.map(x => `• ${nm(x.pid)}: ${brl(x.preco)} (mínimo ${brl(precoMin(x.pid))})`).join('\n');
+  if (ehRep()) { alert('Preço abaixo do mínimo. Ajuste antes de lançar:\n\n' + txt); return false; }
+  return confirm('Preço abaixo do mínimo:\n\n' + txt + '\n\nLançar assim mesmo?');
+}
 function irPara(a, semHist) {
+  if (!podeAba(a)) { toast('Seu acesso não inclui essa tela'); a = 'mapa'; }
   guardarRola();
   const ctx = { perfilId: S.perfilId, contatoId: S.contatoId }, mesmo = S.aba === a && S.histEnt && S.histEnt.perfilId === ctx.perfilId && S.histEnt.contatoId === ctx.contatoId;
   const topo = S.hist[S.hist.length - 1], ehTopo = topo && topo.aba === a && (!['perfil', 'contato', 'pedcli'].includes(a) || (topo.perfilId === ctx.perfilId && topo.contatoId === ctx.contatoId));
@@ -316,7 +339,7 @@ function irPara(a, semHist) {
   else if (!semHist && S.aba && !mesmo) { S.hist.push({ aba: S.aba, ...(S.histEnt || {}) }); if (S.hist.length > 40) S.hist.shift(); }
   S.aba = a; S.histEnt = ctx;
   pintarMenu();
-  ({ tarefas: telaTarefas, agenda: telaAgenda, perfil: telaPerfil, contato: telaContato, contatos: telaContatos, uploads: telaUploads, mapa: telaMapa, funil: telaFunil, carteira: telaCarteira, abertura: telaAbertura, painel: telaPainel, regras: telaRegras, rota: telaRota, reposicao: telaReposicao, pedcli: telaPedidosCliente, resumo: telaResumo, carteiramet: telaCarteiraMet, estoque: telaEstoque, pedidos: telaPedidos, fpainel: telaFinPainel, freceber: () => telaContas('receber'), fpagar: () => telaContas('pagar'), fcaixa: telaCaixas, fficha: telaFicha, ffat: telaFaturamento, fdia: telaControleDia, fcomis: telaComissoes })[a]();
+  ({ tarefas: telaTarefas, agenda: telaAgenda, perfil: telaPerfil, contato: telaContato, contatos: telaContatos, uploads: telaUploads, mapa: telaMapa, funil: telaFunil, carteira: telaCarteira, abertura: telaAbertura, painel: telaPainel, regras: telaRegras, rota: telaRota, reposicao: telaReposicao, pedcli: telaPedidosCliente, resumo: telaResumo, carteiramet: telaCarteiraMet, estoque: telaEstoque, pedidos: telaPedidos, fpainel: telaFinPainel, freceber: () => telaContas('receber'), fpagar: () => telaContas('pagar'), fcaixa: telaCaixas, fficha: telaFicha, ffat: telaFaturamento, fdia: telaControleDia, fcomis: telaComissoes, time: telaTime })[a]();
   restaurarRola(chaveRola(a, S.histEnt));
 }
 window.irPara = irPara;
@@ -1214,7 +1237,7 @@ async function telaFunil() {
   try { [vis, aber] = await Promise.all([db.visitasEntre(de, ate, 'prospeccao'), db.pedidosEntre(de, ate, 'abertura')]); } catch (e) { console.warn(e); }
   const noPer = x => { const d = ymd(isoDe(new Date(x))); return d >= per.de && d <= per.ate; }, ehHoje = x => isoDe(new Date(x)) === h;
   const cols = [...(funilVisao === 'prospeccao' ? PROSP : CART), 'fechado'], M = metas(); // fechado: coluna própria nos dois funis
-  const filtra = p => p && (!funilFiltro.reg || p.regiao === funilFiltro.reg) && (!funilFiltro.canal || p.canal === funilFiltro.canal) && (!funilFiltro.hoje || (p.acao_data && ymd(p.acao_data) <= h));
+  const filtra = p => p && dele(p) && (!funilFiltro.reg || p.regiao === funilFiltro.reg) && (!funilFiltro.canal || p.canal === funilFiltro.canal) && (!funilFiltro.hoje || (p.acao_data && ymd(p.acao_data) <= h));
   const pdv = id => S.pdvs.find(p => p.id === id);
   const visPer = vis.filter(v => noPer(v.em) && filtra(pdv(v.pdv_id))), visHoje = vis.filter(v => ehHoje(v.em)).length;
   const visitadosPer = [...new Set(visPer.map(v => v.pdv_id))];
@@ -1653,7 +1676,7 @@ function telaCarteira() {
   const cols = [['nome', 'PDV'], ['regiao', 'Região'], ['canal', 'Canal'], ['etapa', 'Etapa'], ['classe', 'Classe'], ['potencial', 'Potencial'], ['so', 'Sell-out médio'], ['rup', 'Ruptura'], ['ultima_compra', 'Última compra'], ['proxima_reposicao', 'Próx. reposição'], ['pr', 'Reativar']];
   const desenhaT = () => {
     const q = $('#q').value.toLowerCase(), et = FC.et, pr = FC.pr;
-    let ds = S.pdvs.filter(p => (!et.size || et.has(p.etapa)) && (!pr.size || (pr.has('-') && !(REATIVAR.includes(p.etapa) && p.prioridade_reativacao)) || (REATIVAR.includes(p.etapa) && pr.has(p.prioridade_reativacao))) && (!q || p.nome.toLowerCase().includes(q))).map(p => { const s = (S.sellouts[p.id] || []).slice(-6), rp = RP[p.id]; return { ...p, so: s.length ? s.reduce((a, x) => a + x.sellout, 0) / s.length : rp ? rp.un / rp.n : null, soPed: !s.length && !!rp, ultima_compra: rp?.ult || null, rup: RU[p.id] ? RU[p.id].r : null, rupI: RU[p.id], pr: REATIVAR.includes(p.etapa) ? PRIOR[p.prioridade_reativacao]?.v || 0 : 0 }; });
+    let ds = pdvsVisiveis().filter(p => (!et.size || et.has(p.etapa)) && (!pr.size || (pr.has('-') && !(REATIVAR.includes(p.etapa) && p.prioridade_reativacao)) || (REATIVAR.includes(p.etapa) && pr.has(p.prioridade_reativacao))) && (!q || p.nome.toLowerCase().includes(q))).map(p => { const s = (S.sellouts[p.id] || []).slice(-6), rp = RP[p.id]; return { ...p, so: s.length ? s.reduce((a, x) => a + x.sellout, 0) / s.length : rp ? rp.un / rp.n : null, soPed: !s.length && !!rp, ultima_compra: rp?.ult || null, rup: RU[p.id] ? RU[p.id].r : null, rupI: RU[p.id], pr: REATIVAR.includes(p.etapa) ? PRIOR[p.prioridade_reativacao]?.v || 0 : 0 }; });
     ds.sort((a, b) => { const nul = ord.k === 'rup' ? -1 : '', x = a[ord.k] ?? nul, y = b[ord.k] ?? nul; return (x > y ? 1 : x < y ? -1 : 0) * ord.d; });
     $('#tN').textContent = ds.length + ' pontos';
     $('#tbl').innerHTML = `<tr>${cols.map(([k, n]) => `<th data-k="${k}">${n}${ord.k === k ? (ord.d > 0 ? ' ↑' : ' ↓') : ''}</th>`).join('')}</tr>` + ds.map(p => `<tr data-id="${p.id}" style="cursor:pointer"><td><b>${esc(p.nome)}</b></td><td>${p.regiao || '—'}</td><td>${esc(p.canal || '')}</td><td><i class="dot" style="background:${etapa(p.etapa).c}"></i> ${etapa(p.etapa).n}</td><td>${p.classe || '—'}</td><td>${'★'.repeat(p.potencial || 0)}</td><td ${p.soPed ? 'title="Média de unidades por pedido (Bling)"' : ''}>${p.so === null ? '—' : Math.round(p.so) + ' un.' + (p.soPed ? '<small style="color:var(--mute)"> /pedido</small>' : '')}</td><td title="${p.rupI ? `${p.rupI.z} de ${p.rupI.n} sabores zerados nas ${p.rupI.vis} últimas contagens` : 'sem contagens'}">${p.rup == null ? '—' : `<span style="color:${p.rup === 0 ? 'var(--t-ok)' : p.rup <= 0.2 ? 'var(--car-d)' : 'var(--t-bad)'};font-weight:600">${Math.round(p.rup * 100)}%</span>`}</td><td>${p.ultima_compra ? dataLonga(p.ultima_compra) + `<br><small style="color:var(--mute)">há ${Math.floor((Date.now() - new Date(p.ultima_compra)) / DIA)} dias</small>` : '—'}</td><td>${p.proxima_reposicao || agendadoRota(p) ? proxRepTxt(p) : '—'}</td><td>${seloPrior(p).replace('Reativar · ', '') || '—'}</td></tr>`).join('');
@@ -1797,6 +1820,7 @@ function telaAbertura() {
     const c = div ? (formasP.length === 1 ? `${parc.length}× ${f1}` : parc.map(x => x.forma).filter((f, i, a) => a.indexOf(f) === i).join(' + ')) : t.c;
     const fr = freteAtual(), pagExtra = { ...(div ? { pagamentos: parc } : {}), ...(fr.v ? { frete: fr.v, frete_cobrado: fr.cobrado } : {}) };
     const itens = [...document.querySelectorAll('.oq')].map(i => ({ produto_id: +i.dataset.p, quantidade: +i.value || 0, preco_unit: precoDe(i.dataset.p), bonificado: 0 }));
+    if (!checarPrecoMin(itens.map(i => ({ pid: i.produto_id, preco: i.preco_unit, q: i.quantidade })))) return;
     const novosPrecos = {}; document.querySelectorAll('.opr').forEach(i => { if (Math.abs((+i.value || 0) - +i.dataset.tab) > 0.001) novosPrecos[i.dataset.p] = +(+i.value).toFixed(2); });
     const hoje = new Date(), venc = div ? parc.map(x => x.vencimento).filter(Boolean).sort().pop() || null : ($('#oVenc').value || null), mandar = $('#oBling').checked, guardar = $('#oPadrao').checked;
     // abertura em consignado: registra o que foi deixado (contagem), sem pedido, sem cobrança e sem Bling
@@ -2174,7 +2198,7 @@ function painelDia(D, vends) {
    <div class="row" style="gap:8px;flex-wrap:wrap"><select id="pvPer">${[['dia', 'Por dia'], ['semana', 'Por semana'], ['mes', 'Por mês'], ['90d', 'Últimos 90 dias'], ['6m', 'Últimos 6 meses'], ['ano', 'Por ano'], ['custom', 'Personalizado']].map(([k, n]) => `<option value="${k}" ${k === 'dia' ? 'selected' : ''}>${n}</option>`).join('')}</select>
    <button class="btn" id="pvDiaAnt" title="Dia anterior">◀</button><input type="date" id="pvDia" value="${PV.dia}" max="${hojeI}"><button class="btn" id="pvDiaProx" title="Próximo dia" ${PV.dia >= hojeI ? 'disabled' : ''}>▶</button>
    <select id="pvCmpDia"><option value="sem" ${PV.cmpDia === 'sem' ? 'selected' : ''}>vs mesmo dia da semana passada</option><option value="ant" ${PV.cmpDia === 'ant' ? 'selected' : ''}>vs dia anterior</option></select>
-   <select id="pvVend"><option value="todos">Todos os vendedores</option>${vends.map(v => `<option value="${v}" ${PV.vend === v ? 'selected' : ''}>${esc(nomeVend(v))}</option>`).join('')}</select>
+   ${ehRep() ? '' : `<select id="pvVend"><option value="todos">Todos os vendedores</option>${vends.map(v => `<option value="${v}" ${PV.vend === v ? 'selected' : ''}>${esc(nomeVend(v))}</option>`).join('')}</select>`}
    <button class="btn" id="pvAtual" title="Recarregar os dados">↻</button></div></div>
   <div class="kpis">${card('Faturamento', N.fat, NC.fat, 'R$')}${card('Margem', N.margem, NC.margem, 'R$', `<small class="sub">${N.margemP != null ? Math.round(N.margemP * 100) + '% de margem' : ''}</small>`)}${card('Pedidos', peds.length, pedidosDe(D, dC, fimC).length, 'un', `<small class="sub">${N.compradores} cliente${N.compradores === 1 ? '' : 's'}</small>`)}${card('Unidades', N.un, NC.un, 'un', `<small class="sub">ticket ${fmtV(N.ticket, 'R$')}</small>`)}</div>
   <div class="pgrid">
@@ -2192,7 +2216,7 @@ function painelDia(D, vends) {
   $('#pvDiaAnt').onclick = () => vai(isoDe(new Date(+ini - DIA)));
   $('#pvDiaProx').onclick = () => vai(isoDe(new Date(+ini + DIA)));
   $('#pvCmpDia').onchange = e => { PV.cmpDia = e.target.value; telaPainel(); };
-  $('#pvVend').onchange = e => { PV.vend = e.target.value; telaPainel(); };
+  if ($('#pvVend')) $('#pvVend').onchange = e => { PV.vend = e.target.value; telaPainel(); };
   $('#pvAtual').onclick = () => telaPainel(true);
   document.querySelectorAll('tr[data-pdv]').forEach(tr => tr.onclick = () => abrirPerfil(tr.dataset.pdv));
   ligarGraficos($('#main section'));
@@ -2278,7 +2302,7 @@ async function telaPainel(recarregarDados) {
    ${PV.per === 'semana' ? `<select id="pvSem">${semanasPainel(hoje).map(w => `<option value="${w.v}" ${w.v === PV.sem ? 'selected' : ''}>${w.n}</option>`).join('')}</select>` : PV.per === 'custom' ? `<button class="btn" id="pvCal">📅 ${esc(fx.curto)}</button>` : ''}
    ${FX ? '' : porAno ? `<select id="pvAno">${anos.map(a => `<option ${a === PV.ano ? 'selected' : ''}>${a}</option>`).join('')}</select>` : `<select id="pvMes">${meses.map(k => `<option value="${k}" ${k === mes ? 'selected' : ''}>${mesNome(k)}</option>`).join('')}</select>`}
    ${FX ? '<span class="pcmp">vs período anterior</span>' : porAno ? '<span class="pcmp">vs ano anterior</span>' : `<select id="pvCmp"><option value="ant" ${PV.cmp === 'ant' ? 'selected' : ''}>vs mês anterior</option><option value="ano" ${PV.cmp === 'ano' ? 'selected' : ''}>vs mesmo mês do ano passado</option></select>`}
-   <select id="pvVend"><option value="todos">Todos os vendedores</option>${vends.map(v => `<option value="${v}" ${PV.vend === v ? 'selected' : ''}>${esc(nomeVend(v))}</option>`).join('')}</select>
+   ${ehRep() ? '' : `<select id="pvVend"><option value="todos">Todos os vendedores</option>${vends.map(v => `<option value="${v}" ${PV.vend === v ? 'selected' : ''}>${esc(nomeVend(v))}</option>`).join('')}</select>`}
    <button class="btn" id="pvAtual" title="Recarregar os dados">↻</button><button class="btn pri" id="pvBO">⚙️ Metas</button></div></div>
 
   <div class="kpis">${card('fat')}${card('margem', `<small class="sub">${N.margemP != null ? Math.round(N.margemP * 100) + '% de margem' : ''}${pedM.some(o => o.estimado) ? ' · parte estimada' : ''}</small>`)}${card('compradores', `<small class="sub">${N.pedidos} pedidos</small>`)}${card('ticket', `<small class="sub">${fmt(Math.round(N.un))} unidades</small>`)}</div>
@@ -2347,7 +2371,7 @@ async function telaPainel(recarregarDados) {
   if ($('#pvMes')) $('#pvMes').onchange = e => { PV.mes = e.target.value; telaPainel(); };
   if ($('#pvAno')) $('#pvAno').onchange = e => { PV.ano = e.target.value; telaPainel(); };
   if ($('#pvCmp')) $('#pvCmp').onchange = e => { PV.cmp = e.target.value; telaPainel(); };
-  $('#pvVend').onchange = e => { PV.vend = e.target.value; telaPainel(); };
+  if ($('#pvVend')) $('#pvVend').onchange = e => { PV.vend = e.target.value; telaPainel(); };
   $('#pvAtual').onclick = () => telaPainel(true);
   $('#pvDetCart').onclick = () => irPara('carteiramet');
   document.querySelectorAll('#main tr[data-perfil]').forEach(tr => tr.onclick = () => abrirPerfil(tr.dataset.perfil));
@@ -3492,6 +3516,7 @@ async function telaReposicao() {
     if (calc().val > 0 && !(await exigirFiscal(p.id))) return;
     const t = calc(), g = pag.ler(), pg = g.condicao, venc = g.vencimento, mandar = $('#rBling').checked;
     if (!g.ok) return toast('Cada parcela precisa ter valor, e a soma não pode passar do total');
+    if (!checarPrecoMin(linhas().map(r => ({ pid: r.dataset.p, preco: +r.dataset.pre, q: +r.querySelector('.rep').value || 0 })))) return;
     if (ent?.on()) { const e = ent.ler(), ln = {}; linhas().forEach(r => { const v = c => r.querySelector('.' + c).value, rp = +v('rep') || 0, bn = +v('bon') || 0, en = v('enc'), tr = +v('trc') || 0; ln[r.dataset.p] = { rep: rp, bon: bn, trc: tr, enc: en === '' ? null : +en }; });
       if (!Object.values(ln).some(x => x.rep || x.bon)) return toast('Coloque os itens do pedido em Repor'); if (!e.data) return toast('Escolha a data da entrega');
       $('#fechar').disabled = true;
@@ -4183,9 +4208,10 @@ async function telaPedidos() {
   const ate = F.per === 'mesant' ? new Date(h0.getFullYear(), h0.getMonth(), 1) : F.per === 'custom' ? new Date(new Date((F.ate || hojeISO()) + 'T00:00').getTime() + DIA) : new Date(+h0 + DIA);
   $('#main').innerHTML = '<section class="view on"><div class="dash pnl"><div class="loading">Carregando os pedidos…</div></div></section>';
   let ls, perfis; try { [ls, perfis] = await Promise.all([db.listarPedidos(de.toISOString(), ate.toISOString()), S.perfisCache || db.perfisLista()]); S.perfisCache = perfis; } catch (e) { return erro(e); }
+  if (ehRep()) ls = ls.filter(o => o.criado_por === S.eu.id || dele(S.pdvs.find(x => x.id === o.pdv_id)));
   const nomeP = id => (perfis.find(p => p.id === id)?.nome || '').split(' ')[0];
   // consignados em aberto (não são pedido ainda: o que ficou no cliente até o acerto)
-  const prodC = Object.fromEntries(S.base.produtos.map(x => [x.id, x])), cliC = S.pdvs.filter(p => p.etapa === 'consignado');
+  const prodC = Object.fromEntries(S.base.produtos.map(x => [x.id, x])), cliC = pdvsVisiveis().filter(p => p.etapa === 'consignado');
   let cons = []; try { cons = (await db.consignadosAbertos(cliC.map(p => p.id))).map(v => { const p = S.pdvs.find(x => x.id === v.pdv_id), its = v.contagens.filter(c => +c.reposto > 0).map(c => { const pr = prodC[c.produto_id], pu = +(p.precos?.[c.produto_id] ?? pr?.preco ?? 0); return { nome: pr?.nome || 'Produto', q: +c.reposto, pu, v: +c.reposto * pu }; });
     return { v, p, its, un: its.reduce((a, x) => a + x.q, 0), val: its.reduce((a, x) => a + x.v, 0), dias: Math.floor((Date.now() - new Date(v.em)) / DIA) }; }).sort((a, b) => new Date(b.v.em) - new Date(a.v.em)); } catch (e) { }
   const verCons = c => { modal(`<h3>🤝 Consignado · <a href="#" id="vcPerf">${esc(c.p.nome)}</a></h3><p style="color:var(--soft);margin-top:0">Deixado em ${dstr(c.v.em)} · há ${c.dias} dia${c.dias === 1 ? '' : 's'}${c.v.usuario_id ? ' · por ' + esc(nomeP(c.v.usuario_id)) : ''}. Ainda não é venda: nada no Bling.</p>
@@ -4952,6 +4978,76 @@ async function telaControleDia() {
 }
 
 // ---------- Comissões por vendedor ----------
+/* =================== Time (só administrador): acesso, metas, comissão, carteira e preço mínimo =================== */
+const TM = { mes: null };
+async function telaTime() {
+  if (!ehAdmin()) return irPara('mapa');
+  const mes = TM.mes = TM.mes || mesKey(new Date());
+  $('#main').innerHTML = '<section class="view on"><div class="dash pnl"><div class="loading">Carregando o time…</div></div></section>';
+  let ps, N; try { [ps, N] = await Promise.all([db.perfisTime(), db.numerosTime(mesIni(mes).toISOString(), mesFim(mes).toISOString())]); } catch (e) { return erro(e); }
+  S.perfisTime = ps; S.temAdmin = ps.some(x => x.papel === 'admin');
+  const R = S.base.regras, T = R.time || {}, CM = R.comissoes || {}, mm = metasV2().meses[mes] || {};
+  const sqlOk = ps.length && 'ativo' in ps[0], respOk = !S.pdvs.length || 'responsavel' in S.pdvs[0];
+  const adm = p => p.papel === 'admin' || (!S.temAdmin && /^(gustavo|mois)/i.test(semAcento(p.nome || '')));
+  const du = diasUteis(mes), hojeI = isoDe(new Date()), duPass = Math.max(1, du.filter(d => d <= hojeI).length), semanas = Math.max(1, duPass / 6);
+  const carteira = id => S.pdvs.filter(p => p.etapa !== 'mapeado' && (p.responsavel ? p.responsavel === id : p.criado_por === id));
+  const num = id => { const pe = N.peds.filter(o => o.criado_por === id && +o.valor > 0), vi = N.vis.filter(v => v.usuario_id === id), fat = pe.reduce((a, o) => a + +o.valor, 0);
+    return { fat, n: pe.length, ticket: pe.length ? fat / pe.length : 0, cli: new Set(pe.map(o => o.pdv_id)).size, ab: N.peds.filter(o => o.criado_por === id && o.tipo === 'abertura').length, vis: vi.length, prosp: vi.filter(v => v.tipo === 'prospeccao').length }; };
+  const barra = (v, m, txt) => { const r = m ? v / m : null, c = r == null ? 'var(--mute)' : r >= 1 ? 'var(--t-ok)' : r >= 0.85 ? 'var(--car-d)' : 'var(--t-bad)';
+    return `<div class="tmB"><div class="row" style="justify-content:space-between"><small>${txt}</small><small><b>${r == null ? 'sem meta' : Math.round(r * 100) + '%'}</b></small></div><div class="prog"><i style="width:${r == null ? 0 : Math.min(100, r * 100)}%;background:${c}"></i></div></div>`; };
+  const cartao = p => {
+    const k = num(p.id), t = T[p.id] || {}, cm = CM[p.id] || {}, metaFat = mm[p.id]?.fat, eu = p.id === S.eu.id, a = adm(p), cart = carteira(p.id);
+    const vDia = k.vis / duPass, abSem = k.ab / semanas, com = k.fat * (+cm.pct || 0) / 100 + k.ab * (+cm.novo || 0);
+    return `<div class="panel tmC ${p.ativo === false ? 'tmOff' : ''}"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+      <div><h3 style="margin:0">${esc(p.nome)}${eu ? ' <small style="color:var(--mute)">(você)</small>' : ''}</h3><small style="color:var(--soft)">${a ? 'Administrador · vê e faz tudo' : 'Representante · só os negócios, pedidos e painel dele'}${p.ativo === false ? ' · <b style="color:var(--t-bad)">desativado</b>' : ''}</small></div>
+      <div class="row" style="gap:8px;align-items:center"><select class="tmPap" data-id="${p.id}" ${eu || !sqlOk ? 'disabled' : ''}><option value="admin" ${a ? 'selected' : ''}>Administrador</option><option value="comercial" ${a ? '' : 'selected'}>Representante</option></select>
+       <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" class="tmAt" data-id="${p.id}" ${p.ativo !== false ? 'checked' : ''} ${eu || !sqlOk ? 'disabled' : ''}> Ativo</label></div></div>
+     <div class="kpis" style="margin-top:10px"><div class="kpi"><small>Faturamento</small><b>${brl(k.fat)}</b><small class="sub">${k.n} pedido${k.n === 1 ? '' : 's'} · ticket ${brl(k.ticket)}</small></div><div class="kpi"><small>Clientes</small><b>${k.cli}</b><small class="sub">${k.ab} abertura${k.ab === 1 ? '' : 's'}</small></div><div class="kpi"><small>Visitas</small><b>${k.vis}</b><small class="sub">${fmt(Math.round(vDia * 10) / 10)} por dia · ${k.prosp} prospecção</small></div><div class="kpi"><small>Comissão</small><b>${brl(com)}</b><small class="sub">no mês</small></div></div>
+     ${barra(k.fat, metaFat, `Faturamento ${brl(k.fat)} de ${metaFat ? brl(metaFat) : '—'}`)}${barra(vDia, t.visitas_dia, `Visitas por dia ${fmt(Math.round(vDia * 10) / 10)} de ${t.visitas_dia || '—'}`)}${barra(abSem, t.aberturas_semana, `Aberturas por semana ${fmt(Math.round(abSem * 10) / 10)} de ${t.aberturas_semana || '—'}`)}
+     <div class="tmG"><label class="lb">Meta faturamento/mês (R$)<input type="number" step="100" min="0" class="tmM" data-id="${p.id}" data-k="fat" value="${metaFat ?? ''}" placeholder="—"></label>
+      <label class="lb">Meta visitas/dia<input type="number" step="1" min="0" class="tmM" data-id="${p.id}" data-k="visitas_dia" value="${t.visitas_dia ?? ''}" placeholder="—"></label>
+      <label class="lb">Meta aberturas/semana<input type="number" step="1" min="0" class="tmM" data-id="${p.id}" data-k="aberturas_semana" value="${t.aberturas_semana ?? ''}" placeholder="—"></label>
+      <label class="lb">Comissão % da venda<input type="number" step="0.1" min="0" class="tmCm" data-id="${p.id}" data-c="pct" value="${cm.pct ?? ''}" placeholder="0"></label>
+      <label class="lb">R$ por cliente novo<input type="number" step="1" min="0" class="tmCm" data-id="${p.id}" data-c="novo" value="${cm.novo ?? ''}" placeholder="0"></label></div>
+     <div class="row" style="justify-content:space-between;align-items:center;margin-top:10px;flex-wrap:wrap;gap:8px"><small style="color:var(--soft)">Carteira: <b>${cart.length}</b> negócio${cart.length === 1 ? '' : 's'}</small><button class="btn tmPass" data-id="${p.id}" ${cart.length ? '' : 'disabled'}>⇄ Passar carteira</button></div></div>`;
+  };
+  const prods = S.base.produtos.filter(x => x.ativo !== false), PM = R.precos_min || {};
+  $('#main').innerHTML = `<section class="view on"><div class="dash pnl">
+   <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:10px"><div class="row" style="gap:6px"><button class="btn" id="tmAnt">‹</button><h3 style="margin:0;min-width:170px;text-align:center">${mesNome(mes)}</h3><button class="btn" id="tmProx">›</button></div><small style="color:var(--soft)">${duPass} de ${du.length} dias úteis</small></div>
+   ${sqlOk && respOk ? '' : `<div class="panel" style="border-left:4px solid var(--car-d)"><b>Falta rodar o <code>038_acessos.sql</code> no Supabase.</b> Sem ele não dá para trocar o perfil, desativar nem passar carteira, e o bloqueio dos dados fica só na tela (o banco ainda entrega tudo).</div>`}
+   <div class="panel"><p class="psub" style="margin:0"><b>Administrador</b> vê e faz tudo. <b>Representante</b> não vê Financeiro, Estoque, Uploads, Regras e metas nem o Time. Em Negócios, Funil, Pedidos e Painel vê só o que é dele (a carteira dele: o que cadastrou, onde vendeu ou o que você passou para ele). O mapa mostra todos os pontos. A meta de faturamento é a mesma do Painel.</p></div>
+   <div class="tmLista">${ps.map(cartao).join('')}</div>
+   <div class="panel"><h3>Preço mínimo por produto</h3><p class="psub">Representante não consegue lançar venda abaixo do mínimo. Administrador recebe um aviso e confirma. Em branco = sem mínimo.</p>
+    <div style="overflow-x:auto"><table class="dped sem-cartao"><tr><th>Produto</th><th style="text-align:right">Preço de tabela</th><th style="text-align:right">Custo</th><th style="text-align:right">Mínimo (R$)</th></tr>
+    ${prods.map(x => `<tr><td>${esc(nomeProd(x))}</td><td style="text-align:right">${brl(+x.preco)}</td><td style="text-align:right">${brl(+x.custo)}</td><td style="text-align:right"><input type="number" step="0.01" min="0" class="tmPm" data-p="${x.id}" value="${PM[x.id] ?? ''}" placeholder="—" style="width:90px;text-align:right"></td></tr>`).join('')}</table></div></div>
+  </div></section>`;
+  $('#tmAnt').onclick = () => { TM.mes = mesSoma(mes, -1); telaTime(); }; $('#tmProx').onclick = () => { TM.mes = mesSoma(mes, 1); telaTime(); };
+  const salvaR = async (k, v, msg) => { try { await db.salvarRegra(k, v); S.base.regras[k] = v; toast(msg); } catch (e) { erro(e); } };
+  document.querySelectorAll('.tmPap').forEach(sl => sl.onchange = async () => { try { await db.atualizarPerfil(sl.dataset.id, { papel: sl.value }); toast('Perfil salvo: vale na próxima vez que a pessoa abrir o app'); telaTime(); } catch (e) { erro(e); } });
+  document.querySelectorAll('.tmAt').forEach(c => c.onchange = async () => { const p = ps.find(x => x.id === c.dataset.id);
+    if (!c.checked && !confirm(`Desativar ${p.nome}? Ele não consegue mais entrar no app até você ativar de novo.`)) { c.checked = true; return; }
+    try { await db.atualizarPerfil(c.dataset.id, { ativo: c.checked }); toast(c.checked ? 'Ativado' : 'Desativado'); telaTime(); } catch (e) { erro(e); } });
+  document.querySelectorAll('.tmM').forEach(i => i.onchange = async () => { const id = i.dataset.id, k = i.dataset.k, v = i.value === '' ? null : +i.value;
+    if (k === 'fat') { const M = JSON.parse(JSON.stringify(metasV2())); M.meses[mes] = M.meses[mes] || {}; M.meses[mes][id] = { ...(M.meses[mes][id] || {}), fat: v }; return salvaR('metas_v2', M, 'Meta de ' + mesNome(mes) + ' salva'); }
+    const t = JSON.parse(JSON.stringify(S.base.regras.time || {})); t[id] = { ...(t[id] || {}), [k]: v }; salvaR('time', t, 'Meta salva'); });
+  document.querySelectorAll('.tmCm').forEach(i => i.onchange = () => { const t = { ...(S.base.regras.comissoes || {}) }, id = i.dataset.id; t[id] = { ...(t[id] || {}), [i.dataset.c]: i.value === '' ? null : +i.value }; salvaR('comissoes', t, 'Comissão salva'); });
+  document.querySelectorAll('.tmPm').forEach(i => i.onchange = () => { const t = { ...(S.base.regras.precos_min || {}) }; if (i.value === '' || !(+i.value > 0)) delete t[i.dataset.p]; else t[i.dataset.p] = +(+i.value).toFixed(2); salvaR('precos_min', t, 'Preço mínimo salvo'); });
+  document.querySelectorAll('.tmPass').forEach(b => b.onclick = () => {
+    if (!respOk) return toast('Rode o 038_acessos.sql no Supabase para passar carteira');
+    const de = ps.find(x => x.id === b.dataset.id), cart = carteira(de.id).sort((a, c) => a.nome.localeCompare(c.nome)), outros = ps.filter(x => x.id !== de.id && x.ativo !== false);
+    modal(`<h3 style="margin-top:0">Passar carteira de ${esc(de.nome)}</h3><label class="lb">Para quem</label><select id="pcPara" style="width:100%">${outros.map(x => `<option value="${x.id}">${esc(x.nome)}</option>`).join('')}</select>
+     <div class="row" style="justify-content:space-between;margin:12px 0 6px"><small><b id="pcN">${cart.length}</b> de ${cart.length} negócios marcados</small><button class="mini" id="pcTodos">Desmarcar todos</button></div>
+     <input id="pcQ" placeholder="Buscar negócio…" style="width:100%;margin-bottom:6px"><div style="max-height:45vh;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px">${cart.map(p => `<label class="pcIt" style="display:flex;gap:8px;align-items:center;padding:4px 2px;margin:0"><input type="checkbox" class="pcC" value="${p.id}" checked><span>${esc(p.nome)} <small style="color:var(--mute)">${esc(etapa(p.etapa).n)}${p.bairro ? ' · ' + esc(p.bairro) : ''}</small></span></label>`).join('')}</div>
+     <div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="pcOk">Passar</button></div>`);
+    const conta = () => { $('#pcN').textContent = document.querySelectorAll('.pcC:checked').length; };
+    document.querySelectorAll('.pcC').forEach(c => c.onchange = conta);
+    $('#pcTodos').onclick = () => { const algum = document.querySelectorAll('.pcC:checked').length; document.querySelectorAll('.pcC').forEach(c => c.checked = !algum); $('#pcTodos').textContent = algum ? 'Marcar todos' : 'Desmarcar todos'; conta(); };
+    $('#pcQ').oninput = e => { const q = semAcento(e.target.value.toLowerCase()); document.querySelectorAll('.pcIt').forEach(l => l.style.display = semAcento(l.textContent.toLowerCase()).includes(q) ? '' : 'none'); };
+    $('#pcOk').onclick = async () => { const ids = [...document.querySelectorAll('.pcC:checked')].map(c => c.value), para = $('#pcPara').value, nm = ps.find(x => x.id === para)?.nome;
+      if (!ids.length) return toast('Marque pelo menos um negócio'); if (!confirm(`Passar ${ids.length} negócio${ids.length === 1 ? '' : 's'} de ${de.nome} para ${nm}?`)) return;
+      $('#pcOk').disabled = true; try { await db.passarCarteira(ids, para); S.pdvs.forEach(p => { if (ids.includes(p.id)) p.responsavel = para; }); fecharModal(); toast(`${ids.length} negócio${ids.length === 1 ? '' : 's'} passado${ids.length === 1 ? '' : 's'} para ${nm}`); telaTime(); } catch (e) { $('#pcOk').disabled = false; erro(/responsavel/.test(e.message) ? new Error('Rode o 038_acessos.sql no Supabase para passar carteira') : e); } };
+  });
+}
 async function telaComissoes() {
   const F = S.cmF = S.cmF || aplicarPer({ per: 'mes', base: 'fat' });
   $('#main').innerHTML = '<section class="view on"><div class="dash pnl"><div class="loading">Calculando as comissões…</div></div></section>';

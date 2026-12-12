@@ -925,7 +925,19 @@ Deno.serve(async (req) => {
   const jwt = (req.headers.get('Authorization') ?? '').replace('Bearer ', '');
   const { data: u } = await db.auth.getUser(jwt);
   if (!u?.user) return json({ erro: 'não autorizado' }, 401);
-  const { acao, inicio, caminho, pedido_id, pdv_id, portador_id, cnpj, contato_id, metodo, corpo, paginas, itens, nfe_id, numero, serie, url: linkNfce } = await req.json().catch(() => ({}));
+  // acessos (SQL 038): desativado não usa; representante não mexe no financeiro, nos cadastros do Bling nem na conexão
+  const { data: perf } = await db.from('perfis').select('*').eq('id', u.user.id).maybeSingle();
+  if (perf && perf.ativo === false) return json({ erro: 'Seu acesso está desativado' }, 403);
+  const { count: nAdm } = await db.from('perfis').select('id', { count: 'exact', head: true }).eq('papel', 'admin');
+  const ehAdmin = perf?.papel === 'admin' || (!nAdm && /^(gustavo|mois)/i.test(String(perf?.nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')));
+  const corpoReq = await req.json().catch(() => ({}));
+  if (!ehAdmin) {
+    const SO_ADMIN = ['conectar', 'sincronizar', 'criar_depositos', 'contas_detalhes', 'editar_produtos', 'criar_produtos', 'caixa_categoria', 'caixas_categorias', 'fin_escrever', 'atualizar_custos', 'atualizar_precos', 'contatos', 'itens'];
+    const cam = String(corpoReq?.caminho || '');
+    const finProibido = ['ler', 'fin_listar'].includes(corpoReq?.acao) && /^\/(contas\/|caixas|borderos|pedidos\/compras|notas-fiscais-entrada|nfe\/entrada)/.test(cam);
+    if (SO_ADMIN.includes(corpoReq?.acao) || finProibido) return json({ erro: 'Seu acesso não inclui essa parte' }, 403);
+  }
+  const { acao, inicio, caminho, pedido_id, pdv_id, portador_id, cnpj, contato_id, metodo, corpo, paginas, itens, nfe_id, numero, serie, url: linkNfce } = corpoReq;
   try {
     if (acao === 'status') {
       const { data } = await db.from('bling_conexao').select('conectado_em, ultima_sync, ultimo_resultado, ultimo_erro, refresh_token').eq('id', 1).maybeSingle();

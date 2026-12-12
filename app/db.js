@@ -376,3 +376,18 @@ export async function linkFotoNota(caminho) { const { data, error } = await sb.s
 
 // pedido do app pelo número do Bling (para mostrar o negócio na conta a receber)
 export async function pedidoPorNumeroBling(num) { const { data } = await sb.from('pedidos').select('id, numero, pdv_id, bling_pedido_id').eq('bling_pedido_id', String(num)).limit(1); return data?.[0] || null; }
+
+/* ---------- acessos e time (SQL 038) ---------- */
+export async function perfisTime() { return ok(await sb.from('perfis').select('*').order('nome')); }
+export async function atualizarPerfil(id, patch) { return ok(await sb.from('perfis').update(patch).eq('id', id).select().single()); }
+// negócios em que a pessoa lançou pedido (para "o que é dele" antes do campo responsável existir)
+export async function pdvsComPedidoDe(uid) { return tudo(() => sb.from('pedidos').select('pdv_id').eq('criado_por', uid)); }
+export async function passarCarteira(ids, para) { for (let i = 0; i < ids.length; i += 200) ok(await sb.from('pdvs').update({ responsavel: para }).in('id', ids.slice(i, i + 200))); }
+// números do time num período: pedidos e visitas com quem fez
+export async function numerosTime(de, ate) {
+  const [peds, vis] = await Promise.all([
+    tudo(() => sb.from('pedidos').select('pdv_id, criado_em, valor, unidades, criado_por, tipo').gte('criado_em', de).lt('criado_em', ate)),
+    tudo(() => sb.from('visitas').select('pdv_id, em, tipo, usuario_id').gte('em', de).lt('em', ate)),
+  ]);
+  return { peds, vis };
+}

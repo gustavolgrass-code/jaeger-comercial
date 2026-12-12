@@ -897,3 +897,10 @@ section:fullscreen #mapa{height:100vh}
 .tcx-acoes{flex-wrap:nowrap}
 .tcx-acoes .btn{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:0;padding-left:8px;padding-right:8px}
 .tcx-acoes .btn:not(.pri){flex:1 1 0}
+/* Time */
+.tmLista{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:14px}
+.tmC.tmOff{opacity:.6}
+.tmB{margin-top:8px}.tmB .prog{margin:4px 0 0}
+.tmG{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:12px}
+.tmG .lb{margin:0;font-size:12px}.tmG input{width:100%}
+@media (max-width:760px){.tmLista{grid-template-columns:1fr}}
