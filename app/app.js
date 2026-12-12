@@ -179,6 +179,7 @@ async function iniciar() {
     avaliarRisco();
     limparPedidook();
     setTimeout(gerarLigacoesEstoque, 4000);
+    if (ehAdmin()) setTimeout(async () => { try { const n = (await db.aprovacoes('pendente')).length; if (n) toast(`${n} pedido${n === 1 ? '' : 's'} de aprovação de preço esperando: Ajustes → Time → Aprovações`); } catch (e) { } }, 5000);
     abrirPeloLink();
     if (location.hash.startsWith('#bling=')) { const h = new URLSearchParams(location.hash.slice(1)); history.replaceState(null, '', location.pathname); if (h.get('bling') === 'ok') { toast('Bling conectado! Lendo os pedidos…'); irPara('regras'); try { const r = await db.bling('sincronizar'); S.blingSync = Date.now(); await recarregar(); toast('Bling: ' + resumoSync(r)); irPara('regras'); } catch (e) { erro(e); } } else { irPara('regras'); toast('Não conectou ao Bling: ' + (h.get('msg') || 'erro')); } }
     else if (ehAdmin()) setTimeout(syncBlingAuto, 3000);
@@ -224,7 +225,7 @@ function telaPrimeiroAcesso(user) {
 
 /* =================== estrutura =================== */
 const ABAS = {
-  comercial: [['mapa', 'Mapa'], ['funil', 'Funil'], ['tarefas', 'Tarefas'], ['agenda', 'Agenda'], ['carteira', 'Negócios'], ['contatos', 'Contatos'], ['abertura', 'Cadastrar venda'], ['painel', 'Painel'], ['uploads', 'Uploads'], ['regras', 'Regras e metas'], ['pedidos', 'Pedidos'], ['time', 'Time']],
+  comercial: [['mapa', 'Mapa'], ['funil', 'Funil'], ['tarefas', 'Tarefas'], ['agenda', 'Agenda'], ['carteira', 'Negócios'], ['contatos', 'Contatos'], ['abertura', 'Cadastrar venda'], ['painel', 'Painel'], ['uploads', 'Uploads'], ['regras', 'Regras e metas'], ['pedidos', 'Pedidos'], ['time', 'Time'], ['meu', 'Meu desempenho']],
   operacao: [['rota', 'Dia de rota'], ['reposicao', 'Reposição'], ['resumo', 'Resumo do dia'], ['estoque', 'Estoque']],
   financeiro: [['fpainel', 'Painel financeiro'], ['freceber', 'Contas a receber'], ['fpagar', 'Contas a pagar'], ['fcaixa', 'Caixas e bancos'], ['fficha', 'Ficha do cliente'], ['ffat', 'Faturamento'], ['fdia', 'Controle do dia'], ['fcomis', 'Comissões']] };
 let lado = 'comercial';
@@ -250,9 +251,10 @@ const ICO = {
   pino: '<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/>',
   fficha: '<rect x="4" y="3" width="16" height="18"/><circle cx="12" cy="9" r="2.5"/><path d="M8 16c.6-2 2.1-3 4-3s3.4 1 4 3"/>', ffat: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   fdia: '<rect x="3" y="6" width="18" height="13"/><circle cx="12" cy="12.5" r="2.5"/><path d="M3 10h2M19 10h2M3 15h2M19 15h2"/>', fcomis: '<path d="M19 5 5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/>',
+  meu: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>',
   time: '<circle cx="8" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M2.5 19c.5-3.2 2.7-5 5.5-5s5 1.8 5.5 5M14 14.6c.9-.4 1.9-.6 3-.6 2.4 0 4.2 1.5 4.6 4.5"/>' };
 const ico = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" stroke-linejoin="miter">${ICO[k] || ''}</svg>`;
-const MENU = [{ g: 'CRM', lado: 'comercial', it: ['funil', 'mapa', 'tarefas', 'agenda', 'carteira', 'contatos', 'abertura', 'pedidos', 'painel', 'uploads'] },
+const MENU = [{ g: 'CRM', lado: 'comercial', it: ['meu', 'funil', 'mapa', 'tarefas', 'agenda', 'carteira', 'contatos', 'abertura', 'pedidos', 'painel', 'uploads'] },
   { g: 'Reposição', lado: 'operacao', it: ['rota', 'reposicao', 'resumo'] }, { g: 'Estoque', lado: 'operacao', it: ['estoque'] }, { g: 'Financeiro', lado: 'comercial', it: ['fpainel', 'freceber', 'fpagar', 'fcaixa', 'fficha', 'ffat', 'fdia', 'fcomis'] }, { g: 'Ajustes', lado: 'comercial', it: ['regras', 'time'] }];
 const TABS = [['rota', 'Rota'], ['tarefas', 'Tarefas'], ['abertura', 'Venda'], ['pedidos', 'Pedidos'], ['mais', 'Mais']];
 const nomeAba = k => (Object.values(ABAS).flat().find(([x]) => x === k) || [, k])[1];
@@ -317,19 +319,13 @@ const BLOQ_REP = new Set(['estoque', 'regras', 'time', 'uploads', 'fpainel', 'fr
 // enquanto o SQL 038 não marcar ninguém como administrador, Gustavo e Moisés valem como administradores
 const ehAdmin = () => { const e = S.eu; if (!e) return false; if (e.papel === 'admin') return true; return !S.temAdmin && /^(gustavo|mois)/i.test(semAcento(e.nome || '')); };
 const ehRep = () => !!S.eu && !ehAdmin();
-const podeAba = a => !(ehRep() && BLOQ_REP.has(a));
+const NUNCA_REP = new Set(['time', 'regras', 'fpainel', 'freceber', 'fpagar', 'fcaixa', 'fficha', 'ffat', 'fdia', 'fcomis']);
+const podeAba = a => { if (!ehRep()) return true; if (NUNCA_REP.has(a)) return false; const ab = (S.base?.regras?.acessos || {})[S.eu.id]?.abas || {}; return a in ab ? !!ab[a] : !BLOQ_REP.has(a); };
 // negócio "dele": responsável por ele (carteira) ou, sem responsável, cadastrado por ele ou com venda dele
 function dele(p) { if (!ehRep()) return true; if (!p) return false; const eu = S.eu.id; if (p.responsavel) return p.responsavel === eu; return p.criado_por === eu || !!S.meusPdvIds?.has(p.id); }
 const pdvsVisiveis = () => ehRep() ? S.pdvs.filter(dele) : S.pdvs;
 // preço mínimo por produto (aba Time): representante não lança abaixo; administrador confirma
 const precoMin = pid => +(S.base.regras.precos_min?.[pid] || 0);
-function checarPrecoMin(lin) {
-  const baixo = lin.filter(x => x.q > 0 && precoMin(x.pid) > 0 && x.preco < precoMin(x.pid) - 0.004); if (!baixo.length) return true;
-  const nm = pid => { const pr = S.base.produtos.find(x => String(x.id) === String(pid)); return pr ? nomeProd(pr) : 'Produto'; };
-  const txt = baixo.map(x => `• ${nm(x.pid)}: ${brl(x.preco)} (mínimo ${brl(precoMin(x.pid))})`).join('\n');
-  if (ehRep()) { alert('Preço abaixo do mínimo. Ajuste antes de lançar:\n\n' + txt); return false; }
-  return confirm('Preço abaixo do mínimo:\n\n' + txt + '\n\nLançar assim mesmo?');
-}
 function irPara(a, semHist) {
   if (!podeAba(a)) { toast('Seu acesso não inclui essa tela'); a = 'mapa'; }
   guardarRola();
@@ -339,7 +335,7 @@ function irPara(a, semHist) {
   else if (!semHist && S.aba && !mesmo) { S.hist.push({ aba: S.aba, ...(S.histEnt || {}) }); if (S.hist.length > 40) S.hist.shift(); }
   S.aba = a; S.histEnt = ctx;
   pintarMenu();
-  ({ tarefas: telaTarefas, agenda: telaAgenda, perfil: telaPerfil, contato: telaContato, contatos: telaContatos, uploads: telaUploads, mapa: telaMapa, funil: telaFunil, carteira: telaCarteira, abertura: telaAbertura, painel: telaPainel, regras: telaRegras, rota: telaRota, reposicao: telaReposicao, pedcli: telaPedidosCliente, resumo: telaResumo, carteiramet: telaCarteiraMet, estoque: telaEstoque, pedidos: telaPedidos, fpainel: telaFinPainel, freceber: () => telaContas('receber'), fpagar: () => telaContas('pagar'), fcaixa: telaCaixas, fficha: telaFicha, ffat: telaFaturamento, fdia: telaControleDia, fcomis: telaComissoes, time: telaTime })[a]();
+  ({ tarefas: telaTarefas, agenda: telaAgenda, perfil: telaPerfil, contato: telaContato, contatos: telaContatos, uploads: telaUploads, mapa: telaMapa, funil: telaFunil, carteira: telaCarteira, abertura: telaAbertura, painel: telaPainel, regras: telaRegras, rota: telaRota, reposicao: telaReposicao, pedcli: telaPedidosCliente, resumo: telaResumo, carteiramet: telaCarteiraMet, estoque: telaEstoque, pedidos: telaPedidos, fpainel: telaFinPainel, freceber: () => telaContas('receber'), fpagar: () => telaContas('pagar'), fcaixa: telaCaixas, fficha: telaFicha, ffat: telaFaturamento, fdia: telaControleDia, fcomis: telaComissoes, time: telaTime, meu: telaMeu })[a]();
   restaurarRola(chaveRola(a, S.histEnt));
 }
 window.irPara = irPara;
@@ -1434,6 +1430,9 @@ async function telaTarefas() {
   document.querySelectorAll('.tgrid [data-trota]').forEach(b => b.onclick = async () => { b.disabled = true; await tarefaNaRota(S.tarefas[b.dataset.trota]); telaTarefas(); });
   // o dia escolhido fica visível na faixa de dias
   $('#tkDias .chipx.on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+  // rota de prospecção mandada pelo Time para o dia escolhido (ou hoje)
+  const rps = rotasProspDe(S.eu.id).filter(r => r.data === (FT.dia === 'atrasadas' ? hojeISO() : FT.dia));
+  if (rps.length) { const sec = $('#main .tarefas-v'); sec?.insertAdjacentHTML('afterbegin', rps.map(r => blocoRotaProsp(r, true)).join('')); if (sec) ligarRotaProsp(sec, () => { }); }
 }
 
 function modalTarefa(t = {}, depois) {
@@ -1461,7 +1460,7 @@ function modalTarefa(t = {}, depois) {
     const titulo = $('#tTit').value.trim(); if (!titulo) return toast('Escreva o que fazer');
     try { const o = { titulo, tipo: document.querySelector('input[name=tt]:checked').value, data: $('#tData').value, hora: $('#tHora').value || null, duracao_min: +$('#tDur').value, descricao: $('#tDesc').value.trim() || null, ...pegarIds() };
       const estava = !novo && tarNaRota(t);
-      if (novo) await db.criarTarefa({ ...o, dono: S.eu.id }); else await db.atualizarTarefa(t.id, o);
+      if (novo) await db.criarTarefa({ ...o, dono: t.dono || S.eu.id }); else await db.atualizarTarefa(t.id, o);
       // tarefa que estava na rota e mudou de dia (ou de negócio): a parada vai junto para a rota do novo dia
       if (estava && (o.data !== ymd(t.data) || o.pdv_id !== t.pdv_id)) { await tirarDaRota(t.pdv_id, ymd(t.data)); if (o.pdv_id) await tarefaNaRota({ ...t, ...o }); }
       if (o.pdv_id) await atualizarUm(o.pdv_id); if (t.pdv_id && t.pdv_id !== o.pdv_id) await atualizarUm(t.pdv_id);
@@ -1714,7 +1713,7 @@ function telaAbertura() {
    <div><label class="lb">Repor a cada</label><select id="oCad" style="width:100%"><option value="">${cadPadrao().avaliacao || 7} dias (padrão da avaliação)</option><option value="10">10 dias</option><option value="14">14 dias</option></select></div></div></div>
   <div class="row" style="justify-content:space-between;flex-wrap:wrap;margin:16px 0 6px"><h3 style="margin:0">Itens do pedido</h3></div><div id="oItens" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:8px 18px"></div><small style="color:var(--mute)">O preço ao lado de cada linha vale para todos os sabores dela. Em laranja: diferente da tabela do Bling.</small>
   <div class="row" style="justify-content:space-between;margin-top:14px;flex-wrap:wrap"><div><b id="oUn">0</b> unidades · <span id="oInfo" style="color:var(--soft)"></span></div><div style="text-align:right"><small id="oDesc" style="display:block;color:var(--soft);font-size:12.5px"></small><div style="font-family:var(--fh);font-size:26px" id="oTot">R$ 0,00</div></div></div>
-  ${jaCliente ? '' : `<label class="chkcomp oconsl" style="margin-top:16px"><input type="checkbox" id="oCons"> 🤝 <b>Consignado</b>: deixar no cliente sem cobrar agora; na 1ª reposição cobra só o que vendeu</label>
+  ${jaCliente || !pode('consignar') ? '' : `<label class="chkcomp oconsl" style="margin-top:16px"><input type="checkbox" id="oCons"> 🤝 <b>Consignado</b>: deixar no cliente sem cobrar agora; na 1ª reposição cobra só o que vendeu</label>
   <div id="oConsInfo" class="esteira" hidden style="margin-top:8px"><b>Abertura em consignado.</b> Nada é cobrado nem vai para o Bling agora. O cliente entra no funil em <b>Consignado</b> e na rota; na próxima visita você conta o que sobrou, cobra só o vendido (aí sim vira pedido no Bling) e ele passa a ser cliente normal. <b id="oConsV"></b></div>`}
   <div id="oPagWrap"><h3 style="margin:16px 0 6px">Pagamento</h3><div class="row" style="flex-wrap:wrap;gap:14px;align-items:flex-end"><div class="pay" style="margin:0">${FORMAS.map((c, i) => `<label><input type="radio" name="oc" value="${c}" ${i === 0 ? 'checked' : ''}> ${c}</label>`).join('')}</div>
    <label class="chkcomp" style="margin:0"><input type="checkbox" id="oPago"> <b>Pago</b>, já recebi (dá baixa no Bling)</label><select id="oPagoC" hidden title="Conta onde o pagamento caiu" style="width:auto;max-width:190px"></select>
@@ -1820,7 +1819,8 @@ function telaAbertura() {
     const c = div ? (formasP.length === 1 ? `${parc.length}× ${f1}` : parc.map(x => x.forma).filter((f, i, a) => a.indexOf(f) === i).join(' + ')) : t.c;
     const fr = freteAtual(), pagExtra = { ...(div ? { pagamentos: parc } : {}), ...(fr.v ? { frete: fr.v, frete_cobrado: fr.cobrado } : {}) };
     const itens = [...document.querySelectorAll('.oq')].map(i => ({ produto_id: +i.dataset.p, quantidade: +i.value || 0, preco_unit: precoDe(i.dataset.p), bonificado: 0 }));
-    if (!checarPrecoMin(itens.map(i => ({ pid: i.produto_id, preco: i.preco_unit, q: i.quantidade })))) return;
+    if (!(await checarPrecoMin(itens.map(i => ({ pid: i.produto_id, preco: i.preco_unit, q: i.quantidade })), p?.id))) return;
+    if (!(await checarLimites({ cons: $('#oCons')?.checked ? itens.reduce((a, i) => a + i.quantidade, 0) : 0 }))) return;
     const novosPrecos = {}; document.querySelectorAll('.opr').forEach(i => { if (Math.abs((+i.value || 0) - +i.dataset.tab) > 0.001) novosPrecos[i.dataset.p] = +(+i.value).toFixed(2); });
     const hoje = new Date(), venc = div ? parc.map(x => x.vencimento).filter(Boolean).sort().pop() || null : ($('#oVenc').value || null), mandar = $('#oBling').checked, guardar = $('#oPadrao').checked;
     // abertura em consignado: registra o que foi deixado (contagem), sem pedido, sem cobrança e sem Bling
@@ -3516,7 +3516,8 @@ async function telaReposicao() {
     if (calc().val > 0 && !(await exigirFiscal(p.id))) return;
     const t = calc(), g = pag.ler(), pg = g.condicao, venc = g.vencimento, mandar = $('#rBling').checked;
     if (!g.ok) return toast('Cada parcela precisa ter valor, e a soma não pode passar do total');
-    if (!checarPrecoMin(linhas().map(r => ({ pid: r.dataset.p, preco: +r.dataset.pre, q: +r.querySelector('.rep').value || 0 })))) return;
+    if (!(await checarPrecoMin(linhas().map(r => ({ pid: r.dataset.p, preco: +r.dataset.pre, q: +r.querySelector('.rep').value || 0 })), p.id))) return;
+    if (!(await checarLimites({ bon: t.bo || 0, cons: p.etapa === 'consignado' ? t.un || 0 : 0 }))) return;
     if (ent?.on()) { const e = ent.ler(), ln = {}; linhas().forEach(r => { const v = c => r.querySelector('.' + c).value, rp = +v('rep') || 0, bn = +v('bon') || 0, en = v('enc'), tr = +v('trc') || 0; ln[r.dataset.p] = { rep: rp, bon: bn, trc: tr, enc: en === '' ? null : +en }; });
       if (!Object.values(ln).some(x => x.rep || x.bon)) return toast('Coloque os itens do pedido em Repor'); if (!e.data) return toast('Escolha a data da entrega');
       $('#fechar').disabled = true;
@@ -4188,7 +4189,7 @@ async function verPedido(id, p) {
       if (!refazer) return telaPedidosCliente();
       if (cs.length && d.visita?.tipo === 'reposicao') { S.reabrir = { pdvId: p.id, contagens: cs, condicao: o.condicao, vencimento: o.vencimento, bonif: bon }; S.contando = p.id; S.repVolta = { aba: 'perfil', id: p.id }; irPara('reposicao'); }
       else { S.prefillVenda = { pdv: p.id, q: Object.fromEntries(d.itens.filter(i => +i.quantidade > 0).map(i => [i.produto_id, +i.quantidade])) }; S.abPdv = p.id; S.vendaVolta = { aba: 'perfil', id: p.id }; irPara('abertura'); } }; };
-  $('#vpExc').onclick = () => excluir(false); $('#vpRef').onclick = () => excluir(true);
+  if (!pode('excluir')) { $('#vpExc')?.remove(); $('#vpRef')?.remove(); } if ($('#vpExc')) { $('#vpExc').onclick = () => excluir(false); $('#vpRef').onclick = () => excluir(true); }
   $('#vpEdit').onclick = () => editarPedidoModal(o, d, p);
 }
 
@@ -4978,76 +4979,410 @@ async function telaControleDia() {
 }
 
 // ---------- Comissões por vendedor ----------
-/* =================== Time (só administrador): acesso, metas, comissão, carteira e preço mínimo =================== */
-const TM = { mes: null };
-async function telaTime() {
-  if (!ehAdmin()) return irPara('mapa');
-  const mes = TM.mes = TM.mes || mesKey(new Date());
-  $('#main').innerHTML = '<section class="view on"><div class="dash pnl"><div class="loading">Carregando o time…</div></div></section>';
-  let ps, N; try { [ps, N] = await Promise.all([db.perfisTime(), db.numerosTime(mesIni(mes).toISOString(), mesFim(mes).toISOString())]); } catch (e) { return erro(e); }
+/* =================== Time (só administrador) · Meu desempenho (todos) =================== */
+const CORES_P = ['#2a78d6', '#eb6834', '#1baf7a', '#8a5cd6', '#d03b3b', '#c28a00'];
+const cfgAcesso = id => (S.base.regras.acessos || {})[id] || {};
+const pode = acao => ehAdmin() || cfgAcesso(S.eu?.id).acoes?.[acao] !== false;
+const ACOES_REP = [['consignar', 'Deixar consignado'], ['bonificar', 'Dar bonificação'], ['nfe', 'Emitir nota fiscal'], ['excluir', 'Excluir pedido']];
+const ABAS_LIBERAVEIS = ['mapa', 'funil', 'tarefas', 'agenda', 'carteira', 'contatos', 'abertura', 'pedidos', 'painel', 'meu', 'rota', 'reposicao', 'resumo', 'estoque', 'uploads'];
+const pctTxt = r => r == null || !isFinite(r) ? '—' : Math.round(r * 100) + '%';
+const um = (v, d = 1) => fmt(Math.round(v * 10 ** d) / 10 ** d);
+const nomeDe = id => (S.perfisTime || []).find(x => x.id === id)?.nome || 'Alguém';
+// carteira de uma pessoa: negócios (fora de mapeado) com ela como responsável; sem responsável, quem cadastrou
+const carteiraDe = id => S.pdvs.filter(p => p.etapa !== 'mapeado' && (p.responsavel ? p.responsavel === id : p.criado_por === id));
+// comissão: % sobre reposição e sobre abertura, R$ por abertura, bônus ao bater a meta, opção de só contar o que já foi recebido
+const recebidoPed = o => !!pedFin(o.id).pago || partesPed(o).every(x => ['Dinheiro', 'Pix', 'Cartão'].includes(x.forma));
+function comissaoCalc(uid, peds, mes) {
+  const c = (S.base.regras.comissoes || {})[uid] || {}, ls = peds.filter(o => o.criado_por === uid && +o.valor > 0);
+  const linhas = ls.map(o => { const ab = o.tipo === 'abertura', pct = +(ab ? (c.pct_ab ?? c.pct) : c.pct) || 0, rec = recebidoPed(o), conta = !c.so_recebido || rec, bruto = +o.valor * pct / 100 + (ab ? +(c.novo || 0) : 0);
+    return { o, ab, pct, rec, conta, v: conta ? bruto : 0, bruto }; });
+  const fat = ls.reduce((a, o) => a + +o.valor, 0), meta = metasV2().meses[mes]?.[uid]?.fat, bonus = meta && fat >= meta ? +(c.bonus_meta || 0) : 0;
+  return { c, linhas, fat, meta, bonus, tot: linhas.reduce((a, x) => a + x.v, 0) + bonus, pend: linhas.filter(x => !x.conta).reduce((a, x) => a + x.bruto, 0) };
+}
+// margem dos pedidos (itens do app): venda menos custo do que saiu, bonificação incluída
+function margemPeds(peds, itens) { const ids = new Set(peds.map(o => o.id)), custo = Object.fromEntries(S.base.produtos.map(x => [x.id, +x.custo || 0]));
+  return itens.filter(i => ids.has(i.pedido_id)).reduce((a, i) => a + (+i.quantidade || 0) * (+i.preco_unit || 0) - ((+i.quantidade || 0) + (+i.bonificado || 0)) * (custo[i.produto_id] || 0), 0); }
+// ponto do app mais perto (até 120 m) ou com o mesmo nome
+function pdvPerto(lat, lng, nome) {
+  let mel = null, d0 = 0.12; if (lat != null) S.pdvs.forEach(p => { if (p.lat == null) return; const d = km({ lat, lng }, { lat: p.lat, lng: p.lng }); if (d < d0) { d0 = d; mel = p; } });
+  if (!mel && nome) { const n = semAcento(nome.toLowerCase()); mel = S.pdvs.find(p => semAcento(p.nome.toLowerCase()) === n) || null; } return mel; }
+// rotas de prospecção (Time → pessoa): links do Google Maps com as paradas
+const rotasProspDe = id => (S.base.regras.rotas_prosp || []).filter(r => r.rep === id).sort((a, b) => String(b.data).localeCompare(String(a.data)));
+const feitoProsp = (rid, i) => !!(S.base.regras.rotas_prosp_feito || {})[rid]?.[i];
+function blocoRotaProsp(r, compacto) {
+  const n = r.paradas.length, f = r.paradas.filter((_, i) => feitoProsp(r.id, i)).length;
+  return `<div class="panel rpBox"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><div><h3 style="margin:0">🗺 ${esc(r.titulo || 'Rota de prospecção')}</h3><small style="color:var(--soft)">${dstr(r.data + 'T12:00')} · ${n} parada${n === 1 ? '' : 's'} · ${f} feita${f === 1 ? '' : 's'}</small></div>
+   <div class="row" style="gap:6px;flex-wrap:wrap">${(r.links || [r.link]).filter(Boolean).map((l, i, a) => `<a class="btn pri" href="${esc(l)}" target="_blank" rel="noopener">Abrir no Google Maps${a.length > 1 ? ' · parte ' + (i + 1) : ''}</a>`).join('')}${compacto ? `<button class="btn rpVer" data-r="${r.id}">Ver paradas</button>` : ''}</div></div>
+   ${compacto ? '' : listaParadas(r)}</div>`;
+}
+function listaParadas(r) {
+  return `<div class="rpLista">${r.paradas.map((s, i) => { const p = s.pdv ? S.pdvs.find(x => x.id === s.pdv) : pdvPerto(s.lat, s.lng, s.nome), ok = feitoProsp(r.id, i);
+    return `<div class="rpIt ${ok ? 'ok' : ''}"><span class="rpN">${i + 1}</span><div style="flex:1;min-width:0"><b>${esc(s.nome || p?.nome || 'Parada ' + (i + 1))}</b><br><small style="color:var(--soft)">${p ? 'No app: ' + esc(p.nome) + ' · ' + esc(etapa(p.etapa).n) : esc(s.endereco || 'Ainda não está no app')}</small></div>
+     <div class="row" style="gap:4px">${p ? `<button class="mini rpAbre" data-p="${p.id}">Abrir</button>` : s.lat != null ? `<button class="mini rpCad" data-r="${r.id}" data-i="${i}">Cadastrar</button>` : ''}<button class="mini rpOk" data-r="${r.id}" data-i="${i}">${ok ? '↺' : '✓ Feito'}</button></div></div>`; }).join('')}</div>`;
+}
+function ligarRotaProsp(raiz, depois) {
+  raiz.querySelectorAll('.rpVer').forEach(b => b.onclick = () => { const r = (S.base.regras.rotas_prosp || []).find(x => x.id === b.dataset.r); if (!r) return; modal(`<h3 style="margin-top:0">${esc(r.titulo || 'Rota de prospecção')}</h3>${listaParadas(r)}<div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn" onclick="fecharModal()">Fechar</button></div>`); ligarRotaProsp($('#modalBox'), depois); });
+  raiz.querySelectorAll('.rpAbre').forEach(b => b.onclick = () => { fecharModal(); abrirPerfil(b.dataset.p); });
+  raiz.querySelectorAll('.rpCad').forEach(b => b.onclick = () => { const r = (S.base.regras.rotas_prosp || []).find(x => x.id === b.dataset.r), s = r?.paradas[+b.dataset.i]; if (!s) return; fecharModal(); abrirCadastro([s.lng, s.lat]); setTimeout(() => { const n = $('#cNome'); if (n && !n.value) n.value = s.nome || ''; }, 50); });
+  raiz.querySelectorAll('.rpOk').forEach(b => b.onclick = async () => { const t = JSON.parse(JSON.stringify(S.base.regras.rotas_prosp_feito || {})), r = b.dataset.r, i = b.dataset.i; t[r] = t[r] || {}; if (t[r][i]) delete t[r][i]; else t[r][i] = { em: new Date().toISOString(), quem: S.eu.id };
+    try { await db.salvarRegra('rotas_prosp_feito', t); S.base.regras.rotas_prosp_feito = t; const box = b.closest('.rpLista'), rr = (S.base.regras.rotas_prosp || []).find(x => x.id === r); if (box && rr) { box.outerHTML = listaParadas(rr); ligarRotaProsp(raiz.closest('#modalBox') || raiz, depois); } if (depois) depois(); } catch (e) { erro(e); } });
+}
+function modalRotaProsp(repId, depois) {
+  const ps = (S.perfisTime || []).filter(x => x.ativo !== false);
+  modal(`<h3 style="margin-top:0">🗺 Rota de prospecção</h3>
+   <label class="lb">Para quem</label><select id="rpRep" style="width:100%">${ps.map(x => `<option value="${x.id}" ${x.id === repId ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select>
+   <div class="row" style="gap:8px"><div style="flex:1"><label class="lb">Dia</label><input type="date" id="rpData" value="${hojeISO()}" style="width:100%"></div><div style="flex:2"><label class="lb">Nome da rota</label><input id="rpTit" placeholder="Ex.: Praia de Capão · quadra 1 a 10" style="width:100%"></div></div>
+   <label class="lb">Link da rota no Google Maps</label><textarea id="rpLink" rows="3" style="width:100%" placeholder="Cole o link (Google Maps → Rotas → Compartilhar). Mais de 10 paradas: um link por linha."></textarea>
+   <div class="row" style="justify-content:flex-end;margin-top:6px"><button class="btn" id="rpLer">Ler as paradas</button></div><div id="rpRes"></div>
+   <div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="rpSalva" disabled>Salvar e mandar</button></div>`);
+  let paradas = [], links = [];
+  $('#rpLer').onclick = async () => { links = $('#rpLink').value.split(/\s+/).map(x => x.trim()).filter(x => /^https?:\/\//.test(x)); if (!links.length) return toast('Cole o link da rota');
+    $('#rpRes').innerHTML = '<div class="loading">Lendo a rota no Google…</div>'; paradas = [];
+    try { for (const l of links) { const r = await db.bling('resolver_rota', { url: l }); if (r?.erro) throw new Error(r.erro); paradas.push(...(r.paradas || [])); } } catch (e) { $('#rpRes').innerHTML = `<p style="color:var(--t-bad)">${esc(e.message)}</p>`; return; }
+    if (!paradas.length) { $('#rpRes').innerHTML = '<p style="color:var(--t-bad)">Não achei paradas nesse link. Use o link de uma rota (com destinos), não de um lugar só.</p>'; return; }
+    $('#rpRes').innerHTML = `<p class="psub">${paradas.length} parada${paradas.length === 1 ? '' : 's'}. Ajuste os nomes se quiser e desmarque o que não entra.</p><div class="rpLista">${paradas.map((s, i) => { const p = pdvPerto(s.lat, s.lng, s.nome);
+      return `<div class="rpIt"><input type="checkbox" class="rpInc" data-i="${i}" checked><span class="rpN">${i + 1}</span><div style="flex:1"><input class="rpNome" data-i="${i}" value="${esc(s.nome || p?.nome || '')}" placeholder="${s.lat != null ? 'Ponto ' + (i + 1) : 'sem localização'}" style="width:100%"><small style="color:var(--soft)">${p ? 'Já no app: ' + esc(p.nome) + ' (' + esc(etapa(p.etapa).n) + ')' : s.lat == null ? 'Sem coordenada (só vai pelo nome)' : 'Novo ponto'}</small></div></div>`; }).join('')}</div>`;
+    $('#rpSalva').disabled = false; };
+  $('#rpSalva').onclick = async () => {
+    const inc = new Set([...document.querySelectorAll('.rpInc:checked')].map(c => +c.dataset.i)), nomes = Object.fromEntries([...document.querySelectorAll('.rpNome')].map(i => [+i.dataset.i, i.value.trim()]));
+    const ps2 = paradas.map((s, i) => ({ ...s, nome: nomes[i] || s.nome || null, pdv: pdvPerto(s.lat, s.lng, nomes[i] || s.nome)?.id || null })).filter((_, i) => inc.has(i)); if (!ps2.length) return toast('Nenhuma parada marcada');
+    const r = { id: crypto.randomUUID(), rep: $('#rpRep').value, data: $('#rpData').value || hojeISO(), titulo: $('#rpTit').value.trim() || 'Rota de prospecção', links, link: links[0], paradas: ps2, criado_em: new Date().toISOString(), por: S.eu.id };
+    const t = [r, ...(S.base.regras.rotas_prosp || [])].slice(0, 300);
+    try { await db.salvarRegra('rotas_prosp', t); S.base.regras.rotas_prosp = t; db.auditar('Rota de prospecção criada', nomeDe(r.rep), { titulo: r.titulo, data: r.data, paradas: ps2.length }); fecharModal(); toast(`Rota mandada para ${nomeDe(r.rep)}: aparece em Tarefas e em Meu desempenho`);
+      const fone = soDig((S.base.regras.acessos || {})[r.rep]?.fone || ''); if (fone.length >= 10 && confirm('Avisar pelo WhatsApp também?')) window.open(`https://wa.me/${fone.length <= 11 ? '55' + fone : fone}?text=${encodeURIComponent(`Rota de prospecção de ${dstr(r.data + 'T12:00')}: ${r.titulo} (${ps2.length} paradas)\n${links.join('\n')}`)}`, '_blank');
+      if (depois) depois(); } catch (e) { erro(e); } };
+}
+// preço abaixo do mínimo ou do desconto máximo: administrador confirma; representante pede aprovação (app + WhatsApp)
+async function checarPrecoMin(lin, pdvId) {
+  const dm = ehRep() ? +(cfgAcesso(S.eu.id).desc_max || 0) : 0, tab = pid => +(S.base.produtos.find(x => String(x.id) === String(pid))?.preco || 0);
+  const piso = pid => Math.max(precoMin(pid), dm > 0 ? tab(pid) * (1 - dm / 100) : 0);
+  const baixo = lin.filter(x => x.q > 0 && piso(x.pid) > 0 && x.preco < piso(x.pid) - 0.004); if (!baixo.length) return true;
+  const nm = pid => { const pr = S.base.produtos.find(x => String(x.id) === String(pid)); return pr ? nomeProd(pr) : 'Produto'; };
+  const its = baixo.map(x => ({ pid: x.pid, nome: nm(x.pid), preco: +x.preco.toFixed(2), min: +piso(x.pid).toFixed(2) })), txt = its.map(x => `• ${x.nome}: ${brl(x.preco)} (mínimo ${brl(x.min)})`).join('\n');
+  if (!ehRep()) return confirm('Preço abaixo do mínimo:\n\n' + txt + '\n\nLançar assim mesmo?');
+  let apr = []; try { apr = await db.aprovacoes('aprovado'); } catch (e) { }
+  const ok = apr.find(a => a.pdv_id === pdvId && Date.now() - new Date(a.decidido_em || a.criado_em) < 2 * DIA && its.every(x => (a.itens || []).some(y => String(y.pid) === String(x.pid) && x.preco >= +y.preco - 0.004)));
+  if (ok) { try { await db.decidirAprovacao(ok.id, { status: 'usado' }); } catch (e) { } return true; }
+  const p = S.pdvs.find(x => x.id === pdvId);
+  modal(`<h3 style="margin-top:0">Preço abaixo do mínimo</h3><p style="white-space:pre-line">${esc(txt)}</p><p class="psub">Ajuste o preço ou peça aprovação. Quando aprovarem, toque em lançar de novo.</p>
+   <label class="lb">Por quê? (opcional)</label><input id="apMot" placeholder="Ex.: cliente grande, primeira compra" style="width:100%">
+   <div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn" onclick="fecharModal()">Ajustar preço</button><button class="btn pri" id="apPede">Pedir aprovação</button></div>`);
+  $('#apPede').onclick = async () => { const mot = $('#apMot').value.trim();
+    try { await db.pedirAprovacao({ pedinte: S.eu.id, pdv_id: pdvId || null, itens: its, motivo: mot || null }); } catch (e) { return erro(/aprovacoes/.test(e.message) ? new Error('Peça para o administrador rodar o 038_acessos.sql') : e); }
+    db.auditar('Aprovação de preço pedida', p?.nome || '', { itens: its, motivo: mot });
+    const f = soDig((S.base.regras.acessos || {})._cfg?.whats || ''); fecharModal(); toast('Pedido de aprovação enviado');
+    if (f.length >= 10) window.open(`https://wa.me/${f.length <= 11 ? '55' + f : f}?text=${encodeURIComponent(`Aprovação de preço · ${S.eu.nome}\nCliente: ${p?.nome || '—'}\n${txt}${mot ? '\nMotivo: ' + mot : ''}\n\nAprove no app: Ajustes → Time → Aprovações`)}`, '_blank'); };
+  return false;
+}
+// limites do mês por pessoa: bonificação e consignado (unidades)
+async function checarLimites({ bon = 0, cons = 0 }) {
+  if (!ehRep()) return true; const L = cfgAcesso(S.eu.id).lim || {}, ini = mesIni(mesKey(new Date())).toISOString();
+  if (bon > 0 && !pode('bonificar')) { alert('Seu acesso não inclui dar bonificação.'); return false; }
+  if (cons > 0 && !pode('consignar')) { alert('Seu acesso não inclui deixar consignado.'); return false; }
+  try { if (bon > 0 && L.bon_mes > 0) { const u = await db.bonificadoDe(S.eu.id, ini); if (u + bon > L.bon_mes) { alert(`Limite de bonificação do mês: ${L.bon_mes} un. Você já deu ${u}; com esta seriam ${u + bon}.`); return false; } }
+    if (cons > 0 && L.cons_mes > 0) { const u = await db.consignadoDe(S.eu.id, ini); if (u + cons > L.cons_mes) { alert(`Limite de consignado do mês: ${L.cons_mes} un. Você já deixou ${u}; com este seriam ${u + cons}.`); return false; } } } catch (e) { }
+  return true;
+}
+
+const TM = { mes: null, aba: 'geral', pessoa: null, dia: null, cache: {}, timer: null };
+async function dadosTime(mes, forca) {
+  const c = TM.cache[mes]; if (!forca && c && Date.now() - c.t < 90000) return c;
+  const ini = mesIni(mesSoma(mes, -5)), am = new Date(); am.setHours(0, 0, 0, 0); const fim = new Date(Math.max(+mesFim(mes), +am + DIA));
+  const [ps, N] = await Promise.all([db.perfisTime(), db.numerosTime(ini.toISOString(), fim.toISOString(), true)]);
   S.perfisTime = ps; S.temAdmin = ps.some(x => x.papel === 'admin');
-  const R = S.base.regras, T = R.time || {}, CM = R.comissoes || {}, mm = metasV2().meses[mes] || {};
-  const sqlOk = ps.length && 'ativo' in ps[0], respOk = !S.pdvs.length || 'responsavel' in S.pdvs[0];
+  return TM.cache[mes] = { t: Date.now(), ps, ...N };
+}
+function diasDoMes(mes) { const du = diasUteis(mes), h = isoDe(new Date()), pass = du.filter(d => d <= h).length; return { du, pass: Math.max(1, mes < mesKey(new Date()) ? du.length : pass) }; }
+function numP(D, id, mes) {
+  const a = mesIni(mes), b = mesFim(mes), noM = d => { const x = new Date(d); return x >= a && x < b; };
+  const pe = D.peds.filter(o => o.criado_por === id && +o.valor > 0 && noM(o.criado_em)), vi = D.vis.filter(v => v.usuario_id === id && noM(v.em));
+  const ab = D.peds.filter(o => o.criado_por === id && o.tipo === 'abertura' && noM(o.criado_em)), fat = pe.reduce((s, o) => s + +o.valor, 0);
+  const elig = ab.filter(o => Date.now() - new Date(o.criado_em) > 45 * DIA), rec = elig.filter(x => D.peds.some(o => o.pdv_id === x.pdv_id && +o.valor > 0 && new Date(o.criado_em) > new Date(x.criado_em) && new Date(o.criado_em) - new Date(x.criado_em) <= 45 * DIA));
+  const ids = new Set(pe.map(o => o.id)), porPed = {}; D.itens.forEach(i => { if (ids.has(i.pedido_id) && +i.quantidade > 0) (porPed[i.pedido_id] = porPed[i.pedido_id] || new Set()).add(i.produto_id); });
+  const mixN = Object.values(porPed), { du, pass } = diasDoMes(mes);
+  return { pe, vi, ab, fat, n: pe.length, ticket: pe.length ? fat / pe.length : 0, cli: new Set(pe.map(o => o.pdv_id)).size, vis: vi.length, prosp: vi.filter(v => v.tipo === 'prospeccao').length,
+    rec: elig.length ? rec.length / elig.length : null, margem: margemPeds(pe, D.itens), mix: mixN.length ? mixN.reduce((s, x) => s + x.size, 0) / mixN.length : null, vDia: vi.length / pass, abSem: ab.length / Math.max(1, pass / 6), du, pass };
+}
+const corFx = (v, m) => { if (!m || v == null) return ''; const r = v / m; return r >= 1 ? 'color:var(--t-ok)' : r >= 0.85 ? 'color:var(--car-d)' : 'color:var(--t-bad)'; };
+const barraMeta = (v, m, txt) => { const r = m ? v / m : null, c = r == null ? 'var(--mute)' : r >= 1 ? 'var(--t-ok)' : r >= 0.85 ? 'var(--car-d)' : 'var(--t-bad)';
+  return `<div class="tmB"><div class="row" style="justify-content:space-between"><small>${txt}</small><small><b>${r == null ? 'sem meta' : Math.round(r * 100) + '%'}</b></small></div><div class="prog"><i style="width:${r == null ? 0 : Math.min(100, r * 100)}%;background:${c}"></i></div></div>`; };
+
+async function telaTime() {
+  if (!ehAdmin()) return irPara('meu');
+  const mes = TM.mes = TM.mes || mesKey(new Date());
+  if (!$('#tmCorpo')) $('#main').innerHTML = '<section class="view on"><div class="dash pnl" id="tmCorpo"><div class="loading">Carregando o time…</div></div></section>';
+  let D; try { D = await dadosTime(mes); } catch (e) { return erro(e); }
+  let pend = 0; try { pend = (await db.aprovacoes('pendente')).length; } catch (e) { }
+  const sqlOk = D.ps.length && 'ativo' in D.ps[0];
+  const abas = [['geral', 'Visão geral'], ['pessoas', 'Pessoas'], ['comis', 'Comissões'], ['regras', 'Regras e limites'], ['aprov', `Aprovações${pend ? ' (' + pend + ')' : ''}`], ['hist', 'Histórico']];
+  $('#main').innerHTML = `<section class="view on"><div class="dash pnl" id="tmCorpo">
+   <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:10px;align-items:center"><div class="row" style="gap:6px"><button class="btn" id="tmAnt">‹</button><h3 style="margin:0;min-width:170px;text-align:center">${mesNome(mes)}</h3><button class="btn" id="tmProx">›</button></div>
+    <div class="row" style="gap:6px"><button class="btn" id="tmConv">➕ Convidar pessoa</button><button class="btn" id="tmAtu" title="Atualizar">↻</button></div></div>
+   ${sqlOk ? '' : `<div class="panel" style="border-left:4px solid var(--car-d)"><b>Falta rodar o <code>038_acessos.sql</code> no Supabase.</b> Sem ele: perfis, desativar, carteira, aprovações e histórico não funcionam, e o bloqueio dos dados fica só na tela.</div>`}
+   <div class="chipsx">${abas.map(([k, n]) => `<button class="chipx ${TM.aba === k ? 'on' : ''} ${k === 'aprov' && pend ? 'alerta' : ''}" data-tm="${k}">${n}</button>`).join('')}</div>
+   <div id="tmAba"></div></div></section>`;
+  $('#tmAnt').onclick = () => { TM.mes = mesSoma(mes, -1); telaTime(); }; $('#tmProx').onclick = () => { TM.mes = mesSoma(mes, 1); telaTime(); };
+  $('#tmAtu').onclick = () => { TM.cache = {}; telaTime(); }; $('#tmConv').onclick = modalConvidar;
+  document.querySelectorAll('[data-tm]').forEach(b => b.onclick = () => { TM.aba = b.dataset.tm; TM.pessoa = null; telaTime(); });
+  clearInterval(TM.timer);
+  if (TM.pessoa) return telaPessoaTime(D, TM.pessoa);
+  ({ geral: tmGeral, pessoas: tmPessoas, comis: tmComissoes, regras: tmRegras, aprov: tmAprovacoes, hist: tmHistorico })[TM.aba](D, mes);
+}
+const pessoasTime = D => D.ps.filter(p => p.ativo !== false || D.peds.some(o => o.criado_por === p.id));
+
+// ---------- visão geral: placar do dia, ranking, comparativo e evolução ----------
+function tmGeral(D, mes) {
+  const ps = pessoasTime(D), h = hojeISO(), deHoje = d => isoDe(new Date(d)) === h, ant = mesSoma(mes, -1), MV = metasV2().meses[mes] || {}, T = S.base.regras.time || {};
+  const hoje = ps.map(p => { const pe = D.peds.filter(o => o.criado_por === p.id && deHoje(o.criado_em)), vi = D.vis.filter(v => v.usuario_id === p.id && deHoje(v.em)), ult = [...pe.map(o => o.criado_em), ...vi.map(v => v.em)].sort().pop();
+    return { p, vis: vi.length, n: pe.filter(o => +o.valor > 0).length, fat: pe.reduce((s, o) => s + +o.valor, 0), ab: pe.filter(o => o.tipo === 'abertura').length, ult }; });
+  const nums = ps.map(p => ({ p, k: numP(D, p.id, mes), a: numP(D, p.id, ant), com: comissaoCalc(p.id, D.peds.filter(o => { const x = new Date(o.criado_em); return x >= mesIni(mes) && x < mesFim(mes); }), mes) })).sort((x, y) => y.k.fat - x.k.fat);
+  const med = i => ['🥇', '🥈', '🥉'][i] || `${i + 1}º`, delta = (a, b) => b ? `<small style="color:${a >= b ? 'var(--t-ok)' : 'var(--t-bad)'}">${a >= b ? '▲' : '▼'} ${Math.abs(Math.round((a / b - 1) * 100))}%</small>` : '<small style="color:var(--mute)">novo</small>';
+  const meses = [...Array(6)].map((_, i) => mesSoma(mes, i - 5)), cor = id => CORES_P[ps.findIndex(x => x.id === id) % CORES_P.length];
+  $('#tmAba').innerHTML = `
+   <div class="panel"><div class="row" style="justify-content:space-between;align-items:baseline"><h3 style="margin:0">Placar de hoje</h3><small style="color:var(--mute)">atualiza sozinho a cada minuto</small></div>
+    <div class="tmPlac">${hoje.map(x => `<div class="tmPc" style="border-top:3px solid ${cor(x.p.id)}"><b>${esc(x.p.nome)}</b><div class="tmPn"><div><small>Visitas</small><b>${x.vis}</b></div><div><small>Vendas</small><b>${x.n}</b></div><div><small>Aberturas</small><b>${x.ab}</b></div></div><div class="row" style="justify-content:space-between"><b>${brl(x.fat)}</b><small style="color:var(--mute)">${x.ult ? 'último ' + new Date(x.ult).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : 'sem atividade'}</small></div></div>`).join('')}</div></div>
+   <div class="panel"><h3>Ranking · ${mesNome(mes)}</h3><div style="overflow-x:auto"><table class="dped sem-cartao"><tr><th></th><th>Pessoa</th><th style="text-align:right">Faturamento</th><th style="text-align:right">vs ${mesNome(ant, true)}</th><th style="text-align:right">Aberturas</th><th style="text-align:right">Visitas</th><th style="text-align:right">Recompra 45d</th></tr>
+    ${nums.map((x, i) => `<tr><td style="font-size:18px">${med(i)}</td><td><b>${esc(x.p.nome)}</b></td><td style="text-align:right"><b>${brl(x.k.fat)}</b></td><td style="text-align:right">${delta(x.k.fat, x.a.fat)}</td><td style="text-align:right">${x.k.ab}</td><td style="text-align:right">${x.k.vis}</td><td style="text-align:right">${pctTxt(x.k.rec)}</td></tr>`).join('')}</table></div></div>
+   <div class="panel"><h3>Comparativo</h3><p class="psub">Verde: na meta · amarelo: perto (85%+) · vermelho: abaixo. Sem cor: sem meta.</p><div style="overflow-x:auto"><table class="dped sem-cartao"><tr><th>Pessoa</th><th style="text-align:right">Faturamento</th><th style="text-align:right">Visitas/dia</th><th style="text-align:right">Aberturas/sem.</th><th style="text-align:right">Ticket</th><th style="text-align:right">Clientes</th><th style="text-align:right">Sabores/pedido</th><th style="text-align:right">Recompra</th><th style="text-align:right">Margem</th><th style="text-align:right">Comissão</th></tr>
+    ${nums.map(x => { const t = T[x.p.id] || {}; return `<tr><td><b>${esc(x.p.nome)}</b></td><td style="text-align:right;${corFx(x.k.fat, MV[x.p.id]?.fat)}">${brl(x.k.fat)}</td><td style="text-align:right;${corFx(x.k.vDia, t.visitas_dia)}">${um(x.k.vDia)}</td><td style="text-align:right;${corFx(x.k.abSem, t.aberturas_semana)}">${um(x.k.abSem)}</td><td style="text-align:right">${brl(x.k.ticket)}</td><td style="text-align:right">${x.k.cli}</td><td style="text-align:right">${x.k.mix == null ? '—' : um(x.k.mix)}</td><td style="text-align:right">${pctTxt(x.k.rec)}</td><td style="text-align:right">${brl(x.k.margem)}</td><td style="text-align:right">${brl(x.com.tot)}</td></tr>`; }).join('')}</table></div></div>
+   <div class="pgrid"><div class="panel"><h3>Faturamento · 6 meses</h3>${grafLinhas('tmG1', meses.map(m => mesNome(m, true)), nums.map(x => ({ nome: x.p.nome, cor: cor(x.p.id), vals: meses.map(m => numP(D, x.p.id, m).fat) })), 'R$')}</div>
+    <div class="panel"><h3>Aberturas · 6 meses</h3>${grafLinhas('tmG2', meses.map(m => mesNome(m, true)), nums.map(x => ({ nome: x.p.nome, cor: cor(x.p.id), vals: meses.map(m => numP(D, x.p.id, m).ab.length) })), 'n')}</div></div>`;
+  ligarGraficos($('#tmAba'));
+  TM.timer = setInterval(async () => { if (S.aba !== 'time' || TM.aba !== 'geral' || TM.pessoa || $('#modal').classList.contains('on')) return; try { await dadosTime(mes, true); telaTime(); } catch (e) { } }, 60000);
+}
+
+// ---------- pessoas: perfil, ativo, metas e atalhos ----------
+function tmPessoas(D, mes) {
+  const ps = D.ps, T = S.base.regras.time || {}, mm = metasV2().meses[mes] || {}, sqlOk = ps.length && 'ativo' in ps[0];
   const adm = p => p.papel === 'admin' || (!S.temAdmin && /^(gustavo|mois)/i.test(semAcento(p.nome || '')));
-  const du = diasUteis(mes), hojeI = isoDe(new Date()), duPass = Math.max(1, du.filter(d => d <= hojeI).length), semanas = Math.max(1, duPass / 6);
-  const carteira = id => S.pdvs.filter(p => p.etapa !== 'mapeado' && (p.responsavel ? p.responsavel === id : p.criado_por === id));
-  const num = id => { const pe = N.peds.filter(o => o.criado_por === id && +o.valor > 0), vi = N.vis.filter(v => v.usuario_id === id), fat = pe.reduce((a, o) => a + +o.valor, 0);
-    return { fat, n: pe.length, ticket: pe.length ? fat / pe.length : 0, cli: new Set(pe.map(o => o.pdv_id)).size, ab: N.peds.filter(o => o.criado_por === id && o.tipo === 'abertura').length, vis: vi.length, prosp: vi.filter(v => v.tipo === 'prospeccao').length }; };
-  const barra = (v, m, txt) => { const r = m ? v / m : null, c = r == null ? 'var(--mute)' : r >= 1 ? 'var(--t-ok)' : r >= 0.85 ? 'var(--car-d)' : 'var(--t-bad)';
-    return `<div class="tmB"><div class="row" style="justify-content:space-between"><small>${txt}</small><small><b>${r == null ? 'sem meta' : Math.round(r * 100) + '%'}</b></small></div><div class="prog"><i style="width:${r == null ? 0 : Math.min(100, r * 100)}%;background:${c}"></i></div></div>`; };
-  const cartao = p => {
-    const k = num(p.id), t = T[p.id] || {}, cm = CM[p.id] || {}, metaFat = mm[p.id]?.fat, eu = p.id === S.eu.id, a = adm(p), cart = carteira(p.id);
-    const vDia = k.vis / duPass, abSem = k.ab / semanas, com = k.fat * (+cm.pct || 0) / 100 + k.ab * (+cm.novo || 0);
+  $('#tmAba').innerHTML = `<div class="panel"><p class="psub" style="margin:0"><b>Administrador</b> vê e faz tudo. <b>Representante</b> não vê Financeiro, Estoque, Uploads, Regras e metas nem o Time, e em Negócios, Funil, Pedidos e Painel vê só a carteira dele. O mapa mostra todos os pontos. Ajuste telas e ações de cada um em <b>Regras e limites</b>.</p></div>
+   <div class="tmLista">${ps.map(p => { const k = numP(D, p.id, mes), t = T[p.id] || {}, eu = p.id === S.eu.id, a = adm(p), cart = carteiraDe(p.id), mf = mm[p.id]?.fat;
     return `<div class="panel tmC ${p.ativo === false ? 'tmOff' : ''}"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-      <div><h3 style="margin:0">${esc(p.nome)}${eu ? ' <small style="color:var(--mute)">(você)</small>' : ''}</h3><small style="color:var(--soft)">${a ? 'Administrador · vê e faz tudo' : 'Representante · só os negócios, pedidos e painel dele'}${p.ativo === false ? ' · <b style="color:var(--t-bad)">desativado</b>' : ''}</small></div>
+      <div><h3 style="margin:0">${esc(p.nome)}${eu ? ' <small style="color:var(--mute)">(você)</small>' : ''}</h3><small style="color:var(--soft)">${a ? 'Administrador' : 'Representante'} · carteira de ${cart.length} negócio${cart.length === 1 ? '' : 's'}${p.ativo === false ? ' · <b style="color:var(--t-bad)">desativado</b>' : ''}</small></div>
       <div class="row" style="gap:8px;align-items:center"><select class="tmPap" data-id="${p.id}" ${eu || !sqlOk ? 'disabled' : ''}><option value="admin" ${a ? 'selected' : ''}>Administrador</option><option value="comercial" ${a ? '' : 'selected'}>Representante</option></select>
        <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" class="tmAt" data-id="${p.id}" ${p.ativo !== false ? 'checked' : ''} ${eu || !sqlOk ? 'disabled' : ''}> Ativo</label></div></div>
-     <div class="kpis" style="margin-top:10px"><div class="kpi"><small>Faturamento</small><b>${brl(k.fat)}</b><small class="sub">${k.n} pedido${k.n === 1 ? '' : 's'} · ticket ${brl(k.ticket)}</small></div><div class="kpi"><small>Clientes</small><b>${k.cli}</b><small class="sub">${k.ab} abertura${k.ab === 1 ? '' : 's'}</small></div><div class="kpi"><small>Visitas</small><b>${k.vis}</b><small class="sub">${fmt(Math.round(vDia * 10) / 10)} por dia · ${k.prosp} prospecção</small></div><div class="kpi"><small>Comissão</small><b>${brl(com)}</b><small class="sub">no mês</small></div></div>
-     ${barra(k.fat, metaFat, `Faturamento ${brl(k.fat)} de ${metaFat ? brl(metaFat) : '—'}`)}${barra(vDia, t.visitas_dia, `Visitas por dia ${fmt(Math.round(vDia * 10) / 10)} de ${t.visitas_dia || '—'}`)}${barra(abSem, t.aberturas_semana, `Aberturas por semana ${fmt(Math.round(abSem * 10) / 10)} de ${t.aberturas_semana || '—'}`)}
-     <div class="tmG"><label class="lb">Meta faturamento/mês (R$)<input type="number" step="100" min="0" class="tmM" data-id="${p.id}" data-k="fat" value="${metaFat ?? ''}" placeholder="—"></label>
+     ${barraMeta(k.fat, mf, `Faturamento ${brl(k.fat)} de ${mf ? brl(mf) : '—'}`)}${barraMeta(k.vDia, t.visitas_dia, `Visitas por dia ${um(k.vDia)} de ${t.visitas_dia || '—'}`)}${barraMeta(k.abSem, t.aberturas_semana, `Aberturas por semana ${um(k.abSem)} de ${t.aberturas_semana || '—'}`)}
+     <div class="tmG"><label class="lb">Meta faturamento/mês (R$)<input type="number" step="100" min="0" class="tmM" data-id="${p.id}" data-k="fat" value="${mf ?? ''}" placeholder="—"></label>
       <label class="lb">Meta visitas/dia<input type="number" step="1" min="0" class="tmM" data-id="${p.id}" data-k="visitas_dia" value="${t.visitas_dia ?? ''}" placeholder="—"></label>
-      <label class="lb">Meta aberturas/semana<input type="number" step="1" min="0" class="tmM" data-id="${p.id}" data-k="aberturas_semana" value="${t.aberturas_semana ?? ''}" placeholder="—"></label>
-      <label class="lb">Comissão % da venda<input type="number" step="0.1" min="0" class="tmCm" data-id="${p.id}" data-c="pct" value="${cm.pct ?? ''}" placeholder="0"></label>
-      <label class="lb">R$ por cliente novo<input type="number" step="1" min="0" class="tmCm" data-id="${p.id}" data-c="novo" value="${cm.novo ?? ''}" placeholder="0"></label></div>
-     <div class="row" style="justify-content:space-between;align-items:center;margin-top:10px;flex-wrap:wrap;gap:8px"><small style="color:var(--soft)">Carteira: <b>${cart.length}</b> negócio${cart.length === 1 ? '' : 's'}</small><button class="btn tmPass" data-id="${p.id}" ${cart.length ? '' : 'disabled'}>⇄ Passar carteira</button></div></div>`;
-  };
-  const prods = S.base.produtos.filter(x => x.ativo !== false), PM = R.precos_min || {};
-  $('#main').innerHTML = `<section class="view on"><div class="dash pnl">
-   <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:10px"><div class="row" style="gap:6px"><button class="btn" id="tmAnt">‹</button><h3 style="margin:0;min-width:170px;text-align:center">${mesNome(mes)}</h3><button class="btn" id="tmProx">›</button></div><small style="color:var(--soft)">${duPass} de ${du.length} dias úteis</small></div>
-   ${sqlOk && respOk ? '' : `<div class="panel" style="border-left:4px solid var(--car-d)"><b>Falta rodar o <code>038_acessos.sql</code> no Supabase.</b> Sem ele não dá para trocar o perfil, desativar nem passar carteira, e o bloqueio dos dados fica só na tela (o banco ainda entrega tudo).</div>`}
-   <div class="panel"><p class="psub" style="margin:0"><b>Administrador</b> vê e faz tudo. <b>Representante</b> não vê Financeiro, Estoque, Uploads, Regras e metas nem o Time. Em Negócios, Funil, Pedidos e Painel vê só o que é dele (a carteira dele: o que cadastrou, onde vendeu ou o que você passou para ele). O mapa mostra todos os pontos. A meta de faturamento é a mesma do Painel.</p></div>
-   <div class="tmLista">${ps.map(cartao).join('')}</div>
-   <div class="panel"><h3>Preço mínimo por produto</h3><p class="psub">Representante não consegue lançar venda abaixo do mínimo. Administrador recebe um aviso e confirma. Em branco = sem mínimo.</p>
-    <div style="overflow-x:auto"><table class="dped sem-cartao"><tr><th>Produto</th><th style="text-align:right">Preço de tabela</th><th style="text-align:right">Custo</th><th style="text-align:right">Mínimo (R$)</th></tr>
-    ${prods.map(x => `<tr><td>${esc(nomeProd(x))}</td><td style="text-align:right">${brl(+x.preco)}</td><td style="text-align:right">${brl(+x.custo)}</td><td style="text-align:right"><input type="number" step="0.01" min="0" class="tmPm" data-p="${x.id}" value="${PM[x.id] ?? ''}" placeholder="—" style="width:90px;text-align:right"></td></tr>`).join('')}</table></div></div>
-  </div></section>`;
-  $('#tmAnt').onclick = () => { TM.mes = mesSoma(mes, -1); telaTime(); }; $('#tmProx').onclick = () => { TM.mes = mesSoma(mes, 1); telaTime(); };
+      <label class="lb">Meta aberturas/semana<input type="number" step="1" min="0" class="tmM" data-id="${p.id}" data-k="aberturas_semana" value="${t.aberturas_semana ?? ''}" placeholder="—"></label></div>
+     <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:12px"><button class="btn pri tmDet" data-id="${p.id}">📋 Detalhes</button><button class="btn tmRp" data-id="${p.id}">🗺 Rota de prospecção</button><button class="btn tmPass" data-id="${p.id}" ${cart.length ? '' : 'disabled'}>⇄ Passar carteira</button></div></div>`; }).join('')}</div>`;
   const salvaR = async (k, v, msg) => { try { await db.salvarRegra(k, v); S.base.regras[k] = v; toast(msg); } catch (e) { erro(e); } };
-  document.querySelectorAll('.tmPap').forEach(sl => sl.onchange = async () => { try { await db.atualizarPerfil(sl.dataset.id, { papel: sl.value }); toast('Perfil salvo: vale na próxima vez que a pessoa abrir o app'); telaTime(); } catch (e) { erro(e); } });
+  document.querySelectorAll('.tmPap').forEach(sl => sl.onchange = async () => { try { await db.atualizarPerfil(sl.dataset.id, { papel: sl.value }); toast('Perfil salvo: vale na próxima vez que a pessoa abrir o app'); TM.cache = {}; telaTime(); } catch (e) { erro(e); } });
   document.querySelectorAll('.tmAt').forEach(c => c.onchange = async () => { const p = ps.find(x => x.id === c.dataset.id);
     if (!c.checked && !confirm(`Desativar ${p.nome}? Ele não consegue mais entrar no app até você ativar de novo.`)) { c.checked = true; return; }
-    try { await db.atualizarPerfil(c.dataset.id, { ativo: c.checked }); toast(c.checked ? 'Ativado' : 'Desativado'); telaTime(); } catch (e) { erro(e); } });
+    try { await db.atualizarPerfil(c.dataset.id, { ativo: c.checked }); toast(c.checked ? 'Ativado' : 'Desativado'); TM.cache = {}; telaTime(); } catch (e) { erro(e); } });
   document.querySelectorAll('.tmM').forEach(i => i.onchange = async () => { const id = i.dataset.id, k = i.dataset.k, v = i.value === '' ? null : +i.value;
     if (k === 'fat') { const M = JSON.parse(JSON.stringify(metasV2())); M.meses[mes] = M.meses[mes] || {}; M.meses[mes][id] = { ...(M.meses[mes][id] || {}), fat: v }; return salvaR('metas_v2', M, 'Meta de ' + mesNome(mes) + ' salva'); }
     const t = JSON.parse(JSON.stringify(S.base.regras.time || {})); t[id] = { ...(t[id] || {}), [k]: v }; salvaR('time', t, 'Meta salva'); });
-  document.querySelectorAll('.tmCm').forEach(i => i.onchange = () => { const t = { ...(S.base.regras.comissoes || {}) }, id = i.dataset.id; t[id] = { ...(t[id] || {}), [i.dataset.c]: i.value === '' ? null : +i.value }; salvaR('comissoes', t, 'Comissão salva'); });
-  document.querySelectorAll('.tmPm').forEach(i => i.onchange = () => { const t = { ...(S.base.regras.precos_min || {}) }; if (i.value === '' || !(+i.value > 0)) delete t[i.dataset.p]; else t[i.dataset.p] = +(+i.value).toFixed(2); salvaR('precos_min', t, 'Preço mínimo salvo'); });
-  document.querySelectorAll('.tmPass').forEach(b => b.onclick = () => {
-    if (!respOk) return toast('Rode o 038_acessos.sql no Supabase para passar carteira');
-    const de = ps.find(x => x.id === b.dataset.id), cart = carteira(de.id).sort((a, c) => a.nome.localeCompare(c.nome)), outros = ps.filter(x => x.id !== de.id && x.ativo !== false);
-    modal(`<h3 style="margin-top:0">Passar carteira de ${esc(de.nome)}</h3><label class="lb">Para quem</label><select id="pcPara" style="width:100%">${outros.map(x => `<option value="${x.id}">${esc(x.nome)}</option>`).join('')}</select>
-     <div class="row" style="justify-content:space-between;margin:12px 0 6px"><small><b id="pcN">${cart.length}</b> de ${cart.length} negócios marcados</small><button class="mini" id="pcTodos">Desmarcar todos</button></div>
-     <input id="pcQ" placeholder="Buscar negócio…" style="width:100%;margin-bottom:6px"><div style="max-height:45vh;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px">${cart.map(p => `<label class="pcIt" style="display:flex;gap:8px;align-items:center;padding:4px 2px;margin:0"><input type="checkbox" class="pcC" value="${p.id}" checked><span>${esc(p.nome)} <small style="color:var(--mute)">${esc(etapa(p.etapa).n)}${p.bairro ? ' · ' + esc(p.bairro) : ''}</small></span></label>`).join('')}</div>
-     <div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="pcOk">Passar</button></div>`);
-    const conta = () => { $('#pcN').textContent = document.querySelectorAll('.pcC:checked').length; };
-    document.querySelectorAll('.pcC').forEach(c => c.onchange = conta);
-    $('#pcTodos').onclick = () => { const algum = document.querySelectorAll('.pcC:checked').length; document.querySelectorAll('.pcC').forEach(c => c.checked = !algum); $('#pcTodos').textContent = algum ? 'Marcar todos' : 'Desmarcar todos'; conta(); };
-    $('#pcQ').oninput = e => { const q = semAcento(e.target.value.toLowerCase()); document.querySelectorAll('.pcIt').forEach(l => l.style.display = semAcento(l.textContent.toLowerCase()).includes(q) ? '' : 'none'); };
-    $('#pcOk').onclick = async () => { const ids = [...document.querySelectorAll('.pcC:checked')].map(c => c.value), para = $('#pcPara').value, nm = ps.find(x => x.id === para)?.nome;
-      if (!ids.length) return toast('Marque pelo menos um negócio'); if (!confirm(`Passar ${ids.length} negócio${ids.length === 1 ? '' : 's'} de ${de.nome} para ${nm}?`)) return;
-      $('#pcOk').disabled = true; try { await db.passarCarteira(ids, para); S.pdvs.forEach(p => { if (ids.includes(p.id)) p.responsavel = para; }); fecharModal(); toast(`${ids.length} negócio${ids.length === 1 ? '' : 's'} passado${ids.length === 1 ? '' : 's'} para ${nm}`); telaTime(); } catch (e) { $('#pcOk').disabled = false; erro(/responsavel/.test(e.message) ? new Error('Rode o 038_acessos.sql no Supabase para passar carteira') : e); } };
-  });
+  document.querySelectorAll('.tmDet').forEach(b => b.onclick = () => { TM.pessoa = b.dataset.id; TM.dia = null; telaTime(); });
+  document.querySelectorAll('.tmRp').forEach(b => b.onclick = () => modalRotaProsp(b.dataset.id));
+  document.querySelectorAll('.tmPass').forEach(b => b.onclick = () => modalPassarCarteira(ps, b.dataset.id));
 }
+function modalPassarCarteira(ps, deId) {
+  if (S.pdvs.length && !('responsavel' in S.pdvs[0])) return toast('Rode o 038_acessos.sql no Supabase para passar carteira');
+  const de = ps.find(x => x.id === deId), cart = carteiraDe(de.id).sort((a, c) => a.nome.localeCompare(c.nome)), outros = ps.filter(x => x.id !== de.id && x.ativo !== false);
+  modal(`<h3 style="margin-top:0">Passar carteira de ${esc(de.nome)}</h3><label class="lb">Para quem</label><select id="pcPara" style="width:100%">${outros.map(x => `<option value="${x.id}">${esc(x.nome)}</option>`).join('')}</select>
+   <div class="row" style="justify-content:space-between;margin:12px 0 6px"><small><b id="pcN">${cart.length}</b> de ${cart.length} negócios marcados</small><button class="mini" id="pcTodos">Desmarcar todos</button></div>
+   <input id="pcQ" placeholder="Buscar negócio…" style="width:100%;margin-bottom:6px"><div style="max-height:45vh;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px">${cart.map(p => `<label class="pcIt" style="display:flex;gap:8px;align-items:center;padding:4px 2px;margin:0"><input type="checkbox" class="pcC" value="${p.id}" checked><span>${esc(p.nome)} <small style="color:var(--mute)">${esc(etapa(p.etapa).n)}${p.bairro ? ' · ' + esc(p.bairro) : ''}</small></span></label>`).join('')}</div>
+   <div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="pcOk">Passar</button></div>`);
+  const conta = () => { $('#pcN').textContent = document.querySelectorAll('.pcC:checked').length; };
+  document.querySelectorAll('.pcC').forEach(c => c.onchange = conta);
+  $('#pcTodos').onclick = () => { const algum = document.querySelectorAll('.pcC:checked').length; document.querySelectorAll('.pcC').forEach(c => c.checked = !algum); $('#pcTodos').textContent = algum ? 'Marcar todos' : 'Desmarcar todos'; conta(); };
+  $('#pcQ').oninput = e => { const q = semAcento(e.target.value.toLowerCase()); document.querySelectorAll('.pcIt').forEach(l => l.style.display = semAcento(l.textContent.toLowerCase()).includes(q) ? '' : 'none'); };
+  $('#pcOk').onclick = async () => { const ids = [...document.querySelectorAll('.pcC:checked')].map(c => c.value), para = $('#pcPara').value, nm = nomeDe(para);
+    if (!ids.length) return toast('Marque pelo menos um negócio'); if (!confirm(`Passar ${ids.length} negócio${ids.length === 1 ? '' : 's'} de ${de.nome} para ${nm}?`)) return;
+    $('#pcOk').disabled = true; try { await db.passarCarteira(ids, para); S.pdvs.forEach(p => { if (ids.includes(p.id)) p.responsavel = para; }); fecharModal(); toast(`${ids.length} negócio${ids.length === 1 ? '' : 's'} passado${ids.length === 1 ? '' : 's'} para ${nm}`); telaTime(); } catch (e) { $('#pcOk').disabled = false; erro(/responsavel/.test(e.message) ? new Error('Rode o 038_acessos.sql no Supabase para passar carteira') : e); } };
+}
+function modalConvidar() {
+  modal(`<h3 style="margin-top:0">➕ Convidar pessoa</h3><p class="psub" style="margin-top:0">Cria o login no app. Depois mande o e-mail e a senha para a pessoa; ela pode trocar a senha depois.</p>
+   <label class="lb">Nome</label><input id="cvNome" style="width:100%"><label class="lb">E-mail</label><input id="cvMail" type="email" style="width:100%">
+   <label class="lb">Senha provisória</label><input id="cvSenha" value="${Math.random().toString(36).slice(2, 6)}${Math.floor(1000 + Math.random() * 9000)}" style="width:100%">
+   <label class="lb">Perfil</label><select id="cvPap" style="width:100%"><option value="comercial">Representante</option><option value="admin">Administrador</option></select>
+   <div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="cvOk">Criar login</button></div>`);
+  $('#cvOk').onclick = async () => { const nome = $('#cvNome').value.trim(), email = $('#cvMail').value.trim(), senha = $('#cvSenha').value.trim(), papel = $('#cvPap').value; $('#cvOk').disabled = true;
+    try { const r = await db.bling('convidar', { nome, email, senha, papel }); if (r?.erro) throw new Error(r.erro);
+      const msg = `Olá, ${nome.split(' ')[0]}! Seu acesso ao app da Jaeger's Doces:\n${location.origin}\nE-mail: ${email}\nSenha: ${senha}\n\nNo iPhone: abra no Safari → Compartilhar → Adicionar à Tela de Início.`;
+      modal(`<h3 style="margin-top:0">Login criado ✓</h3><p style="white-space:pre-line">${esc(msg)}</p><div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" id="cvCop">📋 Copiar mensagem</button><button class="btn pri" onclick="fecharModal()">Pronto</button></div>`);
+      $('#cvCop').onclick = () => copiarTexto(msg); db.auditar('Pessoa convidada', nome, { email, papel }); TM.cache = {}; telaTime();
+    } catch (e) { $('#cvOk').disabled = false; erro(/não autorizado|acesso não inclui|desconhecida|Unknown/i.test(e.message) ? new Error('Publique a função bling-oauth nova para convidar pelo app') : e); } };
+}
+
+// ---------- detalhes de uma pessoa ----------
+async function telaPessoaTime(D, id) {
+  const mes = TM.mes, p = D.ps.find(x => x.id === id); if (!p) { TM.pessoa = null; return telaTime(); }
+  const k = numP(D, id, mes), dia = TM.dia = TM.dia || hojeISO(), pdv = pid => S.pdvs.find(x => x.id === pid);
+  // jornada do dia: primeira e última visita, intervalo médio e km entre os pontos
+  const vd = D.vis.filter(v => v.usuario_id === id && isoDe(new Date(v.em)) === dia), pd = D.peds.filter(o => o.criado_por === id && isoDe(new Date(o.criado_em)) === dia);
+  const evs = [...vd.map(v => ({ em: v.em, pdv: v.pdv_id, t: v.tipo === 'prospeccao' ? 'Prospecção' : v.tipo === 'abertura' ? 'Abertura' : 'Reposição' })), ...pd.filter(o => !vd.some(v => v.pdv_id === o.pdv_id)).map(o => ({ em: o.criado_em, pdv: o.pdv_id, t: 'Venda' }))].sort((a, b) => new Date(a.em) - new Date(b.em));
+  let kmT = 0; evs.forEach((e, i) => { if (!i) return; const a = pdv(evs[i - 1].pdv), b = pdv(e.pdv); if (a?.lat != null && b?.lat != null) kmT += km(a, b) * 1.35; });
+  const gaps = evs.slice(1).map((e, i) => (new Date(e.em) - new Date(evs[i].em)) / 6e4), hm = d => new Date(d).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  // funil do mês
+  const a0 = mesIni(mes), a1 = mesFim(mes), noM = d => { const x = new Date(d); return x >= a0 && x < a1; };
+  const prosp = new Set(D.vis.filter(v => v.usuario_id === id && v.tipo === 'prospeccao' && noM(v.em)).map(v => v.pdv_id));
+  const inter = new Set(D.etapas.filter(e => e.usuario_id === id && ['negociacao', 'avaliacao'].includes(e.para) && noM(e.em)).map(e => e.pdv_id));
+  const abM = new Set(k.ab.map(o => o.pdv_id)), recM = new Set(k.ab.filter(x => D.peds.some(o => o.pdv_id === x.pdv_id && +o.valor > 0 && new Date(o.criado_em) > new Date(x.criado_em) && new Date(o.criado_em) - new Date(x.criado_em) <= 45 * DIA)).map(o => o.pdv_id));
+  const fun = [['Prospectados', prosp.size], ['Interessados', inter.size], ['Aberturas', abM.size], ['Recompraram em 45 dias', recM.size]], fmax = Math.max(1, ...fun.map(f => f[1]));
+  // saúde da carteira
+  const cart = carteiraDe(id), h = hojeISO(), semVis = cart.filter(x => x.ultima_visita && (Date.now() - new Date(x.ultima_visita)) / DIA > 21), atras = cart.filter(x => x.proxima_reposicao && ymd(x.proxima_reposicao) < h);
+  const porEt = {}; cart.forEach(x => porEt[x.etapa] = (porEt[x.etapa] || 0) + 1);
+  // clientes perdidos: abriu há mais de 45 dias e não recomprou
+  const abTodas = D.peds.filter(o => o.criado_por === id && o.tipo === 'abertura' && Date.now() - new Date(o.criado_em) > 45 * DIA);
+  const perd = abTodas.filter(x => !D.peds.some(o => o.pdv_id === x.pdv_id && +o.valor > 0 && new Date(o.criado_em) > new Date(x.criado_em))).map(o => ({ o, p: pdv(o.pdv_id) })).filter(x => x.p);
+  // ticket e mix contra o time
+  const todos = pessoasTime(D).map(x => numP(D, x.id, mes)).filter(x => x.n), mT = todos.length ? todos.reduce((s, x) => s + x.ticket, 0) / todos.length : 0, mxs = todos.filter(x => x.mix != null), mixT = mxs.length ? mxs.reduce((s, x) => s + x.mix, 0) / mxs.length : null;
+  const ids = new Set(k.pe.map(o => o.id)), top = {}; D.itens.forEach(i => { if (ids.has(i.pedido_id)) top[i.produto_id] = (top[i.produto_id] || 0) + (+i.quantidade || 0); });
+  const topL = Object.entries(top).sort((a, b) => b[1] - a[1]).slice(0, 6), nP = pid => { const x = S.base.produtos.find(y => String(y.id) === String(pid)); return x ? nomeProd(x) : '—'; };
+  const notas = ((S.base.regras.time_notas || {})[id] || []), rotas = rotasProspDe(id).slice(0, 6);
+  $('#tmAba').innerHTML = `<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><div class="row" style="gap:8px;align-items:center"><button class="btn" id="tpVolta">← Time</button><h2 style="margin:0">${esc(p.nome)}</h2></div>
+    <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="tpRp">🗺 Rota de prospecção</button><button class="btn" id="tpTar">+ Tarefa para ${esc(p.nome.split(' ')[0])}</button></div></div>
+   <div class="kpis"><div class="kpi"><small>Faturamento</small><b>${brl(k.fat)}</b><small class="sub">${k.n} pedidos · ticket ${brl(k.ticket)}</small></div><div class="kpi"><small>Aberturas</small><b>${k.ab.length}</b><small class="sub">recompra 45d ${pctTxt(k.rec)}</small></div><div class="kpi"><small>Visitas</small><b>${k.vis}</b><small class="sub">${um(k.vDia)} por dia</small></div><div class="kpi"><small>Margem</small><b>${brl(k.margem)}</b><small class="sub">venda − custo</small></div></div>
+   <div class="pgrid">
+    <div class="panel"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">Jornada do dia</h3><input type="date" id="tpDia" value="${dia}"></div>
+     ${evs.length ? `<div class="kpis" style="margin-top:8px"><div class="kpi"><small>Início</small><b>${hm(evs[0].em)}</b></div><div class="kpi"><small>Fim</small><b>${hm(evs[evs.length - 1].em)}</b></div><div class="kpi"><small>Paradas</small><b>${evs.length}</b><small class="sub">${gaps.length ? Math.round(gaps.reduce((s, x) => s + x, 0) / gaps.length) + ' min entre elas' : ''}</small></div><div class="kpi"><small>Km aprox.</small><b>${um(kmT)}</b><small class="sub">entre os pontos</small></div></div>
+      <div class="tmLinha">${evs.map(e => `<div><small>${hm(e.em)}</small><b>${esc(pdv(e.pdv)?.nome || '—')}</b><span class="badge">${e.t}</span></div>`).join('')}</div>` : '<p class="empty">Nenhuma visita ou venda registrada neste dia.</p>'}</div>
+    <div class="panel"><h3>Funil · ${mesNome(mes)}</h3>${fun.map((f, i) => `<div class="bar"><span>${f[0]}</span><div class="tr"><div class="fl" style="width:${f[1] / fmax * 100}%;background:${CORES_P[i]}"></div></div><b>${f[1]}</b></div>`).join('')}
+     <p class="psub" style="margin-top:8px">Conversão prospecção → abertura: <b>${prosp.size ? pctTxt(abM.size / prosp.size) : '—'}</b> · abertura → recompra: <b>${abM.size ? pctTxt(recM.size / abM.size) : '—'}</b></p></div>
+    <div class="panel"><h3>Saúde da carteira</h3><div class="kpis"><div class="kpi"><small>Negócios</small><b>${cart.length}</b></div><div class="kpi"><small>Atrasados p/ repor</small><b style="${atras.length ? 'color:var(--t-bad)' : ''}">${atras.length}</b></div><div class="kpi"><small>Sem visita 21+ dias</small><b style="${semVis.length ? 'color:var(--car-d)' : ''}">${semVis.length}</b></div></div>
+     <p class="psub">${Object.entries(porEt).map(([e, n]) => `${esc(etapa(e).n)}: <b>${n}</b>`).join(' · ') || '—'}</p>
+     ${[...atras, ...semVis.filter(x => !atras.includes(x))].slice(0, 8).map(x => `<div class="row tpLnk" data-p="${x.id}" style="justify-content:space-between;cursor:pointer;padding:4px 0;border-top:1px solid var(--line)"><span>${esc(x.nome)}</span><small style="color:var(--soft)">${x.proxima_reposicao && ymd(x.proxima_reposicao) < h ? 'repor desde ' + dstr(x.proxima_reposicao) : 'última visita ' + dstr(x.ultima_visita)}</small></div>`).join('')}</div>
+    <div class="panel"><h3>Ticket e mix · ${mesNome(mes)}</h3><div class="kpis"><div class="kpi"><small>Ticket</small><b>${brl(k.ticket)}</b><small class="sub">time: ${brl(mT)}</small></div><div class="kpi"><small>Sabores por pedido</small><b>${k.mix == null ? '—' : um(k.mix)}</b><small class="sub">time: ${mixT == null ? '—' : um(mixT)}</small></div></div>
+     ${topL.length ? topL.map(([pid, q]) => `<div class="row" style="justify-content:space-between;padding:3px 0"><span>${esc(nP(pid))}</span><b>${fmt(q)} un.</b></div>`).join('') : '<p class="empty">Sem itens no mês.</p>'}</div>
+    <div class="panel"><h3>Clientes perdidos</h3><p class="psub">Abriu há mais de 45 dias e não comprou de novo.</p>${perd.length ? perd.slice(0, 15).map(x => `<div class="tpLnk" data-p="${x.p.id}" style="cursor:pointer;padding:5px 0;border-top:1px solid var(--line)"><div class="row" style="justify-content:space-between"><b>${esc(x.p.nome)}</b><small>abriu ${dstr(x.o.criado_em)} · ${brl(x.o.valor)}</small></div><small style="color:var(--soft)">${esc(etapa(x.p.etapa).n)}${x.p.ultimo_resultado ? ' · ' + esc(x.p.ultimo_resultado) : ''}${x.p.observacao ? ' · ' + esc(String(x.p.observacao).slice(0, 80)) : ''}</small></div>`).join('') : '<p class="empty">Nenhum cliente perdido. 👏</p>'}</div>
+    <div class="panel" id="tpCarro"><h3>Estoque do carro · ${dstr(dia + 'T12:00')}</h3><div class="loading">Lendo a rota…</div></div>
+    <div class="panel" id="tpAgenda"><h3>Agenda · próximos 7 dias</h3><div class="loading">Carregando…</div></div>
+    <div class="panel"><h3>Conversas 1:1</h3><div class="row" style="gap:6px;flex-wrap:wrap"><select id="tnTipo"><option>Conversa</option><option>Combinado</option><option>Melhorar</option><option>Elogio</option></select><input id="tnTxt" placeholder="O que foi falado ou combinado" style="flex:1;min-width:180px"><button class="btn pri" id="tnAdd">Salvar</button></div>
+     <div style="margin-top:8px">${notas.length ? notas.slice(0, 30).map((n, i) => `<div class="tnIt"><span class="badge tn-${semAcento(n.tipo).toLowerCase()}">${esc(n.tipo)}</span> <small style="color:var(--mute)">${dstr(n.em)} · ${esc(nomeDe(n.por).split(' ')[0])}</small><button class="mini tnDel" data-i="${i}" title="Apagar">✕</button><div>${esc(n.texto)}</div></div>`).join('') : '<p class="empty">Nenhuma anotação ainda.</p>'}</div></div>
+    <div class="panel"><h3>Rotas de prospecção</h3>${rotas.length ? rotas.map(r => `<div class="row" style="justify-content:space-between;padding:5px 0;border-top:1px solid var(--line);gap:6px;flex-wrap:wrap"><span><b>${esc(r.titulo)}</b> <small style="color:var(--soft)">${dstr(r.data + 'T12:00')} · ${r.paradas.length} paradas · ${r.paradas.filter((_, i) => feitoProsp(r.id, i)).length} feitas</small></span><span class="row" style="gap:4px"><button class="mini rpVer" data-r="${r.id}">Ver</button><button class="mini rpDel" data-r="${r.id}">Apagar</button></span></div>`).join('') : '<p class="empty">Nenhuma rota mandada ainda.</p>'}</div>
+   </div>`;
+  $('#tpVolta').onclick = () => { TM.pessoa = null; telaTime(); }; $('#tpDia').onchange = e => { TM.dia = e.target.value; telaTime(); };
+  $('#tpRp').onclick = () => modalRotaProsp(id, () => telaTime()); $('#tpTar').onclick = () => modalTarefa({ dono: id, data: hojeISO() }, () => telaTime());
+  document.querySelectorAll('.tpLnk').forEach(x => x.onclick = () => abrirPerfil(x.dataset.p));
+  ligarRotaProsp($('#tmAba'), () => { });
+  document.querySelectorAll('.rpDel').forEach(b => b.onclick = async () => { if (!confirm('Apagar esta rota de prospecção?')) return; const t = (S.base.regras.rotas_prosp || []).filter(r => r.id !== b.dataset.r); try { await db.salvarRegra('rotas_prosp', t); S.base.regras.rotas_prosp = t; telaTime(); } catch (e) { erro(e); } });
+  const salvaN = async t => { const all = JSON.parse(JSON.stringify(S.base.regras.time_notas || {})); all[id] = t; try { await db.salvarRegra('time_notas', all); S.base.regras.time_notas = all; telaTime(); } catch (e) { erro(e); } };
+  $('#tnAdd').onclick = () => { const tx = $('#tnTxt').value.trim(); if (!tx) return toast('Escreva a anotação'); salvaN([{ em: new Date().toISOString(), tipo: $('#tnTipo').value, texto: tx, por: S.eu.id }, ...notas].slice(0, 200)); };
+  document.querySelectorAll('.tnDel').forEach(b => b.onclick = () => { if (confirm('Apagar esta anotação?')) salvaN(notas.filter((_, i) => i !== +b.dataset.i)); });
+  // estoque do carro: carga da rota do dia menos o que saiu (vendas, bonificação e consignado deixado)
+  (async () => { let r = null; try { r = await db.rotaDe(dia, id); } catch (e) { }
+    const el = $('#tpCarro'); if (!el) return; const carga = r?.carga || null, saiu = {}, pids = new Set(pd.map(o => o.id));
+    D.itens.filter(i => pids.has(i.pedido_id)).forEach(i => saiu[i.produto_id] = (saiu[i.produto_id] || 0) + (+i.quantidade || 0) + (+i.bonificado || 0));
+    if (!carga || !Object.keys(carga).length) { el.innerHTML = `<h3>Estoque do carro · ${dstr(dia + 'T12:00')}</h3><p class="empty">${r ? 'A rota do dia não tem carga salva (está usando a sugestão).' : 'Sem rota salva neste dia.'}</p>${Object.keys(saiu).length ? `<p class="psub">Saiu hoje: ${Object.entries(saiu).map(([pid, q]) => `${esc(nP(pid))} ${fmt(q)}`).join(' · ')}</p>` : ''}`; return; }
+    const ls = [...new Set([...Object.keys(carga), ...Object.keys(saiu)])];
+    el.innerHTML = `<h3>Estoque do carro · ${dstr(dia + 'T12:00')}</h3><table class="dped sem-cartao"><tr><th>Produto</th><th style="text-align:right">Carga</th><th style="text-align:right">Saiu</th><th style="text-align:right">Devolver</th></tr>${ls.map(pid => { const c = +carga[pid] || 0, s = saiu[pid] || 0; return `<tr><td>${esc(nP(pid))}</td><td style="text-align:right">${fmt(c)}</td><td style="text-align:right">${fmt(s)}</td><td style="text-align:right;${c - s < 0 ? 'color:var(--t-bad)' : ''}"><b>${fmt(c - s)}</b></td></tr>`; }).join('')}</table><small style="color:var(--mute)">Consignado deixado no dia não entra em "Saiu".</small>`; })();
+  (async () => { let ts = []; try { ts = await db.listarTarefas(id, hojeISO(), isoDe(new Date(Date.now() + 7 * DIA))); } catch (e) { }
+    const el = $('#tpAgenda'); if (!el) return;
+    el.innerHTML = `<h3>Agenda · próximos 7 dias</h3>${ts.length ? ts.map(t => `<div class="row" style="justify-content:space-between;padding:4px 0;border-top:1px solid var(--line);${t.concluida ? 'opacity:.5' : ''}"><span>${t.concluida ? '✓ ' : ''}<b>${esc(t.titulo)}</b></span><small style="color:var(--soft)">${dstr(t.data + 'T12:00')}${t.hora ? ' ' + String(t.hora).slice(0, 5) : ''}</small></div>`).join('') : '<p class="empty">Nada marcado.</p>'}`; })();
+}
+
+// ---------- comissões: regras por pessoa, extrato pedido a pedido, pago no mês, custo e resultado ----------
+function tmComissoes(D, mes) {
+  const ps = pessoasTime(D), noM = o => { const x = new Date(o.criado_em); return x >= mesIni(mes) && x < mesFim(mes); }, pM = D.peds.filter(noM), CP = S.base.regras.comissoes_pagas || {}, CR = S.base.regras.custos_rep || {};
+  const blocos = ps.map(p => { const k = numP(D, p.id, mes), c = comissaoCalc(p.id, pM, mes), pg = CP[p.id + '|' + mes], cr = CR[p.id] || {}, custo = (+cr.salario || 0) + (+cr.ajuda || 0) + (+cr.combustivel || 0), res = k.margem - c.tot - custo;
+    return `<div class="panel"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h3 style="margin:0">${esc(p.nome)}</h3>
+      <div class="row" style="gap:8px;align-items:center">${pg ? `<span class="badge" style="background:var(--t-ok);color:#fff">Pago em ${dstr(pg.em)} · ${brl(pg.valor)}</span><button class="mini cmDesp" data-id="${p.id}">desfazer</button>` : `<button class="btn pri cmPaga" data-id="${p.id}" data-v="${c.tot.toFixed(2)}" ${c.tot > 0 ? '' : 'disabled'}>Marcar ${mesNome(mes, true)} como pago</button>`}</div></div>
+     <div class="kpis"><div class="kpi"><small>Comissão do mês</small><b>${brl(c.tot)}</b><small class="sub">${c.bonus ? 'com bônus de ' + brl(c.bonus) : c.meta ? 'meta ' + brl(c.meta) + ' (sem bônus ainda)' : 'sem meta de faturamento'}</small></div><div class="kpi"><small>A liberar</small><b>${brl(c.pend)}</b><small class="sub">${c.c.so_recebido ? 'vendas ainda não recebidas' : '—'}</small></div><div class="kpi"><small>Margem gerada</small><b>${brl(k.margem)}</b></div><div class="kpi"><small>Resultado</small><b style="color:${res < 0 ? 'var(--t-bad)' : 'var(--t-ok)'}">${brl(res)}</b><small class="sub">margem − comissão − custos</small></div></div>
+     <div class="tmG"><label class="lb">% sobre reposição<input type="number" step="0.1" min="0" class="cmCfg" data-id="${p.id}" data-c="pct" value="${c.c.pct ?? ''}" placeholder="0"></label>
+      <label class="lb">% sobre abertura<input type="number" step="0.1" min="0" class="cmCfg" data-id="${p.id}" data-c="pct_ab" value="${c.c.pct_ab ?? ''}" placeholder="igual"></label>
+      <label class="lb">R$ por abertura<input type="number" step="1" min="0" class="cmCfg" data-id="${p.id}" data-c="novo" value="${c.c.novo ?? ''}" placeholder="0"></label>
+      <label class="lb">Bônus ao bater a meta (R$)<input type="number" step="10" min="0" class="cmCfg" data-id="${p.id}" data-c="bonus_meta" value="${c.c.bonus_meta ?? ''}" placeholder="0"></label>
+      <label class="lb" style="display:flex;gap:6px;align-items:center"><input type="checkbox" class="cmRec" data-id="${p.id}" ${c.c.so_recebido ? 'checked' : ''} style="width:auto"> Só conta venda recebida</label></div>
+     <div class="tmG"><label class="lb">Salário/fixo do mês (R$)<input type="number" step="10" min="0" class="crCfg" data-id="${p.id}" data-c="salario" value="${cr.salario ?? ''}" placeholder="0"></label>
+      <label class="lb">Ajuda de custo (R$)<input type="number" step="10" min="0" class="crCfg" data-id="${p.id}" data-c="ajuda" value="${cr.ajuda ?? ''}" placeholder="0"></label>
+      <label class="lb">Combustível do mês (R$)<input type="number" step="10" min="0" class="crCfg" data-id="${p.id}" data-c="combustivel" value="${cr.combustivel ?? ''}" placeholder="0"></label></div>
+     <details style="margin-top:10px"><summary>Extrato · ${c.linhas.length} pedido${c.linhas.length === 1 ? '' : 's'}</summary><div style="overflow-x:auto"><table class="dped sem-cartao"><tr><th>Data</th><th>Cliente</th><th>Tipo</th><th style="text-align:right">Venda</th><th style="text-align:right">%</th><th>Recebido</th><th style="text-align:right">Comissão</th></tr>
+      ${c.linhas.map(x => `<tr style="${x.conta ? '' : 'opacity:.55'}"><td>${dstr(x.o.criado_em)}</td><td>${esc(S.pdvs.find(y => y.id === x.o.pdv_id)?.nome || '—')}</td><td>${x.ab ? 'Abertura' : 'Reposição'}</td><td style="text-align:right">${brl(x.o.valor)}</td><td style="text-align:right">${um(x.pct)}%</td><td>${x.rec ? '✓' : 'a receber'}</td><td style="text-align:right"><b>${brl(x.conta ? x.v : x.bruto)}</b>${x.conta ? '' : '<br><small>a liberar</small>'}</td></tr>`).join('')}
+      ${c.bonus ? `<tr><td colspan="6"><b>Bônus por bater a meta</b></td><td style="text-align:right"><b>${brl(c.bonus)}</b></td></tr>` : ''}</table></div></details></div>`; }).join('');
+  $('#tmAba').innerHTML = `<div class="panel"><p class="psub" style="margin:0">Abertura = pedido do tipo abertura (cliente novo). "Só conta venda recebida": a comissão do pedido entra quando ele for marcado como pago ou se foi à vista (dinheiro, Pix, cartão). A meta de faturamento vem de Pessoas.</p></div>${blocos}`;
+  const salvaR = async (k, v, msg) => { try { await db.salvarRegra(k, v); S.base.regras[k] = v; toast(msg); telaTime(); } catch (e) { erro(e); } };
+  document.querySelectorAll('.cmCfg').forEach(i => i.onchange = () => { const t = JSON.parse(JSON.stringify(S.base.regras.comissoes || {})), id = i.dataset.id; t[id] = { ...(t[id] || {}), [i.dataset.c]: i.value === '' ? null : +i.value }; salvaR('comissoes', t, 'Comissão salva'); });
+  document.querySelectorAll('.cmRec').forEach(i => i.onchange = () => { const t = JSON.parse(JSON.stringify(S.base.regras.comissoes || {})), id = i.dataset.id; t[id] = { ...(t[id] || {}), so_recebido: i.checked }; salvaR('comissoes', t, 'Regra salva'); });
+  document.querySelectorAll('.crCfg').forEach(i => i.onchange = () => { const t = JSON.parse(JSON.stringify(S.base.regras.custos_rep || {})), id = i.dataset.id; t[id] = { ...(t[id] || {}), [i.dataset.c]: i.value === '' ? null : +i.value }; salvaR('custos_rep', t, 'Custo salvo'); });
+  document.querySelectorAll('.cmPaga').forEach(b => b.onclick = () => { const v = +b.dataset.v, id = b.dataset.id; if (!confirm(`Marcar a comissão de ${nomeDe(id)} de ${mesNome(mes)} (${brl(v)}) como paga?`)) return;
+    const t = { ...(S.base.regras.comissoes_pagas || {}), [id + '|' + mes]: { em: new Date().toISOString(), valor: v, por: S.eu.id } }; db.auditar('Comissão paga', nomeDe(id), { mes, valor: v }); salvaR('comissoes_pagas', t, 'Comissão marcada como paga'); });
+  document.querySelectorAll('.cmDesp').forEach(b => b.onclick = () => { if (!confirm('Desfazer o pagamento marcado?')) return; const t = { ...(S.base.regras.comissoes_pagas || {}) }; delete t[b.dataset.id + '|' + mes]; salvaR('comissoes_pagas', t, 'Desfeito'); });
+}
+// ---------- regras e limites: preço mínimo, desconto máximo, limites do mês, telas e ações ----------
+function tmRegras(D) {
+  const ps = D.ps.filter(p => !(p.papel === 'admin' || (!S.temAdmin && /^(gustavo|mois)/i.test(semAcento(p.nome || ''))))), A = S.base.regras.acessos || {}, prods = S.base.produtos.filter(x => x.ativo !== false), PM = S.base.regras.precos_min || {};
+  const abaOn = (cfg, k) => k in (cfg.abas || {}) ? !!cfg.abas[k] : !BLOQ_REP.has(k);
+  $('#tmAba').innerHTML = `
+   <div class="panel"><h3>Aprovações pelo WhatsApp</h3><p class="psub">Quando um representante pedir aprovação de preço, abre uma mensagem pronta para este número.</p><input id="rgWhats" value="${esc(A._cfg?.whats || '')}" placeholder="(51) 9 9999-9999" style="width:220px"></div>
+   ${ps.length ? ps.map(p => { const c = A[p.id] || {}, L = c.lim || {}, ac = c.acoes || {};
+    return `<div class="panel"><h3>${esc(p.nome)} <small style="color:var(--soft);font-weight:400">representante</small></h3>
+     <div class="tmG"><label class="lb">Desconto máximo sobre a tabela (%)<input type="number" step="1" min="0" max="100" class="rgN" data-id="${p.id}" data-k="desc_max" value="${c.desc_max ?? ''}" placeholder="sem limite"></label>
+      <label class="lb">Bonificação por mês (un.)<input type="number" step="1" min="0" class="rgL" data-id="${p.id}" data-k="bon_mes" value="${L.bon_mes ?? ''}" placeholder="sem limite"></label>
+      <label class="lb">Consignado por mês (un.)<input type="number" step="1" min="0" class="rgL" data-id="${p.id}" data-k="cons_mes" value="${L.cons_mes ?? ''}" placeholder="sem limite"></label>
+      <label class="lb">WhatsApp dele<input class="rgN" data-id="${p.id}" data-k="fone" value="${esc(c.fone || '')}" placeholder="para avisar rotas"></label></div>
+     <p class="psub" style="margin:12px 0 4px"><b>Pode</b></p><div class="rgChk">${ACOES_REP.map(([k, n]) => `<label><input type="checkbox" class="rgA" data-id="${p.id}" data-k="${k}" ${ac[k] !== false ? 'checked' : ''}> ${n}</label>`).join('')}</div>
+     <p class="psub" style="margin:12px 0 4px"><b>Telas</b> <small>(Financeiro, Regras e metas e Time nunca abrem para representante)</small></p><div class="rgChk">${ABAS_LIBERAVEIS.map(k => `<label><input type="checkbox" class="rgT" data-id="${p.id}" data-k="${k}" ${abaOn(c, k) ? 'checked' : ''}> ${esc(nomeAba(k))}</label>`).join('')}</div></div>`; }).join('') : '<div class="panel"><p class="empty">Nenhum representante no time.</p></div>'}
+   <div class="panel"><h3>Preço mínimo por produto</h3><p class="psub">Vale para todo mundo. Representante abaixo do mínimo (ou do desconto máximo dele) precisa de aprovação; administrador recebe um aviso e confirma.</p>
+    <div style="overflow-x:auto"><table class="dped sem-cartao"><tr><th>Produto</th><th style="text-align:right">Tabela</th><th style="text-align:right">Custo</th><th style="text-align:right">Mínimo (R$)</th></tr>
+    ${prods.map(x => `<tr><td>${esc(nomeProd(x))}</td><td style="text-align:right">${brl(+x.preco)}</td><td style="text-align:right">${brl(+x.custo)}</td><td style="text-align:right"><input type="number" step="0.01" min="0" class="tmPm" data-p="${x.id}" value="${PM[x.id] ?? ''}" placeholder="—" style="width:90px;text-align:right"></td></tr>`).join('')}</table></div></div>`;
+  const salvaA = async (f, msg) => { const t = JSON.parse(JSON.stringify(S.base.regras.acessos || {})); f(t); try { await db.salvarRegra('acessos', t); S.base.regras.acessos = t; toast(msg); } catch (e) { erro(e); } };
+  $('#rgWhats').onchange = e => salvaA(t => { t._cfg = { ...(t._cfg || {}), whats: e.target.value.trim() }; }, 'WhatsApp salvo');
+  document.querySelectorAll('.rgN').forEach(i => i.onchange = () => salvaA(t => { const c = t[i.dataset.id] = t[i.dataset.id] || {}; c[i.dataset.k] = i.dataset.k === 'fone' ? i.value.trim() : i.value === '' ? null : +i.value; }, 'Salvo'));
+  document.querySelectorAll('.rgL').forEach(i => i.onchange = () => salvaA(t => { const c = t[i.dataset.id] = t[i.dataset.id] || {}; c.lim = { ...(c.lim || {}), [i.dataset.k]: i.value === '' ? null : +i.value }; }, 'Limite salvo'));
+  document.querySelectorAll('.rgA').forEach(i => i.onchange = () => salvaA(t => { const c = t[i.dataset.id] = t[i.dataset.id] || {}; c.acoes = { ...(c.acoes || {}), [i.dataset.k]: i.checked }; }, 'Permissão salva'));
+  document.querySelectorAll('.rgT').forEach(i => i.onchange = () => salvaA(t => { const c = t[i.dataset.id] = t[i.dataset.id] || {}; c.abas = { ...(c.abas || {}), [i.dataset.k]: i.checked }; }, 'Tela salva: vale na próxima vez que ele abrir o app'));
+  document.querySelectorAll('.tmPm').forEach(i => i.onchange = async () => { const t = { ...(S.base.regras.precos_min || {}) }; if (i.value === '' || !(+i.value > 0)) delete t[i.dataset.p]; else t[i.dataset.p] = +(+i.value).toFixed(2); try { await db.salvarRegra('precos_min', t); S.base.regras.precos_min = t; toast('Preço mínimo salvo'); } catch (e) { erro(e); } });
+}
+// ---------- aprovações de preço ----------
+async function tmAprovacoes() {
+  $('#tmAba').innerHTML = '<div class="loading">Carregando…</div>';
+  let ls = []; try { ls = await db.aprovacoes(); } catch (e) { $('#tmAba').innerHTML = '<div class="panel"><p class="empty">Rode o 038_acessos.sql no Supabase para usar aprovações.</p></div>'; return; }
+  const pend = ls.filter(a => a.status === 'pendente'), resto = ls.filter(a => a.status !== 'pendente'), ST = { aprovado: ['Aprovado', 'var(--t-ok)'], recusado: ['Recusado', 'var(--t-bad)'], usado: ['Aprovado e usado', 'var(--soft)'] };
+  const it = a => (a.itens || []).map(x => `${esc(x.nome)}: <b>${brl(x.preco)}</b> <small>(mín. ${brl(x.min)})</small>`).join('<br>');
+  $('#tmAba').innerHTML = `<div class="panel"><h3>Pendentes</h3>${pend.length ? pend.map(a => `<div class="apIt"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><b>${esc(nomeDe(a.pedinte))} · ${esc(S.pdvs.find(p => p.id === a.pdv_id)?.nome || '—')}</b><small style="color:var(--mute)">${dstr(a.criado_em)} ${new Date(a.criado_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</small></div>
+     <div>${it(a)}</div>${a.motivo ? `<small style="color:var(--soft)">Motivo: ${esc(a.motivo)}</small>` : ''}<div class="row" style="gap:6px;margin-top:8px"><button class="btn pri apSim" data-id="${a.id}">✓ Aprovar</button><button class="btn apNao" data-id="${a.id}" style="color:var(--t-bad)">Recusar</button></div></div>`).join('') : '<p class="empty">Nenhum pedido de aprovação esperando.</p>'}</div>
+   <div class="panel"><h3>Já decididas</h3>${resto.length ? `<table class="dped sem-cartao"><tr><th>Quando</th><th>Quem</th><th>Cliente</th><th>Itens</th><th>Decisão</th></tr>${resto.slice(0, 60).map(a => `<tr><td>${dstr(a.criado_em)}</td><td>${esc(nomeDe(a.pedinte))}</td><td>${esc(S.pdvs.find(p => p.id === a.pdv_id)?.nome || '—')}</td><td><small>${it(a)}</small></td><td><b style="color:${ST[a.status]?.[1]}">${ST[a.status]?.[0] || a.status}</b>${a.obs ? `<br><small>${esc(a.obs)}</small>` : ''}</td></tr>`).join('')}</table>` : '<p class="empty">Nada ainda.</p>'}</div>`;
+  const decide = async (id, st) => { const a = ls.find(x => x.id === id), obs = st === 'recusado' ? (prompt('Motivo da recusa (opcional):') || null) : null;
+    try { await db.decidirAprovacao(id, { status: st, decidido_por: S.eu.id, decidido_em: new Date().toISOString(), obs }); db.auditar(st === 'aprovado' ? 'Preço aprovado' : 'Preço recusado', S.pdvs.find(p => p.id === a.pdv_id)?.nome || '', { itens: a.itens, para: nomeDe(a.pedinte) });
+      const f = soDig(cfgAcesso(a.pedinte).fone || ''); toast(st === 'aprovado' ? 'Aprovado: ele já pode lançar' : 'Recusado');
+      if (f.length >= 10 && confirm('Avisar pelo WhatsApp?')) window.open(`https://wa.me/${f.length <= 11 ? '55' + f : f}?text=${encodeURIComponent(st === 'aprovado' ? `Preço aprovado para ${S.pdvs.find(p => p.id === a.pdv_id)?.nome || 'o cliente'}. Pode lançar a venda (vale por 2 dias).` : `Preço não aprovado para ${S.pdvs.find(p => p.id === a.pdv_id)?.nome || 'o cliente'}.${obs ? ' ' + obs : ''}`)}`, '_blank');
+      telaTime(); } catch (e) { erro(e); } };
+  document.querySelectorAll('.apSim').forEach(b => b.onclick = () => decide(b.dataset.id, 'aprovado'));
+  document.querySelectorAll('.apNao').forEach(b => b.onclick = () => decide(b.dataset.id, 'recusado'));
+}
+// ---------- histórico de ações ----------
+async function tmHistorico() {
+  $('#tmAba').innerHTML = '<div class="loading">Carregando…</div>';
+  let ls = []; try { ls = await db.historicoAcoes(400); } catch (e) { $('#tmAba').innerHTML = '<div class="panel"><p class="empty">Rode o 038_acessos.sql no Supabase para ligar o histórico.</p></div>'; return; }
+  const det = d => !d ? '' : Object.entries(d).filter(([k, v]) => v != null && typeof v !== 'object').map(([k, v]) => `${k}: ${v}`).join(' · ');
+  const desenha = q => { const f = ls.filter(x => !q || semAcento(`${x.acao} ${x.alvo || ''} ${nomeDe(x.quem)}`.toLowerCase()).includes(q));
+    $('#hsL').innerHTML = f.length ? `<table class="dped sem-cartao"><tr><th>Quando</th><th>Quem</th><th>O quê</th><th>Onde</th><th>Detalhe</th></tr>${f.map(x => `<tr><td><small>${dstr(x.em)} ${new Date(x.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</small></td><td>${esc(nomeDe(x.quem).split(' ')[0])}</td><td><b>${esc(x.acao)}</b></td><td>${esc(x.alvo || '')}</td><td><small>${esc(det(x.detalhe))}</small></td></tr>`).join('')}</table>` : '<p class="empty">Nada encontrado.</p>'; };
+  $('#tmAba').innerHTML = `<div class="panel"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h3 style="margin:0">Histórico de ações</h3><input id="hsQ" placeholder="Buscar pessoa, cliente ou ação…" style="width:260px"></div><p class="psub">Pedido excluído, preço do cliente alterado, carteira passada, perfil e acesso, comissão paga, aprovações, rotas e configurações.</p><div id="hsL" style="overflow-x:auto"></div></div>`;
+  desenha(''); $('#hsQ').oninput = e => desenha(semAcento(e.target.value.toLowerCase()));
+}
+
+// ---------- Meu desempenho (cada pessoa vê o dela) ----------
+async function telaMeu() {
+  const eu = S.eu.id, mes = mesKey(new Date()), h = hojeISO();
+  $('#main').innerHTML = '<section class="view on"><div class="dash pnl"><div class="loading">Calculando o seu mês…</div></div></section>';
+  let N, rk = [], tar = []; try { [N, rk, tar] = await Promise.all([db.numerosTime(mesIni(mesSoma(mes, -2)).toISOString(), new Date(Date.now() + DIA).toISOString(), true), db.rankingPeriodo(mesIni(mes).toISOString(), mesFim(mes).toISOString()).catch(() => []), db.listarTarefas(eu, h, h).catch(() => [])]); } catch (e) { return erro(e); }
+  const D = { ...N, ps: S.perfisTime || [] }, k = numP(D, eu, mes), c = comissaoCalc(eu, N.peds.filter(o => new Date(o.criado_em) >= mesIni(mes)), mes), t = (S.base.regras.time || {})[eu] || {}, mf = metasV2().meses[mes]?.[eu]?.fat;
+  const falta = mf ? Math.max(0, mf - k.fat) : null, restam = Math.max(1, k.du.length - k.du.filter(d => d < h).length), rkO = [...rk].sort((a, b) => +b.fat - +a.fat), pos = rkO.findIndex(x => x.pessoa === eu);
+  const meus = ehRep() ? pdvsVisiveis() : carteiraDe(eu), repor = meus.filter(p => p.proxima_reposicao && ymd(p.proxima_reposicao) <= h && repoe(p)).sort((a, b) => ymd(a.proxima_reposicao).localeCompare(ymd(b.proxima_reposicao)));
+  const reat = meus.filter(p => REATIVAR.includes(p.etapa)).sort((a, b) => (a.prioridade_reativacao || 'z').localeCompare(b.prioridade_reativacao || 'z')).slice(0, 8);
+  const rotas = rotasProspDe(eu).filter(r => r.data >= isoDe(new Date(Date.now() - 2 * DIA))).sort((a, b) => a.data.localeCompare(b.data)), pg = (S.base.regras.comissoes_pagas || {})[eu + '|' + mes];
+  const lin = (p, sub) => `<div class="row mLnk" data-p="${p.id}" style="justify-content:space-between;cursor:pointer;padding:6px 0;border-top:1px solid var(--line)"><b>${esc(p.nome)}</b><small style="color:var(--soft)">${sub}</small></div>`;
+  $('#main').innerHTML = `<section class="view on"><div class="dash pnl">
+   <div class="pfiltros"><div><h2>Olá, ${esc(S.eu.nome.split(' ')[0])}!</h2><small>${mesNome(mes)} · ${k.pass} de ${k.du.length} dias úteis</small></div></div>
+   ${rotas.map(r => blocoRotaProsp(r, true)).join('')}
+   <div class="kpis"><div class="kpi"><small>Faturamento</small><b>${brl(k.fat)}</b><small class="sub">${mf ? `meta ${brl(mf)}` : 'sem meta'}</small></div>
+    <div class="kpi"><small>Falta para a meta</small><b>${falta == null ? '—' : falta ? brl(falta) : '✓ batida'}</b><small class="sub">${falta ? brl(falta / restam) + ' por dia útil' : ''}</small></div>
+    <div class="kpi"><small>Comissão</small><b>${brl(c.tot)}</b><small class="sub">${pg ? 'paga em ' + dstr(pg.em) : c.pend ? brl(c.pend) + ' a liberar' : 'acumulada no mês'}</small></div>
+    <div class="kpi"><small>Ranking</small><b>${pos >= 0 ? (['🥇', '🥈', '🥉'][pos] || pos + 1 + 'º') : '—'}</b><small class="sub">${rkO.length ? 'de ' + rkO.length + ' no time' : ''}</small></div></div>
+   <div class="panel">${barraMeta(k.fat, mf, `Faturamento ${brl(k.fat)} de ${mf ? brl(mf) : '—'}`)}${barraMeta(k.vDia, t.visitas_dia, `Visitas por dia ${um(k.vDia)} de ${t.visitas_dia || '—'}`)}${barraMeta(k.abSem, t.aberturas_semana, `Aberturas por semana ${um(k.abSem)} de ${t.aberturas_semana || '—'}`)}
+    <div class="kpis" style="margin-top:10px"><div class="kpi"><small>Pedidos</small><b>${k.n}</b><small class="sub">ticket ${brl(k.ticket)}</small></div><div class="kpi"><small>Aberturas</small><b>${k.ab.length}</b><small class="sub">recompra 45d ${pctTxt(k.rec)}</small></div><div class="kpi"><small>Visitas</small><b>${k.vis}</b><small class="sub">${k.prosp} de prospecção</small></div></div></div>
+   <h3 style="margin:18px 0 6px">Hoje vale a pena</h3>
+   <div class="pgrid"><div class="panel"><h3>Repor (${repor.length})</h3>${repor.length ? repor.slice(0, 12).map(p => lin(p, ymd(p.proxima_reposicao) < h ? 'atrasado desde ' + dstr(p.proxima_reposicao) : 'hoje')).join('') : '<p class="empty">Ninguém para repor hoje.</p>'}</div>
+    <div class="panel"><h3>Reativar</h3>${reat.length ? reat.map(p => lin(p, esc(etapa(p.etapa).n) + (p.prioridade_reativacao ? ' · prioridade ' + esc(p.prioridade_reativacao) : ''))).join('') : '<p class="empty">Nenhum cliente para reativar.</p>'}</div>
+    <div class="panel"><h3>Tarefas de hoje (${tar.filter(x => !x.concluida).length})</h3>${tar.length ? tar.map(x => `<div class="row" style="justify-content:space-between;padding:6px 0;border-top:1px solid var(--line);${x.concluida ? 'opacity:.5' : ''}"><span>${x.concluida ? '✓ ' : ''}${esc(x.titulo)}</span><small>${x.hora ? String(x.hora).slice(0, 5) : ''}</small></div>`).join('') : '<p class="empty">Nada marcado para hoje.</p>'}<div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn" id="mTar">Abrir Tarefas</button></div></div></div>
+  </div></section>`;
+  document.querySelectorAll('.mLnk').forEach(x => x.onclick = () => abrirPerfil(x.dataset.p)); $('#mTar').onclick = () => irPara('tarefas');
+  ligarRotaProsp($('#main'), () => { });
+}
+
 async function telaComissoes() {
   const F = S.cmF = S.cmF || aplicarPer({ per: 'mes', base: 'fat' });
   $('#main').innerHTML = '<section class="view on"><div class="dash pnl"><div class="loading">Calculando as comissões…</div></div></section>';
@@ -5892,6 +6227,7 @@ function ligarFinPedido(o, p) {
       else { const a = document.createElement('a'); a.href = URL.createObjectURL(arq); a.download = r.nome; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); toast('PDF da nota baixado: anexe na conversa do WhatsApp'); window.open(link.replace(/text=[^&]*/, 'text=' + encodeURIComponent(txt)), '_blank'); }
     } catch (er) { toast('Não consegui o PDF (' + msgBling(er) + '): mandando o link da nota'); window.open(link, '_blank'); }
     b.disabled = false; b.textContent = '📲 Enviar NF por WhatsApp'; };
+  if (!pode('nfe')) $('#vpNfe')?.remove(); if (!pode('excluir')) { $('#vpExc')?.remove(); $('#vpRef')?.remove(); }
   if ($('#vpNfe')) $('#vpNfe').onclick = async () => { const n = pedFin(o.id).nfe, reusa = n && !nfeOk(n) ? n.id : null;
     modal('<div class="loading">Buscando o número da próxima nota…</div>');
     let px = null; try { px = await db.bling('nfe_proximo', n?.serie != null ? { serie: n.serie } : {}); } catch (e) { }

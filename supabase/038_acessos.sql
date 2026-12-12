@@ -49,12 +49,86 @@ update pdvs p set responsavel = x.criado_por
  where p.id = x.pdv_id and p.responsavel is null;
 
 -- ---------- regras protegidas ----------
+-- ocultas: o representante nem lê · protegidas: só administrador altera
 create or replace function regra_oculta(k text) returns boolean language sql immutable as $$
-  select k = any (array['tributos','fin_premissas','fin_classes','fin_classe_cat','comissoes','custos_producao','pc_pagos','pc_recebidos','time'])
+  select k = any (array['tributos','fin_premissas','fin_classes','fin_classe_cat','custos_producao','pc_pagos','pc_recebidos','time_notas','custos_rep'])
       or k like 'cx\_%' $$;
 create or replace function regra_protegida(k text) returns boolean language sql immutable as $$
   select regra_oculta(k) or k = any (array['acessos','precos_min','metas','metas_v2','bling','fin_portadores','cadencia_padrao','avaliacao',
-    'meta_troca_pct','prod_validade_dias','producoes','lote_conferencia','conferencias','bling_deposito_venda','frete_cfg','frete_contas']) $$;
+    'meta_troca_pct','prod_validade_dias','producoes','lote_conferencia','conferencias','bling_deposito_venda','frete_cfg','frete_contas',
+    'comissoes','comissoes_pagas','time','rotas_prosp']) $$;
+
+-- ---------- aprovação de preço abaixo do mínimo ----------
+create table if not exists aprovacoes (
+  id uuid primary key default gen_random_uuid(),
+  pedinte uuid references perfis(id) default auth.uid(),
+  pdv_id uuid references pdvs(id) on delete cascade,
+  itens jsonb not null,                       -- [{pid, nome, preco, min}]
+  motivo text,
+  status text not null default 'pendente',    -- pendente · aprovado · recusado · usado
+  decidido_por uuid references perfis(id),
+  decidido_em timestamptz,
+  obs text,
+  criado_em timestamptz not null default now()
+);
+alter table aprovacoes enable row level security;
+drop policy if exists "aprov ler" on aprovacoes; drop policy if exists "aprov pedir" on aprovacoes; drop policy if exists "aprov decidir" on aprovacoes;
+create policy "aprov ler" on aprovacoes for select to authenticated using (eh_admin() or pedinte = auth.uid());
+create policy "aprov pedir" on aprovacoes for insert to authenticated with check (pedinte = auth.uid() and status = 'pendente');
+create policy "aprov decidir" on aprovacoes for update to authenticated
+  using (eh_admin() or (pedinte = auth.uid() and status = 'aprovado'))
+  with check (eh_admin() or (pedinte = auth.uid() and status = 'usado'));
+
+-- ---------- histórico de ações ----------
+create table if not exists auditoria (
+  id bigserial primary key,
+  em timestamptz not null default now(),
+  quem uuid references perfis(id) default auth.uid(),
+  acao text not null,
+  alvo text,
+  detalhe jsonb
+);
+create index if not exists auditoria_em on auditoria (em desc);
+alter table auditoria enable row level security;
+drop policy if exists "audit ler" on auditoria; drop policy if exists "audit gravar" on auditoria;
+create policy "audit ler" on auditoria for select to authenticated using (eh_admin());
+create policy "audit gravar" on auditoria for insert to authenticated with check (quem = auth.uid());
+
+-- o banco registra sozinho o que é sensível
+create or replace function trg_auditoria() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if tg_table_name = 'pedidos' and tg_op = 'DELETE' then
+    insert into auditoria (quem, acao, alvo, detalhe) values (auth.uid(), 'Pedido excluído', (select nome from pdvs where id = old.pdv_id),
+      jsonb_build_object('valor', old.valor, 'tipo', old.tipo, 'criado_em', old.criado_em, 'criado_por', (select nome from perfis where id = old.criado_por)));
+    return old;
+  elsif tg_table_name = 'perfis' then
+    if new.papel is distinct from old.papel then insert into auditoria (quem, acao, alvo, detalhe) values (auth.uid(), 'Perfil alterado', new.nome, jsonb_build_object('de', old.papel, 'para', new.papel)); end if;
+    if new.ativo is distinct from old.ativo then insert into auditoria (quem, acao, alvo) values (auth.uid(), case when new.ativo then 'Pessoa ativada' else 'Pessoa desativada' end, new.nome); end if;
+  elsif tg_table_name = 'pdvs' then
+    if new.responsavel is distinct from old.responsavel then insert into auditoria (quem, acao, alvo, detalhe) values (auth.uid(), 'Carteira passada', new.nome,
+      jsonb_build_object('de', (select nome from perfis where id = old.responsavel), 'para', (select nome from perfis where id = new.responsavel))); end if;
+    if new.precos is distinct from old.precos then insert into auditoria (quem, acao, alvo, detalhe) values (auth.uid(), 'Preços do cliente alterados', new.nome, jsonb_build_object('de', old.precos, 'para', new.precos)); end if;
+  elsif tg_table_name = 'regras' and new.chave in ('precos_min','comissoes','acessos','custos_rep','comissoes_pagas') then
+    insert into auditoria (quem, acao, alvo) values (auth.uid(), 'Configuração alterada', new.chave);
+  end if;
+  return new;
+end $$;
+drop trigger if exists audit_pedidos on pedidos; create trigger audit_pedidos after delete on pedidos for each row execute function trg_auditoria();
+drop trigger if exists audit_perfis on perfis; create trigger audit_perfis after update on perfis for each row execute function trg_auditoria();
+drop trigger if exists audit_pdvs on pdvs; create trigger audit_pdvs after update on pdvs for each row when (old.responsavel is distinct from new.responsavel or old.precos is distinct from new.precos) execute function trg_auditoria();
+drop trigger if exists audit_regras on regras; create trigger audit_regras after insert or update on regras for each row execute function trg_auditoria();
+
+-- ---------- ranking (o representante vê a posição dele sem ver os pedidos dos outros) ----------
+create or replace function ranking_periodo(de timestamptz, ate timestamptz)
+returns table (pessoa uuid, nome text, fat numeric, pedidos int, aberturas int, visitas int)
+language sql stable security definer set search_path = public as $$
+  select f.id, f.nome,
+    coalesce((select sum(o.valor) from pedidos o where o.criado_por = f.id and o.criado_em >= de and o.criado_em < ate and o.valor > 0), 0),
+    (select count(*)::int from pedidos o where o.criado_por = f.id and o.criado_em >= de and o.criado_em < ate and o.valor > 0),
+    (select count(*)::int from pedidos o where o.criado_por = f.id and o.criado_em >= de and o.criado_em < ate and o.tipo = 'abertura'),
+    (select count(*)::int from visitas v where v.usuario_id = f.id and v.em >= de and v.em < ate)
+  from perfis f where f.ativo and auth.uid() is not null $$;
+grant execute on function ranking_periodo(timestamptz, timestamptz) to authenticated;
 
 -- ---------- políticas ----------
 -- perfis: todos veem; cada um cria o próprio (nunca como administrador); só administrador altera

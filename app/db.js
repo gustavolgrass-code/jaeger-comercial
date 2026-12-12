@@ -384,10 +384,28 @@ export async function atualizarPerfil(id, patch) { return ok(await sb.from('perf
 export async function pdvsComPedidoDe(uid) { return tudo(() => sb.from('pedidos').select('pdv_id').eq('criado_por', uid)); }
 export async function passarCarteira(ids, para) { for (let i = 0; i < ids.length; i += 200) ok(await sb.from('pdvs').update({ responsavel: para }).in('id', ids.slice(i, i + 200))); }
 // números do time num período: pedidos e visitas com quem fez
-export async function numerosTime(de, ate) {
-  const [peds, vis] = await Promise.all([
-    tudo(() => sb.from('pedidos').select('pdv_id, criado_em, valor, unidades, criado_por, tipo').gte('criado_em', de).lt('criado_em', ate)),
-    tudo(() => sb.from('visitas').select('pdv_id, em, tipo, usuario_id').gte('em', de).lt('em', ate)),
+export async function numerosTime(de, ate, comItens) {
+  const [peds, vis, etapas] = await Promise.all([
+    tudo(() => sb.from('pedidos').select('id, pdv_id, criado_em, valor, unidades, criado_por, tipo, condicao, pagamentos, vencimento').gte('criado_em', de).lt('criado_em', ate).order('criado_em')),
+    tudo(() => sb.from('visitas').select('id, pdv_id, em, tipo, usuario_id, resultado').gte('em', de).lt('em', ate).order('em')),
+    tudo(() => sb.from('pdv_etapas').select('pdv_id, de, para, em, usuario_id').gte('em', de).lt('em', ate)).catch(() => []),
   ]);
-  return { peds, vis };
+  let itens = [];
+  if (comItens && peds.length) { const ids = peds.map(o => o.id); for (let i = 0; i < ids.length; i += 200) itens.push(...ok(await sb.from('pedido_itens').select('pedido_id, produto_id, quantidade, preco_unit, bonificado').in('pedido_id', ids.slice(i, i + 200)))); }
+  return { peds, vis, etapas, itens };
 }
+// pedidos (leves) desde uma data, para recompra e clientes perdidos
+export async function pedidosLeves(de) { return tudo(() => sb.from('pedidos').select('id, pdv_id, criado_em, valor, criado_por, tipo').gte('criado_em', de).order('criado_em')); }
+export async function rankingPeriodo(de, ate) { return ok(await sb.rpc('ranking_periodo', { de, ate })); }
+export async function lerRegra(chave) { return ok(await sb.from('regras').select('valor').eq('chave', chave).maybeSingle())?.valor ?? null; }
+// aprovações de preço abaixo do mínimo
+export async function pedirAprovacao(obj) { return ok(await sb.from('aprovacoes').insert(obj).select().single()); }
+export async function aprovacoes(status) { let q = sb.from('aprovacoes').select('*').order('criado_em', { ascending: false }).limit(200); if (status) q = q.eq('status', status); return ok(await q); }
+export async function decidirAprovacao(id, patch) { return ok(await sb.from('aprovacoes').update(patch).eq('id', id).select().single()); }
+// histórico de ações
+export async function auditar(acao, alvo, detalhe) { try { await sb.from('auditoria').insert({ acao, alvo: alvo || null, detalhe: detalhe || null }); } catch (e) { } }
+export async function historicoAcoes(limite = 300) { return ok(await sb.from('auditoria').select('*').order('em', { ascending: false }).limit(limite)); }
+// consignado deixado por alguém desde uma data (unidades)
+export async function consignadoDe(uid, de) { const r = ok(await sb.from('visitas').select('id, pdv_id, em, contagens(reposto), pdvs(etapa)').eq('usuario_id', uid).gte('em', de)); return r.filter(v => v.pdvs?.etapa === 'consignado').reduce((a, v) => a + (v.contagens || []).reduce((b, c) => b + (+c.reposto || 0), 0), 0); }
+export async function bonificadoDe(uid, de) { const ps = ok(await sb.from('pedidos').select('id').eq('criado_por', uid).gte('criado_em', de)); if (!ps.length) return 0; const it = ok(await sb.from('pedido_itens').select('bonificado').in('pedido_id', ps.map(x => x.id))); return it.reduce((a, x) => a + (+x.bonificado || 0), 0); }
+export async function rotaDe(data, motorista) { return ok(await sb.from('rotas').select('*').eq('data', data).eq('motorista', motorista).maybeSingle()); }

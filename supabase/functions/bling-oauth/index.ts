@@ -725,6 +725,39 @@ async function enviarPedido(pedidoId: string, atualizar = false) { // atualizar:
 }
 
 // link curto do Google Maps do celular (maps.app.goo.gl): segue os redirecionamentos e devolve o link completo e as coordenadas
+// rota de prospecção: lê um link de rota do Google Maps (/maps/dir/...) e devolve as paradas com coordenadas
+async function resolverRota(url: string) {
+  if (!/^https?:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps|maps\.google\.|www\.google\.[a-z.]+\/maps|google\.[a-z.]+\/maps)/i.test(url)) throw new Error('Esse não é um link do Google Maps');
+  const ua = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36', 'Accept-Language': 'pt-BR' };
+  let u = url;
+  for (let i = 0; i < 8; i++) { const r = await fetch(u, { redirect: 'manual', headers: ua }); const loc = r.headers.get('location');
+    if (loc && r.status >= 300 && r.status < 400) { u = new URL(loc, u).toString(); const cont = u.match(/[?&]continue=([^&]+)/); if (/consent\.google/.test(u) && cont) u = decodeURIComponent(cont[1]); continue; }
+    break; }
+  const dir = u.match(/\/maps\/dir\/(.*?)(?:\/@|\/data=|\?|$)/);
+  if (!dir) { const um = await resolverLinkMaps(url); return { url: u, paradas: um.lat ? [{ nome: um.nome || 'Ponto', lat: um.lat, lng: um.lng }] : [] }; }
+  const segs = dir[1].split('/').map(x => decodeURIComponent(x.replace(/\+/g, ' ')).trim());
+  const dados = decodeURIComponent((u.match(/\/data=([^?]*)/) || [])[1] || '');
+  const pares = [...dados.matchAll(/!1d(-?\d+\.\d+)!2d(-?\d+\.\d+)/g)].map(m => ({ lng: +m[1], lat: +m[2] }));
+  const paradas: any[] = []; let k = 0;
+  for (const sg of segs) {
+    if (!sg) continue;
+    const c = sg.match(/^(-?\d+\.\d+),\s*(-?\d+\.\d+)$/);
+    if (c) { paradas.push({ nome: null, lat: +c[1], lng: +c[2] }); continue; }
+    const p = pares[k++]; paradas.push({ nome: sg.split(',')[0].trim(), endereco: sg, ...(p || {}) });
+  }
+  return { url: u, paradas };
+}
+// cria o login de uma pessoa nova do time (só administrador)
+async function convidar(email: string, nome: string, papel: string, senha: string) {
+  if (!/^\S+@\S+\.\S+$/.test(email)) throw new Error('E-mail inválido');
+  if (!nome) throw new Error('Informe o nome');
+  if (!senha || senha.length < 6) throw new Error('A senha precisa ter pelo menos 6 caracteres');
+  const { data, error } = await db.auth.admin.createUser({ email, password: senha, email_confirm: true });
+  if (error) throw new Error(/registered|exists/i.test(error.message) ? 'Já existe um login com esse e-mail' : error.message);
+  const { error: e2 } = await db.from('perfis').insert({ id: data.user!.id, nome, papel: papel === 'admin' ? 'admin' : 'comercial' });
+  if (e2) throw new Error(e2.message);
+  return { ok: true, id: data.user!.id };
+}
 async function resolverLinkMaps(url: string) {
   if (!/^https?:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps|g\.co\/kgs|maps\.google\.|www\.google\.[a-z.]+\/maps)/i.test(url)) throw new Error('Esse não é um link do Google Maps');
   const ua = { 'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Mobile Safari/537.36', 'Accept-Language': 'pt-BR' };
@@ -932,12 +965,12 @@ Deno.serve(async (req) => {
   const ehAdmin = perf?.papel === 'admin' || (!nAdm && /^(gustavo|mois)/i.test(String(perf?.nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')));
   const corpoReq = await req.json().catch(() => ({}));
   if (!ehAdmin) {
-    const SO_ADMIN = ['conectar', 'sincronizar', 'criar_depositos', 'contas_detalhes', 'editar_produtos', 'criar_produtos', 'caixa_categoria', 'caixas_categorias', 'fin_escrever', 'atualizar_custos', 'atualizar_precos', 'contatos', 'itens'];
+    const SO_ADMIN = ['conectar', 'sincronizar', 'criar_depositos', 'contas_detalhes', 'editar_produtos', 'criar_produtos', 'caixa_categoria', 'caixas_categorias', 'fin_escrever', 'atualizar_custos', 'atualizar_precos', 'contatos', 'itens', 'convidar'];
     const cam = String(corpoReq?.caminho || '');
     const finProibido = ['ler', 'fin_listar'].includes(corpoReq?.acao) && /^\/(contas\/|caixas|borderos|pedidos\/compras|notas-fiscais-entrada|nfe\/entrada)/.test(cam);
     if (SO_ADMIN.includes(corpoReq?.acao) || finProibido) return json({ erro: 'Seu acesso não inclui essa parte' }, 403);
   }
-  const { acao, inicio, caminho, pedido_id, pdv_id, portador_id, cnpj, contato_id, metodo, corpo, paginas, itens, nfe_id, numero, serie, url: linkNfce } = corpoReq;
+  const { acao, inicio, caminho, pedido_id, pdv_id, portador_id, cnpj, contato_id, metodo, corpo, paginas, itens, nfe_id, numero, serie, url: linkNfce, email, nome, papel, senha } = corpoReq;
   try {
     if (acao === 'status') {
       const { data } = await db.from('bling_conexao').select('conectado_em, ultima_sync, ultimo_resultado, ultimo_erro, refresh_token').eq('id', 1).maybeSingle();
@@ -977,6 +1010,8 @@ Deno.serve(async (req) => {
     if (acao === 'enviar_pedido') return json(await enviarPedido(String(pedido_id || '')));
     if (acao === 'conta_frete') return json(await contaFrete(String(pedido_id || '')));
     if (acao === 'nfce') return json(await consultarNfce(String(linkNfce || '')));
+    if (acao === 'resolver_rota') return json(await resolverRota(String(linkNfce || '')));
+    if (acao === 'convidar') return json(await convidar(String(email || '').trim().toLowerCase(), String(nome || '').trim(), String(papel || ''), String(senha || '')));
     if (acao === 'resolver_link') return json(await resolverLinkMaps(String(linkNfce || '')));
     if (acao === 'atualizar_pedido') return json(await enviarPedido(String(pedido_id || ''), true));
     if (acao === 'excluir_pedido') return json(await excluirPedido(String(pedido_id || '')));
