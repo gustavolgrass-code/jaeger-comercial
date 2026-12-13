@@ -745,6 +745,12 @@ async function resolverRota(url: string) {
     if (c) { paradas.push({ nome: null, lat: +c[1], lng: +c[2] }); continue; }
     const p = pares[k++]; paradas.push({ nome: sg.split(',')[0].trim(), endereco: sg, ...(p || {}) });
   }
+  // parada só com nome (link digitado, sem coordenadas): procura no mapa aberto (OpenStreetMap)
+  for (const p of paradas) { if (p.lat != null || !p.endereco) continue;
+    try { const q = /,/.test(p.endereco) ? p.endereco : p.endereco + ', RS';
+      const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&q=${encodeURIComponent(q)}`, { headers: { 'User-Agent': 'JaegerComercial/1.0 (app interno)', 'Accept-Language': 'pt-BR' } });
+      const j = await r.json(); if (j?.[0]) { p.lat = +j[0].lat; p.lng = +j[0].lon; p.aprox = true; }
+      await new Promise(res => setTimeout(res, 1100)); } catch (_) { /* segue sem coordenada */ } }
   return { url: u, paradas };
 }
 // cria o login de uma pessoa nova do time (só administrador)
