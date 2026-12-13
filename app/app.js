@@ -4746,6 +4746,8 @@ async function telaCaixas() {
   const chaveCx = `${F.de}|${F.ate}|${F.conta}`; let ls;
   if (FIN.cxCache?.k === chaveCx && !telaCaixas._forca) ls = FIN.cxCache.ls;
   else { try { FIN.cats = null; buscarCxCat.catsTent = 0; await finCadastros(); ls = await finLer(`/caixas?dataInicial=${F.de}&dataFinal=${F.ate}${F.conta ? '&idContaFinanceira=' + F.conta : ''}`, 20); FIN.cxCache = { k: chaveCx, ls }; } catch (e) { return $('#main .dash').innerHTML = erroFin(e); } }
+  // com uma conta filtrada, o outro lado da transferência está noutra conta: lê todas do período para casar
+  let lsTodas = ls; if (F.conta) { const kT = `${F.de}|${F.ate}|`; if (FIN.cxCacheT?.k === kT && !telaCaixas._forca) lsTodas = FIN.cxCacheT.ls; else { try { lsTodas = await finLer(`/caixas?dataInicial=${F.de}&dataFinal=${F.ate}`, 20); FIN.cxCacheT = { k: kT, ls: lsTodas }; } catch (e) { lsTodas = ls; } } }
   telaCaixas._forca = false; F.mov = F.mov || ''; F.q = F.q || '';
   // o Bling manda debCred (C = entrada, D = saída) e o valor já com sinal
   const sinal = x => { const t = String(x.debCred ?? x.debitoCredito ?? x.tipo ?? '').toUpperCase(); return t.startsWith('D') || t === '2' || t === 'S' || (!t && val(x.valor) < 0) ? -1 : 1; }, absV = x => Math.abs(val(x.valor));
@@ -4782,8 +4784,20 @@ async function telaCaixas() {
   const diasEntre = (a, b) => Math.abs(new Date(String(a).slice(0, 10) + 'T12:00') - new Date(String(b).slice(0, 10) + 'T12:00')) / DIA;
   const trOk = S.base.regras.cx_transf_ok || {}, usados = new Set(), pares = [], soltos = [];
   [...tr].sort((a, b) => String(a.data).localeCompare(String(b.data))).forEach(x => { if (usados.has(x.id)) return; usados.add(x.id);
-    const y = ls.find(z => !usados.has(z.id) && String(contaDe(z)) !== String(contaDe(x)) && sinal(z) === -sinal(x) && Math.abs(absV(z) - absV(x)) < 0.011 && diasEntre(z.data, x.data) <= 3);
+    const y = lsTodas.find(z => !usados.has(z.id) && String(contaDe(z)) !== String(contaDe(x)) && sinal(z) === -sinal(x) && Math.abs(absV(z) - absV(x)) < 0.011 && diasEntre(z.data, x.data) <= 3);
     if (y) { usados.add(y.id); pares.push(sinal(x) < 0 ? [x, y] : [y, x]); } else if (!trOk[x.id]) soltos.push(x); });
+  // a outra conta escrita no histórico ("Transferência vinda de PagBank", "para Caixa"): o app lança o lado que falta sozinho
+  const contaNoTexto = x => { const t = norm(String(x.observacoes || x.historico || '')), m = !/transfer/.test(t) ? null : t.match(/(?:vinda de|veio de|para|de)\s+(.+)$/); if (!m) return null;
+    const c = (FIN.contas || []).filter(c => String(c.id) !== String(contaDe(x))).find(c => { const n = norm(c.descricao || '').trim(); return n && m[1].includes(n); }); return c ? c.id : null; };
+  const autoTr = soltos.map(x => ({ x, ct: contaNoTexto(x) })).filter(o => o.ct && !FIN.trAuto?.has(String(o.x.id)));
+  if (autoTr.length) { soltos.splice(0, soltos.length, ...soltos.filter(x => !autoTr.some(o => o.x === x))); FIN.trAuto = FIN.trAuto || new Set();
+    autoTr.forEach(o => FIN.trAuto.add(String(o.x.id)));
+    setTimeout(async () => { let n = 0; const ok = { ...(S.base.regras.cx_transf_ok || {}) };
+      for (const { x, ct } of autoTr) { try { const dc = sinal(x) < 0 ? 'C' : 'D', d = String(x.data).slice(0, 10);
+        if (!(await acharLadoCx(dc, ct, absV(x), d))) { await lancarLadoTransf(dc, ct, absV(x), d, `Transferência ${sinal(x) < 0 ? 'vinda de' : 'para'} ${nmC0(contaDe(x))}`); n++; }
+        ok[x.id] = 1; } catch (e) { console.warn('transferência automática', e); } }
+      try { await db.salvarRegra('cx_transf_ok', ok); S.base.regras.cx_transf_ok = ok; } catch (e) { }
+      if (n) { toast(`${n} lado${n > 1 ? 's' : ''} de transferência lançado${n > 1 ? 's' : ''} sozinho${n > 1 ? 's' : ''} na outra conta`); FIN.saldos = null; } if (S.aba === 'fcaixa') { telaCaixas._forca = true; telaCaixas(); } }, 300); }
   function transfHtml() {
     if (!pares.length && !soltos.length) return '';
     return `<div class="panel"><h3 style="margin-top:0">↔ Transferências entre contas · no período</h3>
