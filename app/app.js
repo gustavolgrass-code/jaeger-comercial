@@ -529,13 +529,13 @@ async function opcoesRotaMapa() {
   const sel = $('#fRota'); if (!sel) return; const fim = isoDe(new Date(Date.now() + 6 * DIA));
   let rs = [], pf = RT.perfis || []; try { [rs, pf] = await Promise.all([db.rotasEntre(hojeISO(), fim), pf.length ? pf : db.perfisTodos().catch(() => [])]); RT.perfis = pf; } catch (e) { return; }
   const nome = id => (pf.find(u => u.id === id)?.nome || 'Sem nome').split(' ')[0], dia = d => d === hojeISO() ? 'Hoje' : d === isoDe(new Date(Date.now() + DIA)) ? 'Amanhã' : dstr(d + 'T12:00');
-  const ops = rs.map(r => ({ v: r.data + '|' + r.motorista, n: new Set([...(r.paradas || []).map(x => x?.id || x).filter(v => typeof v === 'string'), ...(r.incluir || [])]).size, t: `${dia(r.data)} · ${nome(r.motorista)}` })).filter(o => o.n).sort((a, b) => a.v.localeCompare(b.v));
+  const ops = rs.filter(r => !ehRep() || r.motorista === S.eu.id).map(r => ({ v: r.data + '|' + r.motorista, n: new Set([...(r.paradas || []).map(x => x?.id || x).filter(v => typeof v === 'string'), ...(r.incluir || [])]).size, t: `${dia(r.data)} · ${nome(r.motorista)}` })).filter(o => o.n).sort((a, b) => a.v.localeCompare(b.v));
   if (!$('#fRota')) return; sel.innerHTML = `<option value="">— nenhuma —</option>${ops.map(o => `<option value="${o.v}" ${S.rotaVer === o.v ? 'selected' : ''}>${esc(o.t)} (${o.n} parada${o.n > 1 ? 's' : ''})</option>`).join('')}${ops.length ? '' : '<option disabled>nenhuma rota montada nos próximos dias</option>'}`;
 }
 async function mostrarRotaHoje(enquadrar) {
   if (!camadaRotaHoje || !mapa || !S.rotaVer) return; camadaRotaHoje.clearLayers(); const [dRota, mot] = S.rotaVer.split('|');
   let rs = []; try { rs = await db.rotasEntre(dRota, dRota); } catch (e) { return toast('Não deu para ler a rota: ' + e.message); }
-  const r = rs.find(x => x.motorista === mot);
+  const r = rs.find(x => x.motorista === mot && (!ehRep() || mot === S.eu.id));
   const ids = r ? [...new Set([...(r.paradas || []).map(x => x?.id || x).filter(v => typeof v === 'string'), ...(r.incluir || [])])].filter(id => !(r.tirar || []).includes(id)) : [];
   const ps = ids.map(id => S.pdvs.find(p => p.id === id)).filter(p => p && p.lat);
   if (!ps.length) { toast('Essa rota não tem paradas com localização'); return; }
@@ -1180,9 +1180,9 @@ async function escolherDiaRota(id) {
   const hoje0 = hojeISO(), ini = new Date(hoje0 + 'T12:00'); ini.setDate(ini.getDate() - ((ini.getDay() + 6) % 7)); // segunda desta semana
   const dias = Array.from({ length: 42 }, (_, k) => { const d = new Date(ini); d.setDate(d.getDate() + k); return d.toISOString().slice(0, 10); });
   modal('<div class="loading">Montando o calendário…</div>');
-  let rotas = []; try { rotas = await db.rotasEntre(dias[0], dias[41]); } catch (e) { }
+  let rotas = []; try { rotas = (await db.rotasEntre(dias[0], dias[41])).filter(r => !ehRep() || r.motorista === S.eu.id); } catch (e) { }
   const porDia = {}; const add = (d, pid) => { if (!porDia[d]) porDia[d] = new Set(); porDia[d].add(pid); };
-  S.pdvs.forEach(x => { const d = adiadoAte(x) || (x.proxima_reposicao ? String(x.proxima_reposicao).slice(0, 10) : null); if (d && repoe(x)) add(d < hoje0 ? hoje0 : d, x.id); });
+  S.pdvs.filter(noMapa).forEach(x => { const d = adiadoAte(x) || (x.proxima_reposicao ? String(x.proxima_reposicao).slice(0, 10) : null); if (d && repoe(x)) add(d < hoje0 ? hoje0 : d, x.id); });
   Object.entries(S.base.regras.encomendas || {}).forEach(([pid, e]) => { const d = e?.data || e?.entrega; if (d) add(String(d).slice(0, 10), pid); });
   rotas.forEach(r => { [...(r.incluir || []), ...(r.paradas || []).map(x => x?.id || x?.pdv || x).filter(v => typeof v === 'string')].forEach(pid => add(r.data, pid)); (r.tirar || []).forEach(pid => porDia[r.data]?.delete(pid)); });
   const resumo = d => { const cont = {}; [...(porDia[d] || [])].forEach(pid => { const x = S.pdvs.find(y => y.id === pid); const g = x?.regiao || '—'; cont[g] = (cont[g] || 0) + 1; }); const ord = Object.entries(cont).sort((a, b) => b[1] - a[1]); return { top: ord[0]?.[0] || '', n: (porDia[d] || new Set()).size, ord }; };
@@ -2941,9 +2941,9 @@ async function telaRota() {
     RT.cont = await db.contagensDasVisitas(vis.filter(v => v.tipo === 'reposicao').map(v => v.id)).catch(() => []);
     RT.pedPdv = {}; (await db.pedidosDasVisitas(vis.filter(v => v.tipo === 'reposicao').map(v => v.id)).catch(() => [])).forEach(o => RT.pedPdv[o.pdv_id] = o.id);
     // cada pessoa tem a sua rota no dia: abre a de quem está escolhido em "Rota de" (padrão: quem está usando o app)
-    RT.motorista = RT.motorista || S.eu.id;
+    RT.motorista = ehRep() ? S.eu.id : (RT.motorista || S.eu.id); if (ehRep()) RT.perfis = [S.eu];
     const salvo = doDia.find(r => r.motorista === RT.motorista);
-    RT.outras = doDia.filter(r => r.motorista !== RT.motorista);
+    RT.outras = ehRep() ? [] : doDia.filter(r => r.motorista !== RT.motorista);
     RT.salvo = salvo || { data: RT.data, motorista: RT.motorista, tipo: 'reposicao', inicio: '08:00', fim: '18:00', incluir: [], tirar: [], paradas: [] };
     // tarefas do dia ligadas a negócios (as da visita por voz mostram o horário marcado e se vai atrasar)
     RT.tarPdv = {}; (await db.listarTarefas(RT.motorista, RT.data, RT.data).catch(() => [])).filter(t => t.pdv_id && !t.concluida).forEach(t => { const a = RT.tarPdv[t.pdv_id]; if (!a || (t.hora && (!a.hora || t.hora < a.hora))) RT.tarPdv[t.pdv_id] = t; });
@@ -2960,7 +2960,7 @@ function calcularRota() {
   const jan = p => { const ks = perList(p); return ks.length ? ks.map(k => JANELAS[k]).sort((a, b) => a[0] - b[0]) : [[ini, fim]]; };
   const atendeHoje = p => !p.janela_dias?.length || p.janela_dias.includes(dow);
   // fila de reposição
-  const fila = S.pdvs.filter(p => repoe(p) && p.lat && !tira.has(p.id) && (incl.has(p.id) || !adiadoAte(p, R.data))).map(p => ({ p, ...RT.prev[p.id] })).filter(x => x.urg).sort((a, b) => a.dias - b.dias);
+  const fila = S.pdvs.filter(p => repoe(p) && p.lat && noMapa(p) && !tira.has(p.id) && (incl.has(p.id) || !adiadoAte(p, R.data))).map(p => ({ p, ...RT.prev[p.id] })).filter(x => x.urg).sort((a, b) => a.dias - b.dias);
   // quem já está na rota do outro no mesmo dia não entra sozinho nesta
   const doOutro = new Set((RT.outras || []).flatMap(r => [...(r.paradas || []).map(s => s.id), ...(r.incluir || [])]));
   const encs = S.base.regras.encomendas || {};
@@ -2974,11 +2974,11 @@ function calcularRota() {
   // prospecções: no misto, até 500 m de alguma parada de reposição; na prospecção, as que você escolheu
   let prosps = [];
   if (R.tipo !== 'reposicao') {
-    const perto = S.pdvs.filter(p => PROSP_ETAPAS.includes(p.etapa) && p.lat && !tira.has(p.id) && (incl.has(p.id) || !doOutro.has(p.id)) && atendeHoje(p) && (incl.has(p.id) || (R.tipo === 'misto' && reps.some(r => km(r.p, p) <= 0.5))));
+    const perto = S.pdvs.filter(p => PROSP_ETAPAS.includes(p.etapa) && p.lat && noMapa(p) && !tira.has(p.id) && (incl.has(p.id) || !doOutro.has(p.id)) && atendeHoje(p) && (incl.has(p.id) || (R.tipo === 'misto' && reps.some(r => km(r.p, p) <= 0.5))));
     prosps = perto.sort((a, b) => (b.potencial || 0) - (a.potencial || 0)).slice(0, 25).map(p => ({ id: p.id, tipo: 'prosp', p, urg: 'espera', jan: jan(p), serv: c.tempo_prosp, livre: incl.has(p.id) }));
   }
   // clientes colocados à mão na rota (qualquer um, mesmo sem urgência ou consumidor final)
-  [...R.incluir, ...Object.keys(encs).filter(id => !doOutro.has(id) && encDoDia(encs[id], R.data))].forEach(id => { if (tira.has(id) || reps.some(x => x.id === id) || prosps.some(x => x.id === id)) return; const p = S.pdvs.find(q => q.id === id); if (!p || !p.lat) return;
+  [...R.incluir, ...Object.keys(encs).filter(id => !doOutro.has(id) && encDoDia(encs[id], R.data) && noMapa(S.pdvs.find(q => q.id === id) || {}))].forEach(id => { if (tira.has(id) || reps.some(x => x.id === id) || prosps.some(x => x.id === id)) return; const p = S.pdvs.find(q => q.id === id); if (!p || !p.lat) return;
     const pr = PROSP_ETAPAS.includes(p.etapa) && !encs[id]; (pr ? prosps : reps).push({ id, tipo: pr ? 'prosp' : 'rep', p, urg: RT.prev[id]?.urg || 'espera', jan: jan(p), temJan: !!p.janela_periodo, serv: pr ? c.tempo_prosp : c.tempo_rep, livre: true }); });
   // entregas marcadas para hoje: prioridade (não saem da rota) e no período combinado
   reps.forEach(x => { const e = encs[x.id]; if (!encDoDia(e, R.data)) return; x.urg = 'ruptura'; x.livre = true; x.enc = e; if (e.periodo && e.periodo !== 'dia_todo' && JANELAS[e.periodo]) { x.jan = [JANELAS[e.periodo]]; x.temJan = true; } });
@@ -5060,6 +5060,7 @@ function modalRotaProsp(repId, depois) {
    <label class="lb">Para quem</label><select id="rpRep" style="width:100%">${ps.map(x => `<option value="${x.id}" ${x.id === repId ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select>
    <div class="row" style="gap:8px"><div style="flex:1"><label class="lb">Dia</label><input type="date" id="rpData" value="${hojeISO()}" style="width:100%"></div><div style="flex:2"><label class="lb">Nome da rota</label><input id="rpTit" placeholder="Ex.: Praia de Capão · quadra 1 a 10" style="width:100%"></div></div>
    <label class="lb">Link da rota no Google Maps</label><textarea id="rpLink" rows="3" style="width:100%" placeholder="Cole o link (Google Maps → Rotas → Compartilhar). Mais de 10 paradas: um link por linha."></textarea>
+   <label style="display:flex;gap:8px;align-items:center;margin:8px 0 0"><input type="checkbox" id="rpDia" checked style="width:auto"> Montar como a rota do <b>Dia de rota</b> dele nesse dia (na ordem do link)</label>
    <div class="row" style="justify-content:flex-end;margin-top:6px"><button class="btn" id="rpLer">Ler as paradas</button></div><div id="rpRes"></div>
    <div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="rpSalva" disabled>Salvar e mandar</button></div>`);
   let paradas = [], links = [];
@@ -5074,10 +5075,25 @@ function modalRotaProsp(repId, depois) {
     const inc = new Set([...document.querySelectorAll('.rpInc:checked')].map(c => +c.dataset.i)), nomes = Object.fromEntries([...document.querySelectorAll('.rpNome')].map(i => [+i.dataset.i, i.value.trim()]));
     const ps2 = paradas.map((s, i) => ({ ...s, nome: nomes[i] || s.nome || null, pdv: pdvPerto(s.lat, s.lng, nomes[i] || s.nome)?.id || null })).filter((_, i) => inc.has(i)); if (!ps2.length) return toast('Nenhuma parada marcada');
     const r = { id: crypto.randomUUID(), rep: $('#rpRep').value, data: $('#rpData').value || hojeISO(), titulo: $('#rpTit').value.trim() || 'Rota de prospecção', links, link: links[0], paradas: ps2, criado_em: new Date().toISOString(), por: S.eu.id };
+    $('#rpSalva').disabled = true;
+    const noDia = $('#rpDia').checked; if (noDia) { try { await rotaDoLink(r); } catch (e) { $('#rpSalva').disabled = false; return erro(e); } }
     const t = [r, ...(S.base.regras.rotas_prosp || [])].slice(0, 300);
-    try { await db.salvarRegra('rotas_prosp', t); S.base.regras.rotas_prosp = t; db.auditar('Rota de prospecção criada', nomeDe(r.rep), { titulo: r.titulo, data: r.data, paradas: ps2.length }); fecharModal(); toast(`Rota mandada para ${nomeDe(r.rep)}: aparece em Tarefas e em Meu desempenho`);
+    try { await db.salvarRegra('rotas_prosp', t); S.base.regras.rotas_prosp = t; db.auditar('Rota de prospecção criada', nomeDe(r.rep), { titulo: r.titulo, data: r.data, paradas: ps2.length }); fecharModal(); toast(`Rota mandada para ${nomeDe(r.rep)}${noDia ? ': já está no Dia de rota dele em ' + dstr(r.data + 'T12:00') : ''}, em Tarefas e em Meu desempenho`);
       const fone = soDig((S.base.regras.acessos || {})[r.rep]?.fone || ''); if (fone.length >= 10 && confirm('Avisar pelo WhatsApp também?')) window.open(`https://wa.me/${fone.length <= 11 ? '55' + fone : fone}?text=${encodeURIComponent(`Rota de prospecção de ${dstr(r.data + 'T12:00')}: ${r.titulo} (${ps2.length} paradas)\n${links.join('\n')}`)}`, '_blank');
       if (depois) depois(); } catch (e) { erro(e); } };
+}
+// rota do link vira a rota do Dia de rota da pessoa naquele dia: paradas novas entram no mapa como Mapeado
+async function rotaDoLink(r) {
+  const novos = r.paradas.filter(s => !s.pdv && s.lat != null);
+  if (novos.length) { const ids = await db.criarPdvs(novos.map((s, i) => ({ nome: s.nome || `Parada ${i + 1} · ${r.titulo}`, lat: s.lat, lng: s.lng, geo_precisao: 'exata', etapa: 'mapeado', potencial: 3, origem: 'rota_google', endereco: s.endereco && s.endereco !== s.nome ? s.endereco.split(',').slice(1, 3).join(',').trim() || null : null, observacao: 'Rota de prospecção: ' + r.titulo, criado_por: S.eu.id })));
+    novos.forEach((s, i) => { s.pdv = ids[i]?.id || null; }); await recarregar(); }
+  const ex = await db.obterRota(r.data, r.rep).catch(() => null), pars = [...(ex?.paradas || [])], incl = new Set(ex?.incluir || []);
+  let nProsp = 0, nRep = 0;
+  r.paradas.forEach(s => { if (!s.pdv) return; const p = S.pdvs.find(x => x.id === s.pdv), tipo = !p || PROSP_ETAPAS.includes(p.etapa) ? 'prosp' : 'rep'; tipo === 'prosp' ? nProsp++ : nRep++;
+    incl.add(s.pdv); if (!pars.some(x => x.id === s.pdv)) pars.push({ id: s.pdv, tipo, manual: true }); });
+  const novoT = nRep && nProsp ? 'misto' : nProsp ? 'prospeccao' : 'reposicao', tipo = !ex?.tipo ? novoT : ex.tipo === novoT || ex.tipo === 'misto' ? ex.tipo : 'misto';
+  await db.salvarRota({ data: r.data, motorista: r.rep, tipo, inicio: ex?.inicio || '08:00', fim: ex?.fim || '18:00', incluir: [...incl], tirar: (ex?.tirar || []).filter(id => !incl.has(id)), paradas: pars });
+  db.auditar('Rota do dia montada pelo link', nomeDe(r.rep), { data: r.data, paradas: nProsp + nRep, novos: novos.length });
 }
 // preço abaixo do mínimo ou do desconto máximo: administrador confirma; representante pede aprovação (app + WhatsApp)
 async function checarPrecoMin(lin, pdvId) {
@@ -5141,7 +5157,7 @@ async function telaTime() {
   let D; try { D = await dadosTime(mes); } catch (e) { return erro(e); }
   let pend = 0; try { pend = (await db.aprovacoes('pendente')).length; } catch (e) { }
   const sqlOk = D.ps.length && 'ativo' in D.ps[0];
-  const abas = [['geral', 'Visão geral'], ['pessoas', 'Pessoas'], ['comis', 'Comissões'], ['regras', 'Regras e limites'], ['aprov', `Aprovações${pend ? ' (' + pend + ')' : ''}`], ['hist', 'Histórico']];
+  const abas = [['geral', 'Visão geral'], ['pessoas', 'Pessoas'], ['comis', 'Comissões'], ['rotas', 'Rotas pelo link'], ['regras', 'Regras e limites'], ['aprov', `Aprovações${pend ? ' (' + pend + ')' : ''}`], ['hist', 'Histórico']];
   $('#main').innerHTML = `<section class="view on"><div class="dash pnl" id="tmCorpo">
    <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:10px;align-items:center"><div class="row" style="gap:6px"><button class="btn" id="tmAnt">‹</button><h3 style="margin:0;min-width:170px;text-align:center">${mesNome(mes)}</h3><button class="btn" id="tmProx">›</button></div>
     <div class="row" style="gap:6px"><button class="btn" id="tmConv">➕ Convidar pessoa</button><button class="btn" id="tmAtu" title="Atualizar">↻</button></div></div>
@@ -5153,7 +5169,7 @@ async function telaTime() {
   document.querySelectorAll('[data-tm]').forEach(b => b.onclick = () => { TM.aba = b.dataset.tm; TM.pessoa = null; telaTime(); });
   clearInterval(TM.timer);
   if (TM.pessoa) return telaPessoaTime(D, TM.pessoa);
-  ({ geral: tmGeral, pessoas: tmPessoas, comis: tmComissoes, regras: tmRegras, aprov: tmAprovacoes, hist: tmHistorico })[TM.aba](D, mes);
+  ({ geral: tmGeral, pessoas: tmPessoas, rotas: tmRotas, comis: tmComissoes, regras: tmRegras, aprov: tmAprovacoes, hist: tmHistorico })[TM.aba](D, mes);
 }
 const pessoasTime = D => D.ps.filter(p => p.ativo !== false || D.peds.some(o => o.criado_por === p.id));
 
@@ -5178,6 +5194,22 @@ function tmGeral(D, mes) {
   TM.timer = setInterval(async () => { if (S.aba !== 'time' || TM.aba !== 'geral' || TM.pessoa || $('#modal').classList.contains('on')) return; try { await dadosTime(mes, true); telaTime(); } catch (e) { } }, 60000);
 }
 
+// ---------- rotas pelo link do Google: monta a rota do dia de um representante ----------
+function tmRotas(D) {
+  const ps = D.ps.filter(p => p.ativo !== false), todas = (S.base.regras.rotas_prosp || []).slice().sort((a, b) => String(b.data).localeCompare(String(a.data)) || String(b.criado_em).localeCompare(String(a.criado_em))), h = hojeISO();
+  const prox = todas.filter(r => r.data >= h), pass = todas.filter(r => r.data < h).slice(0, 30);
+  const linha = r => { const n = r.paradas.length, f = r.paradas.filter((_, i) => feitoProsp(r.id, i)).length;
+    return `<tr><td>${dstr(r.data + 'T12:00')}${r.data === h ? ' <span class="badge">hoje</span>' : ''}</td><td><b>${esc(nomeDe(r.rep))}</b></td><td>${esc(r.titulo)}</td><td style="text-align:right">${n}</td><td style="min-width:120px"><div class="prog"><i style="width:${n ? f / n * 100 : 0}%;background:var(--t-ok)"></i></div><small>${f} de ${n} feitas</small></td>
+     <td style="white-space:nowrap"><button class="mini rpVer" data-r="${r.id}">Ver</button> ${(r.links || [r.link]).filter(Boolean).map((l, i) => `<a class="mini" href="${esc(l)}" target="_blank" rel="noopener">Maps${(r.links || []).length > 1 ? ' ' + (i + 1) : ''}</a>`).join(' ')} <button class="mini rpDel" data-r="${r.id}">Apagar</button></td></tr>`; };
+  const tab = ls => `<div style="overflow-x:auto"><table class="dped sem-cartao"><tr><th>Dia</th><th>Para</th><th>Rota</th><th style="text-align:right">Paradas</th><th>Andamento</th><th></th></tr>${ls.map(linha).join('')}</table></div>`;
+  $('#tmAba').innerHTML = `<div class="panel"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><div><h3 style="margin:0">Montar a rota de um dia pelo link</h3><p class="psub" style="margin:4px 0 0">No Google Maps, monte a rota (Rotas → adicionar paradas) e toque em Compartilhar. Cole o link aqui, escolha a pessoa e o dia: a rota entra no <b>Dia de rota</b> dela na ordem do link, aparece em Tarefas e em Meu desempenho, e os pontos que ainda não estão no app entram no mapa como Mapeado.</p></div>
+     <div class="row" style="gap:6px;flex-wrap:wrap">${ps.map(p => `<button class="btn ${p.papel === 'admin' ? '' : 'pri'} rpNova" data-id="${p.id}">+ Rota para ${esc(p.nome.split(' ')[0])}</button>`).join('')}</div></div></div>
+   <div class="panel"><h3>Próximas e de hoje</h3>${prox.length ? tab(prox) : '<p class="empty">Nenhuma rota marcada para hoje ou para os próximos dias.</p>'}</div>
+   ${pass.length ? `<div class="panel"><details><summary><b>Anteriores</b> (${pass.length})</summary>${tab(pass)}</details></div>` : ''}`;
+  document.querySelectorAll('.rpNova').forEach(b => b.onclick = () => modalRotaProsp(b.dataset.id, () => telaTime()));
+  ligarRotaProsp($('#tmAba'), () => { });
+  document.querySelectorAll('#tmAba .rpDel').forEach(b => b.onclick = async () => { if (!confirm('Apagar esta rota? (as paradas já colocadas no Dia de rota continuam lá)')) return; const t = (S.base.regras.rotas_prosp || []).filter(r => r.id !== b.dataset.r); try { await db.salvarRegra('rotas_prosp', t); S.base.regras.rotas_prosp = t; telaTime(); } catch (e) { erro(e); } });
+}
 // ---------- pessoas: perfil, ativo, metas e atalhos ----------
 function tmPessoas(D, mes) {
   const ps = D.ps, T = S.base.regras.time || {}, mm = metasV2().meses[mes] || {}, sqlOk = ps.length && 'ativo' in ps[0];

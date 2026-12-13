@@ -179,6 +179,12 @@ create policy "contatos criar" on contatos for insert to authenticated with chec
 create policy "contatos alterar" on contatos for update to authenticated using (eh_admin() or criado_por = auth.uid() or meu_contato(id)) with check (true);
 create policy "contatos excluir" on contatos for delete to authenticated using (eh_admin() or criado_por = auth.uid() or meu_contato(id));
 
+-- rotas do dia: representante só vê e mexe na dele
+drop policy if exists "logados leem" on rotas; drop policy if exists "logados gravam" on rotas;
+drop policy if exists "rotas ler" on rotas; drop policy if exists "rotas gravar" on rotas;
+create policy "rotas ler" on rotas for select to authenticated using (eh_admin() or motorista = auth.uid());
+create policy "rotas gravar" on rotas for all to authenticated using (eh_admin() or motorista = auth.uid()) with check (eh_admin() or motorista = auth.uid());
+
 -- ---------- a view lista as colunas de pdvs: recriada para incluir "responsavel" ----------
 drop view if exists v_pdv_resumo;
 create view v_pdv_resumo as
