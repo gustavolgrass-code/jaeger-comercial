@@ -3748,10 +3748,10 @@ async function reaverConsignado(p) {
     $('#rvOk').disabled = true;
     try {
       const obs = 'Venda do consignado (reaver consignado): ' + todos.filter(i => i.tinha || i.enc).map(i => { const x = S.base.produtos.find(y => y.id === i.produto_id); return `${x ? nomeProd(x) : i.produto_id} tinha ${i.tinha}, encontrei ${i.enc}`; }).join('; ');
-      const ped = await db.criarPedidoEntrega({ pdvId: p.id, usuarioId: S.eu.id, itens: it, pedido: { tipo: 'reposicao', condicao: g.condicao, unidades: un, valor: g.total, pago_na_hora: g.condicao === 'Dinheiro', vencimento: g.vencimento, observacao: obs.slice(0, 900), ...g.extra } });
+      const ped = await db.criarPedidoEntrega({ pdvId: p.id, usuarioId: S.eu.id, itens: it, pedido: { tipo: 'reposicao', condicao: g.condicao, unidades: un, valor: g.total, pago_na_hora: g.condicao === 'Dinheiro', vencimento: g.vencimento, ...g.extra } });
       await db.atualizarPdv(p.id, { etapa: 'ativo', condicao: g.forma, etapa_motivo: 'Consignado vendido: virou cliente ativo' });
       setNfCliente(p.id, g.pediuNf); if (g.pediuNf) await salvarPedFin(ped.id, { pediu_nf: true });
-      await salvarPedFin(ped.id, { acerto: { deixado_em: $('#rvDeix').value || (dx.em ? isoDe(new Date(dx.em)) : null), em: new Date().toISOString(), recolheu: rec, linhas: todos.filter(i => i.tinha || i.enc).map(i => ({ pid: i.produto_id, tinha: i.tinha, enc: i.enc, u: i.preco_unit })) } }).catch(() => { });
+      await salvarPedFin(ped.id, { acerto: { obs, deixado_em: $('#rvDeix').value || (dx.em ? isoDe(new Date(dx.em)) : null), em: new Date().toISOString(), recolheu: rec, linhas: todos.filter(i => i.tinha || i.enc).map(i => ({ pid: i.produto_id, tinha: i.tinha, enc: i.enc, u: i.preco_unit })) } }).catch(() => { });
       if (rec) { const q = {}; todos.forEach(i => { if (i.enc > 0) q[i.produto_id] = i.enc; }); estoqueConsignado(q, `Recolhido do consignado · ${p.nome}`, 'E'); }
       db.auditar('Consignado reavido', p.nome, { vendeu: un, valor: g.total, recolheu: rec });
       const mandar = $('#rvBling').checked; fecharModal(); await recarregar(); toast(`Venda do consignado lançada (${un} un. · ${brl(g.total)}). ${p.nome} agora é cliente ativo.`);
