@@ -410,3 +410,11 @@ export async function historicoAcoes(limite = 300) { return ok(await sb.from('au
 export async function consignadoDe(uid, de) { const r = ok(await sb.from('visitas').select('id, pdv_id, em, contagens(reposto), pdvs(etapa)').eq('usuario_id', uid).gte('em', de)); return r.filter(v => v.pdvs?.etapa === 'consignado').reduce((a, v) => a + (v.contagens || []).reduce((b, c) => b + (+c.reposto || 0), 0), 0); }
 export async function bonificadoDe(uid, de) { const ps = ok(await sb.from('pedidos').select('id').eq('criado_por', uid).gte('criado_em', de)); if (!ps.length) return 0; const it = ok(await sb.from('pedido_itens').select('bonificado').in('pedido_id', ps.map(x => x.id))); return it.reduce((a, x) => a + (+x.bonificado || 0), 0); }
 export async function rotaDe(data, motorista) { return ok(await sb.from('rotas').select('*').eq('data', data).eq('motorista', motorista).maybeSingle()); }
+// data em que o negócio virou consignado (última vez antes de "ate"); sem registro de etapa, a última abertura
+export async function dataConsignado(pdvId, ate) {
+  const lim = ate || new Date().toISOString();
+  const e = ok(await sb.from('pdv_etapas').select('em').eq('pdv_id', pdvId).eq('para', 'consignado').lte('em', lim).order('em', { ascending: false }).limit(1));
+  if (e[0]) return e[0].em;
+  const v = ok(await sb.from('visitas').select('em').eq('pdv_id', pdvId).eq('tipo', 'abertura').lte('em', lim).order('em', { ascending: false }).limit(1));
+  return v[0]?.em || null;
+}

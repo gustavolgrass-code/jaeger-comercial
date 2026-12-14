@@ -3718,13 +3718,13 @@ function cadastroFiscal(p) {
 // reaver consignado: o que está no expositor do cliente (deixado na última visita) vira uma venda separada, e ele passa a cliente ativo
 async function reaverConsignado(p) {
   modal('<div class="loading">Lendo o que ficou no cliente…</div>');
-  let dx, precos = {}; try { [dx, precos] = await Promise.all([db.ultimoDeixado(p.id), db.precosCliente(p.id).catch(() => ({}))]); } catch (e) { fecharModal(); return erro(e); }
+  let dx, precos = {}, dCons = null; try { [dx, precos, dCons] = await Promise.all([db.ultimoDeixado(p.id), db.precosCliente(p.id).catch(() => ({})), db.dataConsignado(p.id).catch(() => null)]); } catch (e) { fecharModal(); return erro(e); }
   const prods = S.base.produtos.filter(x => x.ativo !== false && (x.preco > 0 || dx.por[x.id])), preco = x => Number(precos[x.id] ?? x.preco) || 0;
   modal(`<h3 style="margin-top:0">Reaver consignado · ${esc(p.nome)}</h3><p class="psub" style="margin-top:0">"Tinha" é o que ficou consignado na última visita${dx.em ? ' (' + dstr(dx.em) + ')' : ''}. Coloque quanto você <b>encontrou</b>: o cliente paga o que vendeu (tinha − encontrou), numa venda separada. Ajuste o "tinha" se precisar.</p>
    <div style="overflow-x:auto"><table class="dped sem-cartao rvTab"><tr><th>Produto</th><th style="text-align:right">Tinha</th><th style="text-align:right">Encontrei</th><th style="text-align:right">Vendeu</th><th style="text-align:right">Preço</th><th style="text-align:right">A pagar</th></tr>
    ${prods.map(x => `<tr class="rvL" data-p="${x.id}"><td>${esc(nomeProd(x))}</td><td style="text-align:right"><input class="rvA" type="number" min="0" step="1" inputmode="numeric" value="${dx.por[x.id] || 0}"></td><td style="text-align:right"><input class="rvE" type="number" min="0" step="1" inputmode="numeric" placeholder="0"></td><td style="text-align:right"><b class="rvS"></b></td><td style="text-align:right"><input class="rvP" type="number" min="0" step="0.01" inputmode="decimal" value="${preco(x).toFixed(2)}"></td><td style="text-align:right" class="rvT"></td></tr>`).join('')}
    <tr><td><b>Total</b></td><td style="text-align:right"><b id="rvTa"></b></td><td style="text-align:right"><b id="rvTe"></b></td><td style="text-align:right"><b id="rvU"></b></td><td></td><td style="text-align:right"><b id="rvV"></b></td></tr></table></div>
-   <div class="row" style="gap:8px;align-items:center;margin-top:10px"><label class="lb" style="margin:0">Consignado deixado em</label><input type="date" id="rvDeix" value="${dx.em ? isoDe(new Date(dx.em)) : ''}" style="width:auto"></div>
+   <div class="row" style="gap:8px;align-items:center;margin-top:10px"><label class="lb" style="margin:0">Consignado deixado em</label><input type="date" id="rvDeix" value="${dCons ? isoDe(new Date(dCons)) : dx.em ? isoDe(new Date(dx.em)) : ''}" style="width:auto"></div>
    <label class="chkcomp"><input type="checkbox" id="rvRec"> Recolhi o que encontrei (volta para o estoque)</label>
    <h4 style="margin:14px 0 6px">Pagamento</h4>${blocoPag('rv', p.condicao && FORMAS.includes(p.condicao) ? p.condicao : 'Pix')}
    <label class="chkcomp"><input type="checkbox" id="rvBling" checked> Mandar para o Bling (pedido de venda e conta a receber)</label>
@@ -6207,6 +6207,8 @@ async function dadosPedidoPDF(id, p) {
       if (Math.abs((+b.total || 0) - (+o.valor || 0)) > 0.009) toast(`Atenção: no Bling este pedido está com ${brl(+b.total || 0)}, no app ${brl(+o.valor || 0)}. O PDF saiu com o valor do app; atualize o pedido no Bling.`);
     } catch (e) { console.warn('PDF: dados do Bling', e); }
   }
+  if (F.acerto && (!F.acerto.deixado_em || F.acerto.deixado_em >= isoDe(new Date(F.acerto.em || o.criado_em)))) {
+    try { const d = await db.dataConsignado(o.pdv_id, F.acerto.em || o.criado_em); if (d && isoDe(new Date(d)) < isoDe(new Date(F.acerto.em || o.criado_em))) { F.acerto.deixado_em = isoDe(new Date(d)); salvarPedFin(o.id, { acerto: F.acerto }); } } catch (e) { } }
   vendedor = S.base.regras.pdf_vendedor || 'Gustavo'; // PDF do pedido sai sempre com o nome do Gustavo como vendedor (o vendedor do Bling pode ser outro)
   return { E, numero, data, prevista: data, vendedor, cli, itens: [...itens, ...bon], sub, desc: Math.max(0, sub + frete - +o.valor), frete, total: +o.valor,
     parcelas: pags.map(x => ({ venc: x.vencimento, forma: String(x.forma || '').replace(/\s*-\s*Bling Conta/i, ''), valor: +x.valor, obs: '' })), obs: F.acerto ? '' : o.observacao || '', pago: !!F.pago, nfe: F.nfe,
