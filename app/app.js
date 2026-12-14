@@ -3724,6 +3724,7 @@ async function reaverConsignado(p) {
    <div style="overflow-x:auto"><table class="dped sem-cartao rvTab"><tr><th>Produto</th><th style="text-align:right">Tinha</th><th style="text-align:right">Encontrei</th><th style="text-align:right">Vendeu</th><th style="text-align:right">Preço</th><th style="text-align:right">A pagar</th></tr>
    ${prods.map(x => `<tr class="rvL" data-p="${x.id}"><td>${esc(nomeProd(x))}</td><td style="text-align:right"><input class="rvA" type="number" min="0" step="1" inputmode="numeric" value="${dx.por[x.id] || 0}"></td><td style="text-align:right"><input class="rvE" type="number" min="0" step="1" inputmode="numeric" placeholder="0"></td><td style="text-align:right"><b class="rvS"></b></td><td style="text-align:right"><input class="rvP" type="number" min="0" step="0.01" inputmode="decimal" value="${preco(x).toFixed(2)}"></td><td style="text-align:right" class="rvT"></td></tr>`).join('')}
    <tr><td><b>Total</b></td><td style="text-align:right"><b id="rvTa"></b></td><td style="text-align:right"><b id="rvTe"></b></td><td style="text-align:right"><b id="rvU"></b></td><td></td><td style="text-align:right"><b id="rvV"></b></td></tr></table></div>
+   <div class="row" style="gap:8px;align-items:center;margin-top:10px"><label class="lb" style="margin:0">Consignado deixado em</label><input type="date" id="rvDeix" value="${dx.em ? isoDe(new Date(dx.em)) : ''}" style="width:auto"></div>
    <label class="chkcomp"><input type="checkbox" id="rvRec"> Recolhi o que encontrei (volta para o estoque)</label>
    <h4 style="margin:14px 0 6px">Pagamento</h4>${blocoPag('rv', p.condicao && FORMAS.includes(p.condicao) ? p.condicao : 'Pix')}
    <label class="chkcomp"><input type="checkbox" id="rvBling" checked> Mandar para o Bling (pedido de venda e conta a receber)</label>
@@ -3750,11 +3751,14 @@ async function reaverConsignado(p) {
       const ped = await db.criarPedidoEntrega({ pdvId: p.id, usuarioId: S.eu.id, itens: it, pedido: { tipo: 'reposicao', condicao: g.condicao, unidades: un, valor: g.total, pago_na_hora: g.condicao === 'Dinheiro', vencimento: g.vencimento, observacao: obs.slice(0, 900), ...g.extra } });
       await db.atualizarPdv(p.id, { etapa: 'ativo', condicao: g.forma, etapa_motivo: 'Consignado vendido: virou cliente ativo' });
       setNfCliente(p.id, g.pediuNf); if (g.pediuNf) await salvarPedFin(ped.id, { pediu_nf: true });
+      await salvarPedFin(ped.id, { acerto: { deixado_em: $('#rvDeix').value || (dx.em ? isoDe(new Date(dx.em)) : null), em: new Date().toISOString(), recolheu: rec, linhas: todos.filter(i => i.tinha || i.enc).map(i => ({ pid: i.produto_id, tinha: i.tinha, enc: i.enc, u: i.preco_unit })) } }).catch(() => { });
       if (rec) { const q = {}; todos.forEach(i => { if (i.enc > 0) q[i.produto_id] = i.enc; }); estoqueConsignado(q, `Recolhido do consignado · ${p.nome}`, 'E'); }
       db.auditar('Consignado reavido', p.nome, { vendeu: un, valor: g.total, recolheu: rec });
       const mandar = $('#rvBling').checked; fecharModal(); await recarregar(); toast(`Venda do consignado lançada (${un} un. · ${brl(g.total)}). ${p.nome} agora é cliente ativo.`);
       if (mandar) enviarAoBling(ped.id, p.nome, g.pago, false, g.pagoConta);
-      abrirPerfil(p.id);
+      modal(`<h3 style="margin-top:0">Consignado acertado ✓</h3><p>${esc(p.nome)} vendeu <b>${un} un.</b> e paga <b>${brl(g.total)}</b>. Agora é cliente ativo.</p><p class="psub">Baixe o PDF do acerto para mandar ao cliente: mostra o que foi deixado, o que você encontrou, o vendido e o total.${mandar ? ' O número do Bling entra no PDF assim que o pedido subir (alguns segundos).' : ''}</p>
+       <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" id="rvFim">Fechar</button><button class="btn pri" id="rvPdf">📄 Baixar PDF do acerto</button></div>`);
+      $('#rvPdf').onclick = e => baixarPedidoPDF(ped.id, p, e.currentTarget); $('#rvFim').onclick = () => { fecharModal(); abrirPerfil(p.id); };
     } catch (e) { $('#rvOk').disabled = false; erro(e); }
   };
 }
@@ -6205,9 +6209,11 @@ async function dadosPedidoPDF(id, p) {
   }
   vendedor = S.base.regras.pdf_vendedor || 'Gustavo'; // PDF do pedido sai sempre com o nome do Gustavo como vendedor (o vendedor do Bling pode ser outro)
   return { E, numero, data, prevista: data, vendedor, cli, itens: [...itens, ...bon], sub, desc: Math.max(0, sub + frete - +o.valor), frete, total: +o.valor,
-    parcelas: pags.map(x => ({ venc: x.vencimento, forma: String(x.forma || '').replace(/\s*-\s*Bling Conta/i, ''), valor: +x.valor, obs: '' })), obs: o.observacao || '', pago: !!F.pago, nfe: F.nfe };
+    parcelas: pags.map(x => ({ venc: x.vencimento, forma: String(x.forma || '').replace(/\s*-\s*Bling Conta/i, ''), valor: +x.valor, obs: '' })), obs: F.acerto ? '' : o.observacao || '', pago: !!F.pago, nfe: F.nfe,
+    acerto: F.acerto ? { ...F.acerto, linhas: (F.acerto.linhas || []).map(l => { const x = pr[l.pid] || {}; return { desc: x.nome || nomeProd(x), cod: x.bling_codigo || '', tinha: +l.tinha || 0, enc: +l.enc || 0, vend: Math.max(0, (+l.tinha || 0) - (+l.enc || 0)), u: +l.u || 0 }; }) } : null };
 }
 function htmlPedidoPDF(P) {
+  if (P.acerto) return htmlAcertoPDF(P);
   const R = v => (Math.round((+v || 0) * 100) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), q = v => (+v || 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
   const un = P.itens.reduce((a, i) => a + i.q, 0), ouro = '#C9A46A', tinta = '#151312', creme = '#F7F2EA';
   return `<div id="pdfPed" style="width:794px;min-height:1122px;background:#fff;color:${tinta};font-family:'Open Sans',Arial,sans-serif;font-size:12px;position:relative;box-sizing:border-box">
@@ -6237,6 +6243,39 @@ function htmlPedidoPDF(P) {
    <div style="position:absolute;left:0;right:0;bottom:0;background:${tinta};color:#CFC7BB;padding:16px 44px;display:flex;justify-content:space-between;align-items:center;font-size:10.5px">
     <span style="color:#fff;font-weight:600">Obrigado pela parceria!</span><span>${esc(P.E.nome)} · ${esc(P.E.fone)}</span></div></div>`;
 }
+// PDF do acerto do consignado: o que foi deixado, o que foi encontrado, o vendido e o total a pagar
+function htmlAcertoPDF(P) {
+  const R = v => (Math.round((+v || 0) * 100) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), ouro = '#C9A46A', tinta = '#151312', creme = '#F7F2EA', A = P.acerto, L = A.linhas;
+  const tt = k => L.reduce((a, l) => a + l[k], 0), valDeix = L.reduce((a, l) => a + l.tinha * l.u, 0), valEnc = L.reduce((a, l) => a + l.enc * l.u, 0);
+  const box = (k, v) => `<div style="border:1px solid #E4DCCF;border-radius:10px;padding:8px 14px;min-width:92px"><div style="font-size:9.5px;color:#8A8178;text-transform:uppercase;letter-spacing:1px">${k}</div><div style="font-weight:700;font-size:13px;margin-top:2px">${esc(v)}</div></div>`;
+  const th = (t, al = 'right', pad = '11px 8px') => `<th style="text-align:${al};padding:${pad}">${t}</th>`;
+  return `<div id="pdfPed" style="width:794px;min-height:1122px;background:#fff;color:${tinta};font-family:'Open Sans',Arial,sans-serif;font-size:12px;position:relative;box-sizing:border-box">
+   <div style="background:${tinta};padding:30px 44px 26px;display:flex;justify-content:space-between;align-items:center">
+    <img src="logo-branca.png" style="height:40px" crossorigin="anonymous">
+    <div style="text-align:right;color:#CFC7BB;font-size:10.5px;line-height:1.6"><b style="color:#fff;font-size:11.5px">${esc(P.E.razao)}</b><br>${esc(P.E.fone)} · ${esc(P.E.end)}<br>${esc(P.E.cidade)}<br>CNPJ ${esc(P.E.cnpj)} · IE ${esc(P.E.ie)}</div></div>
+   <div style="height:4px;background:${ouro}"></div>
+   <div style="padding:30px 44px 0;display:flex;justify-content:space-between;align-items:flex-end">
+    <div><div style="font-size:10.5px;letter-spacing:3px;text-transform:uppercase;color:${ouro};font-weight:700">Acerto do consignado</div><div style="font-size:30px;font-weight:700;line-height:1.1;margin-top:4px">Resultado do consignado</div>${P.numero ? `<div style="color:#8A8178;margin-top:4px">Pedido nº ${esc(P.numero)}</div>` : ''}</div>
+    <div style="display:flex;gap:8px">${box('Deixado em', dBR(A.deixado_em))}${box('Acerto em', dBR(A.em || P.data))}${P.vendedor ? box('Vendedor', P.vendedor.split(' ').slice(0, 2).join(' ')) : ''}</div></div>
+   <div style="margin:22px 44px 0;background:${creme};border-radius:14px;padding:18px 22px;display:flex;justify-content:space-between;gap:20px">
+    <div><div style="font-size:9.5px;color:#8A8178;text-transform:uppercase;letter-spacing:1.5px;font-weight:700">Cliente</div><div style="font-size:18px;font-weight:700;margin-top:4px">${esc(P.cli.fantasia || P.cli.razao || '')}</div>${P.cli.razao && P.cli.razao !== P.cli.fantasia ? `<div style="color:#5E5750;margin-top:2px">${esc(P.cli.razao)}</div>` : ''}
+     <div style="color:#5E5750;margin-top:8px;line-height:1.6">${[P.cli.doc && (P.cli.doc.length > 14 ? 'CNPJ ' : 'CPF ') + esc(P.cli.doc), P.cli.ie && 'IE ' + esc(P.cli.ie)].filter(Boolean).join(' · ')}${P.cli.end ? '<br>' + esc(P.cli.end) : ''}${P.cli.cidade ? '<br>' + esc(P.cli.cidade) : ''}</div></div>
+    ${P.cli.fone ? `<div style="text-align:right;align-self:flex-end;color:#5E5750">${esc(P.cli.fone)}</div>` : ''}</div>
+   <div style="margin:18px 44px 0;display:flex;gap:10px">${[['Deixado', tt('tinha') + ' un.', 'R$ ' + R(valDeix)], ['Encontrado', tt('enc') + ' un.', 'R$ ' + R(valEnc)], ['Vendido', tt('vend') + ' un.', 'R$ ' + R(P.sub)]].map(([k, a, b], i) => `<div style="flex:1;border-radius:12px;padding:12px 16px;${i === 2 ? `background:${tinta};color:#fff` : `border:1px solid #E4DCCF`}"><div style="font-size:9.5px;text-transform:uppercase;letter-spacing:1.5px;font-weight:700;color:${i === 2 ? ouro : '#8A8178'}">${k}</div><div style="font-size:20px;font-weight:700;margin-top:2px">${a}</div><div style="color:${i === 2 ? '#CFC7BB' : '#8A8178'}">${b}</div></div>`).join('')}</div>
+   <div style="margin:18px 44px 0;border-radius:14px;overflow:hidden;border:1px solid #E4DCCF"><table class="pdft" style="width:100%;border-collapse:collapse"><style>.pdft td,.pdft th{border:0!important;border-bottom:1px solid #EFE8DD!important}.pdft tr:last-child td{border-bottom:0!important}</style>
+    <tr style="background:${tinta};color:#fff;font-size:10px;text-transform:uppercase;letter-spacing:1px">${th('Produto', 'left', '11px 16px')}${th('Deixado')}${th('Encontrado')}${th('Vendido')}${th('Unitário')}${th('Total', 'right', '11px 16px')}</tr>
+    ${L.map((l, k) => `<tr style="background:${k % 2 ? '#FBF8F3' : '#fff'}"><td style="padding:10px 16px;font-weight:600">${esc(l.desc || '')}</td><td style="padding:10px 8px;text-align:right">${l.tinha}</td><td style="padding:10px 8px;text-align:right">${l.enc}</td><td style="padding:10px 8px;text-align:right;font-weight:700">${l.vend}</td><td style="padding:10px 8px;text-align:right">R$ ${R(l.u)}</td><td style="padding:10px 16px;text-align:right;font-weight:700">R$ ${R(l.vend * l.u)}</td></tr>`).join('')}
+    <tr style="background:${creme};font-weight:700"><td style="padding:10px 16px">Total</td><td style="padding:10px 8px;text-align:right">${tt('tinha')}</td><td style="padding:10px 8px;text-align:right">${tt('enc')}</td><td style="padding:10px 8px;text-align:right">${tt('vend')}</td><td></td><td style="padding:10px 16px;text-align:right">R$ ${R(P.sub)}</td></tr></table></div>
+   <div style="margin:18px 44px 0;display:flex;justify-content:space-between;gap:24px;align-items:flex-start">
+    <div style="flex:1;color:#5E5750;line-height:1.6">${A.recolheu ? 'O que foi encontrado foi <b>recolhido</b>.' : 'O que foi encontrado <b>continua no expositor</b>.'}<br>Vendido = deixado − encontrado.
+     ${P.parcelas.length ? `<div style="font-size:9.5px;color:#8A8178;text-transform:uppercase;letter-spacing:1.5px;font-weight:700;margin:14px 0 8px">Pagamento</div>${P.parcelas.map(x => `<div style="display:flex;justify-content:space-between;border-bottom:1px solid #EFE8DD;padding:7px 0;color:${tinta}"><span><b>${esc(x.forma || '—')}</b> <span style="color:#8A8178">· vence ${dBR(x.venc)}</span></span><b>R$ ${R(x.valor)}</b></div>`).join('')}` : ''}
+     ${P.pago ? `<div style="margin-top:10px;display:inline-block;background:#E4F2E7;color:#1F6B35;border-radius:999px;padding:4px 12px;font-weight:700;font-size:11px">✓ Pago</div>` : ''}</div>
+    <div style="width:270px;border-radius:14px;overflow:hidden;border:1px solid #E4DCCF">
+     ${[['Valor deixado', 'R$ ' + R(valDeix)], ['Valor encontrado', '− R$ ' + R(valEnc)], ...(P.frete > 0 ? [['Entrega', 'R$ ' + R(P.frete)]] : [])].map(([k, v]) => `<div style="display:flex;justify-content:space-between;padding:8px 16px;border-bottom:1px solid #EFE8DD"><span style="color:#8A8178">${k}</span><b>${v}</b></div>`).join('')}
+     <div style="background:${tinta};color:#fff;padding:14px 16px;display:flex;justify-content:space-between;align-items:center"><span style="font-size:10px;letter-spacing:2px;text-transform:uppercase;color:#CFC7BB">Total a pagar</span><b style="font-size:22px;color:${ouro}">R$ ${R(P.total)}</b></div></div></div>
+   <div style="position:absolute;left:0;right:0;bottom:0;background:${tinta};color:#CFC7BB;padding:16px 44px;display:flex;justify-content:space-between;align-items:center;font-size:10.5px">
+    <span style="color:#fff;font-weight:600">Obrigado pela parceria!</span><span>${esc(P.E.nome)} · ${esc(P.E.fone)}</span></div></div>`;
+}
 async function baixarPedidoPDF(id, p, btn) { return baixarPDFDe(() => dadosPedidoPDF(id, p), btn); }
 // entrega agendada: se já virou pedido usa o pedido; senão monta com o que foi salvo na entrega (itens, preços e pagamento)
 async function dadosEntregaPDF(pdvId) {
@@ -6260,7 +6299,7 @@ async function baixarPDFDe(pegar, btn) {
     const [P, h2p] = await Promise.all([pegar(), carregarH2P()]);
     const box = document.createElement('div'); box.style.cssText = 'position:fixed;left:-10000px;top:0;z-index:-1'; box.innerHTML = htmlPedidoPDF(P); document.body.appendChild(box);
     await Promise.all([...box.querySelectorAll('img')].map(im => im.complete ? 1 : new Promise(r => { im.onload = im.onerror = r; })));
-    const nome = `Pedido ${P.numero || (P.rotulo ? 'entrega ' + (P.prevista ? dstr(P.prevista + 'T12:00').replace(/\//g, '-') : '') : '')} - ${(P.cli.fantasia || 'cliente').replace(/[\\/:*?"<>|]/g, '')}.pdf`;
+    const nome = P.acerto ? `Acerto do consignado - ${(P.cli.fantasia || 'cliente').replace(/[\\/:*?"<>|]/g, '')}.pdf` : `Pedido ${P.numero || (P.rotulo ? 'entrega ' + (P.prevista ? dstr(P.prevista + 'T12:00').replace(/\//g, '-') : '') : '')} - ${(P.cli.fantasia || 'cliente').replace(/[\\/:*?"<>|]/g, '')}.pdf`;
     await h2p().set({ margin: 0, filename: nome, image: { type: 'jpeg', quality: 0.96 }, html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' }, jsPDF: { unit: 'px', format: [794, 1122], hotfixes: ['px_scaling'] } }).from(box.firstElementChild).save();
     box.remove(); toast('PDF baixado');
   } catch (e) { erro(e); }
