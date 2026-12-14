@@ -6334,9 +6334,9 @@ function perguntarContaPago(forma) {
   return new Promise(async resolve => {
     modal('<div class="loading">Carregando contas…</div>'); const ls = await contasFinLista(), pad = contaPadraoForma(forma);
     modal(`<h3>Onde caiu o pagamento?</h3><p style="color:var(--soft);margin-top:0">Forma do pedido: <b>${esc(forma || '—')}</b>. A baixa vai para esta conta e aparece em Caixas e bancos.</p>
-      <label>Conta financeira</label><select id="cpC">${ls.map(c => `<option value="${c.id}" ${String(c.id) === pad ? 'selected' : ''}>${esc(c.descricao)}</option>`).join('')}</select>
+      <label>Conta financeira</label><select id="cpC">${ls.length ? '' : '<option value="">conta da forma (Regras e metas)</option>'}${ls.map(c => `<option value="${c.id}" ${String(c.id) === pad ? 'selected' : ''}>${esc(c.descricao)}</option>`).join('')}</select>
       <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn" id="cpN">Cancelar</button><button class="btn pri" id="cpOk">Dar baixa</button></div>`);
-    $('#cpN').onclick = () => { fecharModal(); resolve(null); }; $('#cpOk').onclick = () => { const v = $('#cpC').value; fecharModal(); resolve(v || null); };
+    $('#cpN').onclick = () => { fecharModal(); resolve(null); }; $('#cpOk').onclick = () => { const v = $('#cpC').value; fecharModal(); resolve(v || 'padrao'); };
   });
 }
 async function baixarNoBling(pedidoId, portador = null) {
@@ -6422,15 +6422,16 @@ function ligarFinPedido(o, p) {
   if ($('#vpConta')) $('#vpConta').onclick = async () => { $('#vpConta').disabled = true; $('#vpConta').textContent = 'Lançando…';
     try { const r = await db.bling('contas_pedido', { pedido_id: o.id }); await salvarPedFin(o.id, { contas: r.contas, conta_erro: null }); toast(r.contas?.length ? 'Conta a receber lançada no Bling' : 'O Bling diz que as contas já estão lançadas, mas não aparecem em Contas a receber: confira em Caixas e bancos no Bling'); if (!r.contas?.length) await salvarPedFin(o.id, { conta_erro: 'O Bling diz que as contas deste pedido já foram lançadas, mas elas não aparecem em Contas a receber. Com a forma Dinheiro, o Bling pode lançar direto no caixa (já recebido): confira em Financeiro → Caixas e bancos.' }); }
     catch (e) { if (erroDeCliente(msgBling(e)) && await corrigirClienteETentar(o.pdv_id, msgBling(e), () => db.bling('contas_pedido', { pedido_id: o.id }).then(r => { salvarPedFin(o.id, { contas: r.contas, conta_erro: null }); toast('Conta a receber lançada no Bling'); }))) return; await salvarPedFin(o.id, { conta_erro: msgBling(e).slice(0, 500) }); toast('Conta não lançada: ' + msgBling(e)); } volta(); };
-  if ($('#vpPago')) $('#vpPago').onclick = async () => { const port = await perguntarContaPago(o.condicao); if (!port) return volta(); $('#vpPago').disabled = true; $('#vpPago').textContent = 'Dando baixa…';
+  if ($('#vpPago')) $('#vpPago').onclick = async () => { let port = await perguntarContaPago(o.condicao); if (!port) return volta(); if (port === 'padrao') port = null;
+    modal(`<h3 style="margin-top:0">Dando baixa no Bling…</h3><p class="psub">${esc(p.nome || '')} · ${brl(+o.valor || 0)}${port ? ' · ' + esc(nomeContaFin(port)) : ''}</p><div class="loading"></div>`);
     let res = null;
     try { const { r, falha } = await baixarNoBling(o.id, port), feita = (r.contas || []).some(c => c.ok && !c.boleto);
       if (falha.length) res = { ok: false, txt: 'O Bling não aceitou a baixa: ' + (falha[0].erro || 'veja o aviso no pedido') };
       else if (!feita) res = { ok: false, txt: 'Nenhuma conta foi baixada no Bling. Tente "Marcar como pago" de novo.' };
-      else { modal(`<h3 style="margin-top:0">Baixa feita no Bling ✓</h3><p>Conferindo o lançamento em <b>Caixas e bancos</b> (${esc(nomeContaFin(port))})…</p><div class="loading"></div>`);
+      else { modal(`<h3 style="margin-top:0">Baixa feita no Bling ✓</h3><p>Conferindo o lançamento em <b>Caixas e bancos</b>${port ? ' (' + esc(nomeContaFin(port)) + ')' : ''}…</p><div class="loading"></div>`);
         const cx = await conferirCaixaPedido(o, port);
         res = cx ? { ok: true, txt: `Recebido <b>${brl(cx.valor)}</b> em <b>${esc(nomeContaFin(cx.conta))}</b> no dia ${dstr(cx.data + 'T12:00')}.<br>O lançamento já está em <b>Caixas e bancos</b> ✓` }
-          : { ok: null, txt: `A conta a receber foi baixada em <b>${esc(nomeContaFin(port))}</b>, mas o lançamento ainda não apareceu em Caixas e bancos. O Bling às vezes demora: confira em Caixas e bancos daqui a pouco.` }; } }
+          : { ok: null, txt: `A conta a receber foi baixada${port ? ' em <b>' + esc(nomeContaFin(port)) + '</b>' : ''}, mas o lançamento ainda não apareceu em Caixas e bancos. O Bling às vezes demora: confira em Caixas e bancos daqui a pouco.` }; } }
     catch (e) { await salvarPedFin(o.id, { pago_erro: msgBling(e).slice(0, 400) }); res = { ok: false, txt: 'Baixa não feita: ' + esc(msgBling(e)) }; }
     modal(`<h3 style="margin-top:0">${res.ok ? '✅ Pagamento registrado' : res.ok === null ? '⏳ Baixa feita, caixa pendente' : '⚠️ Pagamento não registrado'}</h3><p>${res.txt}</p><div class="row" style="justify-content:flex-end;gap:8px">${res.ok ? '<button class="btn" id="pgCx">Ver Caixas e bancos</button>' : ''}<button class="btn pri" id="pgOk">Voltar ao pedido</button></div>`);
     $('#pgOk').onclick = volta; if ($('#pgCx')) $('#pgCx').onclick = () => { fecharModal(); irPara('fcaixa'); }; };
