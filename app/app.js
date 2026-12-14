@@ -2553,7 +2553,7 @@ function painelCustos() {
         <td><select class="cuI" data-i="${k}" data-k="unid">${['g', 'ml', 'un'].map(u => `<option ${u === i.unid ? 'selected' : ''}>${u}</option>`).join('')}</select></td><td>${R4(custoUnIns(i))}/${esc(i.unid)}</td><td><small>${i.cotacao ? dstr(i.cotacao + 'T12:00') : '—'}</small></td><td>${varIns(i)}</td><td><button class="mini" data-delins="${k}" title="Tirar insumo">✕</button></td></tr>`).join('')}</table></div>
      <button class="mini" id="cuAddIns" style="margin-top:6px">+ insumo</button>
      <div id="cuABC" style="margin-top:16px">${abcInsumosHtml(c)}</div>
-     ${c.receitas.map((r, k) => `<details style="margin-top:14px"><summary><b>Ficha técnica · ${esc(r.nome)}</b> · rende <input type="number" class="cuR" data-r="${k}" value="${r.rend}" style="width:70px" onclick="event.stopPropagation()"> ${esc(r.urend)} · custo ${R2(custoReceita(c, r.id))} (${R4(custoReceita(c, r.id) / (+r.rend || 1))}/${esc(r.urend)})</summary>
+     ${c.receitas.map((r, k) => `<details style="margin-top:14px"><summary><b>Ficha técnica · ${esc(r.nome)}</b> · rende <input type="number" class="cuR" data-r="${k}" value="${r.rend}" style="width:70px" onclick="event.stopPropagation()"> ${esc(r.urend)} · custo ${R2(custoReceita(c, r.id))} (${R4(custoReceita(c, r.id) / (+r.rend || 1))}/${esc(r.urend)})${r.id === 'recheio' ? ` · produz sempre <input type="number" min="1" step="1" class="cuLote" data-r="${k}" value="${+r.lote || 2}" style="width:50px" onclick="event.stopPropagation()"> receita(s) por vez` : ''}</summary>
        <table class="dped" style="margin-top:6px"><tr><th>Ingrediente</th><th>Insumo</th><th>Quantidade</th><th>Custo</th><th></th></tr>${r.itens.map((it, j) => `<tr><td><input class="cuRi" data-r="${k}" data-j="${j}" data-k="nome" value="${esc(it.nome || '')}" style="width:150px"></td>
         <td><select class="cuRi" data-r="${k}" data-j="${j}" data-k="ref">${c.insumos.map(i => `<option value="ins:${i.id}" ${'ins:' + i.id === it.ref ? 'selected' : ''}>${esc(i.nome)}</option>`).join('')}</select></td>
         <td><input type="number" step="0.01" class="cuRi" data-r="${k}" data-j="${j}" data-k="qtd" value="${it.qtd}" style="width:84px"> ${esc(unidRef(c, it.ref))}</td><td>${R2(custoRef(c, it.ref, +it.qtd || 0))}</td><td><button class="mini" data-delri="${k}:${j}">✕</button></td></tr>`).join('')}</table>
@@ -2571,6 +2571,7 @@ function painelCustos() {
     el.querySelectorAll('[data-delins]').forEach(b => b.onclick = () => { const x = c.insumos[+b.dataset.delins]; const usa = c.receitas.some(r => r.itens.some(it => it.ref === 'ins:' + x.id)) || Object.values(c.sabores).some(s => s.add.some(a => a.ref === 'ins:' + x.id)); if (usa) return toast(x.nome + ' está numa ficha técnica: tire de lá primeiro'); c.insumos.splice(+b.dataset.delins, 1); salvar('Insumo removido'); });
     el.querySelector('#cuAddIns').onclick = () => { const nome = prompt('Nome do insumo'); if (!nome) return; let id = nome.normalize('NFKD').replace(/[^\w]+/g, '_').toLowerCase(); while (insDe(c, id)) id += '_'; c.insumos.push({ id, nome, compra: '', preco: 0, conteudo: 1000, unid: 'g', cotacao: hojeISO() }); salvar(); };
     el.querySelectorAll('.cuR').forEach(i => i.onchange = () => { c.receitas[+i.dataset.r].rend = +i.value || 1; salvar(); });
+    el.querySelectorAll('.cuLote').forEach(i => i.onchange = () => { c.receitas[+i.dataset.r].lote = Math.max(1, Math.round(+i.value || 2)); salvar(); });
     el.querySelectorAll('.cuRi').forEach(i => i.onchange = () => { const it = c.receitas[+i.dataset.r].itens[+i.dataset.j]; it[i.dataset.k] = i.dataset.k === 'qtd' ? +i.value || 0 : i.value; salvar(); });
     el.querySelectorAll('[data-delri]').forEach(b => b.onclick = () => { const [r, j] = b.dataset.delri.split(':').map(Number); c.receitas[r].itens.splice(j, 1); salvar(); });
     el.querySelectorAll('[data-addri]').forEach(b => b.onclick = () => { c.receitas[+b.dataset.addri].itens.push({ ref: 'ins:' + c.insumos[0].id, qtd: 0, nome: '' }); salvar(); });
@@ -7091,6 +7092,13 @@ function consumoProducao(qtds, recheioPronto) { // qtds: {B1: n, ...} → {INS-x
 }
 function paraBling(acc) { const out = {}; Object.entries(INS_BLING).forEach(([cod, [id, , f]]) => { if (!acc[id]) return; const q = acc[id] * f; out[cod] = Math.abs(q - Math.round(q)) < 0.02 ? Math.round(q) : Math.round(q * 1000) / 1000; }); return out; }
 const consumoRecheio = g => paraBling(usoInsumos(custosCfg(), REC_RECHEIO, +g || 0));
+// o recheio é produzido em lotes de N receitas (padrão 2: a bag de 5 kg de leite condensado não pode ser guardada aberta)
+const loteRecheio = () => { const r = recDe(custosCfg(), 'recheio'); return { rend: +r?.rend || 3100, n: Math.max(1, Math.round(+r?.lote || 2)), g: (+r?.rend || 3100) * Math.max(1, Math.round(+r?.lote || 2)) }; };
+// recheio que falta para uma produção de brownies → lotes inteiros a produzir
+function planoRecheio(qt, gTem) { const c = custosCfg(), L = loteRecheio();
+  const gUsa = Object.entries(qt).reduce((a, [cod, n]) => a + n * (c.sabores[cod]?.add || []).filter(x => x.ref === REC_RECHEIO).reduce((b, x) => b + (+x.qtd || 0), 0), 0);
+  const falta = Math.max(0, gUsa - (gTem || 0)), lotes = falta > 0 ? Math.ceil(falta / L.g - 1e-9) : 0;
+  return { gUsa, gTem: gTem || 0, falta, lotes, gProd: lotes * L.g, sobra: (gTem || 0) + lotes * L.g - gUsa, L }; }
 // motivos de perda (produção e estoque)
 const MOTIVOS_PERDA = ['Queimou / passou do ponto', 'Quebrou ao cortar', 'Fora do padrão', 'Degustação / amostra', 'Venceu', 'Amassou / danificou', 'Embalagem rasgou', 'Outro'];
 async function registrarPerda(reg) { const ls = [{ em: new Date().toISOString(), quem: S.eu?.nome || '', ...reg }, ...(S.base.regras.perdas || [])].slice(0, 1000); await db.salvarRegra('perdas', ls); S.base.regras.perdas = ls; }
@@ -7145,7 +7153,7 @@ function ebProd() {
     const qt = Object.fromEntries(sab.map(p => [p.cod, (+EB.formas[p.cod] || 0) * rend])), cons = consumoProducao(qt, !!pRec), dIns = depDe('Insumos');
     // recheio de beijinho: quanto essa produção usa, quanto tem pronto e quanto produzir
     const gUsa = Object.entries(qt).reduce((a, [cod, n]) => a + n * (c.sabores[cod]?.add || []).filter(x => x.ref === REC_RECHEIO).reduce((b, x) => b + (+x.qtd || 0), 0), 0);
-    const gTem = pRec ? (EB.saldo[pRec.id]?.[dIns] || 0) : 0, gSug = gUsa > gTem ? Math.ceil((gUsa - gTem) / recRend) * recRend : 0, gProd = +EB.recG || 0;
+    const gTem = pRec ? (EB.saldo[pRec.id]?.[dIns] || 0) : 0, PR = planoRecheio(qt, gTem), gSug = PR.gProd; if (EB.recG == null && gSug) EB.recG = gSug; const gProd = +EB.recG || 0;
     const linhasRec = Object.entries(consumoRecheio(gProd)).map(([cod, q]) => linhaIns(cod, q, dIns)).sort((a, b) => b.falta - a.falta || a.cod.localeCompare(b.cod));
     const bons = cod => EB.bons[cod] == null || EB.bons[cod] === '' ? qt[cod] : Math.max(0, Math.min(qt[cod], +EB.bons[cod] || 0));
     const linhas = Object.entries(cons).map(([cod, q]) => linhaIns(cod, q, dIns)).sort((a, b) => b.falta - a.falta || a.cod.localeCompare(b.cod));
@@ -7155,7 +7163,7 @@ function ebProd() {
     $('#ebCorpo').innerHTML = `<div class="panel"><h3>🥥 Recheio de beijinho</h3>${!pRec ? `<p class="psub">O recheio é produzido à parte. Crie o insumo <b>Recheio de beijinho</b> (INS-022, em gramas) no Bling: a produção do recheio tira os insumos da receita e dá entrada no recheio pronto, e o brownie de beijinho passa a gastar o recheio pronto.</p><button class="btn pri" id="recCriar">Criar o insumo Recheio de beijinho no Bling</button>`
       : `<p class="psub">Produza o recheio antes dos brownies: os insumos da receita saem do depósito Insumos e entram os gramas de Recheio de beijinho. Na ordem de produção abaixo, o brownie de beijinho gasta o recheio pronto. 1 receita = ${fq3(recRend)} g.</p>
       <div class="kpis"><div class="kpi"><small>Recheio pronto</small><b>${fq3(gTem)} g</b></div><div class="kpi"><small>A produção abaixo usa</small><b>${fq3(gUsa)} g</b></div><div class="kpi"><small>${gUsa > gTem ? 'Falta' : 'Sobra'}</small><b style="color:${gUsa > gTem ? 'var(--t-bad)' : 'var(--t-ok)'}">${fq3(Math.abs(gTem - gUsa))} g</b></div></div>
-      <div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap;margin-top:8px"><label>Produzir (g)<br><input type="number" min="0" step="1" id="recG" value="${EB.recG ?? ''}" placeholder="0" style="width:110px"></label>${gSug ? `<button class="mini" id="recSug">Usar sugestão: ${fq3(gSug)} g (${gSug / recRend} receita${gSug / recRend > 1 ? 's' : ''})</button>` : ''}</div>
+      <div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap;margin-top:8px"><label>Produzir (g)<br><input type="number" min="0" step="1" id="recG" value="${EB.recG ?? ''}" placeholder="0" style="width:110px"></label>${gSug ? `<button class="mini" id="recSug">Sugestão: ${PR.lotes} lote${PR.lotes > 1 ? 's' : ''} · ${fq3(gSug)} g</button>` : ''}<button class="mini" id="recLote">1 lote (${PR.L.n} receita${PR.L.n > 1 ? 's' : ''}) · ${fq3(PR.L.g)} g</button></div>
       ${gProd > 0 ? `<label>Quem produziu o recheio</label>${chipsEquipe('recE', EB.equipe || [])}<p class="ftit" style="margin-top:10px">Insumos do recheio</p>${tabIns(linhasRec)}<div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn pri" id="recOk">🥣 Produzir recheio · entram ${fq3(gProd)} g</button></div>` : ''}`}</div>
      <div class="panel"><h3>Ordem de produção</h3><p class="psub">Cada forma rende ${rend} brownies. Ao produzir, o app tira os insumos do depósito <b>Insumos</b> pela ficha técnica e dá entrada só dos brownies <b>bons</b> em <b>Produtos para venda</b>. A diferença fica registrada como perda.</p>
       <div style="overflow-x:auto"><table class="dped"><tr><th>Sabor</th><th>Formas</th><th style="text-align:right">Esperado</th><th title="Quantos saíram bons para vender (deixe em branco se foram todos)">Bons</th><th style="text-align:right">Perda</th><th>Motivo da perda</th><th style="text-align:right">Estoque hoje</th></tr>${sab.map(p => { const pd = qt[p.cod] - bons(p.cod); return `<tr><td>${esc(p.nome)}</td><td><input type="number" min="0" step="1" class="opF" data-c="${p.cod}" value="${EB.formas[p.cod] ?? 0}" style="width:64px"></td><td style="text-align:right">${qt[p.cod]}</td>
@@ -7180,6 +7188,7 @@ function ebProd() {
     document.querySelectorAll('.opMat').forEach(i => i.onchange = () => { EB.mat[i.dataset.k] = i.value === '' ? '' : Math.max(0, Math.round(+i.value || 0)); desenha(); });
     if ($('#recG')) $('#recG').onchange = e => { EB.recG = e.target.value === '' ? '' : Math.max(0, Math.round(+e.target.value || 0)); desenha(); };
     if ($('#recSug')) $('#recSug').onclick = () => { EB.recG = gSug; desenha(); };
+    if ($('#recLote')) $('#recLote').onclick = () => { EB.recG = PR.L.g; desenha(); };
     if ($('#recCriar')) $('#recCriar').onclick = async () => { $('#recCriar').disabled = true;
       try { const r = await db.bling('criar_produtos', { itens: [{ codigo: COD_RECHEIO, nome: 'Recheio de beijinho', unidade: 'G', custo: Math.round(custoGRecheio() * 100) / 100, obs: 'Produzido no app (ficha técnica Recheio de beijinho)' }] });
         const it = r?.itens?.[0]; if (!it?.ok) throw new Error(it?.erro || 'o Bling não criou o produto'); toast('Insumo Recheio de beijinho criado no Bling'); await carregarEB(true); ebProd(); }
@@ -7290,12 +7299,16 @@ function ebSug() {
   const c = custosCfg(), sab = EB.prods.filter(p => c.sabores[p.cod]), rend = +c.receitas.find(r => r.id === 'massa')?.rend || 30, dIns = depDe('Insumos');
   EB.plano = EB.plano || Object.fromEntries(sab.map(p => [p.cod, 4])); EB.prodsPlano = EB.prodsPlano ?? 1;
   const desenha = () => {
-    const qt = Object.fromEntries(sab.map(p => [p.cod, (+EB.plano[p.cod] || 0) * rend * (+EB.prodsPlano || 1)])), cons = consumoProducao(qt);
+    const qt = Object.fromEntries(sab.map(p => [p.cod, (+EB.plano[p.cod] || 0) * rend * (+EB.prodsPlano || 1)])), pRec = EB.prods.find(x => x.cod === COD_RECHEIO);
+    // recheio: usa o pronto primeiro; o que faltar vira lotes inteiros de N receitas
+    const PR = planoRecheio(qt, pRec ? (EB.saldo[pRec.id]?.[dIns] || 0) : 0), cons = consumoProducao(qt, true);
+    Object.entries(consumoRecheio(PR.gProd)).forEach(([cod, q]) => cons[cod] = Math.round(((cons[cod] || 0) + q) * 1000) / 1000); delete cons[COD_RECHEIO];
     const ls = EB.prods.filter(p => cons[p.cod] || minimoDe(p)).map(p => { const tem = Object.keys(INS_BLING).includes(p.cod) ? (EB.saldo[p.id]?.[dIns] || 0) : saldoTot(p), precisa = (cons[p.cod] || 0) + minimoDe(p), falta = Math.max(0, precisa - tem);
       const m = INS_BLING[p.cod], ins = m ? insDe(c, m[0]) : null, emb = ins && +ins.conteudo ? +ins.conteudo * m[2] : null, packs = emb && falta ? Math.ceil(falta / emb - 1e-9) : null, comprar = packs ? packs * emb : falta;
       return { p, tem, precisa, falta, emb, packs, comprar, preco: ins ? +ins.preco : null, compraTxt: ins?.compra || '' }; }).filter(x => x.falta > 0).sort((a, b) => (b.packs && b.preco ? b.packs * b.preco : 0) - (a.packs && a.preco ? a.packs * a.preco : 0));
     const tot = ls.reduce((a, x) => a + (x.packs && x.preco ? x.packs * x.preco : x.comprar * custoEB(x.p)), 0);
     $('#ebCorpo').innerHTML = `<div class="panel"><h3>Produção planejada</h3><p class="psub">A sugestão compara o que essa produção vai usar (mais o estoque mínimo) com o que tem hoje no depósito Insumos.</p>
+      ${PR.gUsa ? `<p class="sgRec">🥥 <b>Recheio:</b> precisa ${fq3(PR.gUsa)} g · tem ${fq3(PR.gTem)} g pronto · ${PR.lotes ? `produzir <b>${PR.lotes} lote${PR.lotes > 1 ? 's' : ''} de ${PR.L.n} receita${PR.L.n > 1 ? 's' : ''} (${fq3(PR.gProd)} g)</b> · sobra ${fq3(PR.sobra)} g` : '<b>o pronto cobre</b>, não precisa produzir'}</p>` : ''}
       <div class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-end">${sab.map(p => `<label>${esc(p.nome.replace(/^Brownie /, ''))}<br><input type="number" min="0" class="sgF" data-c="${p.cod}" value="${EB.plano[p.cod] ?? 0}" style="width:70px"> formas</label>`).join('')}
        <label>Quantas produções<br><input type="number" min="1" id="sgN" value="${EB.prodsPlano}" style="width:70px"></label><div style="padding-bottom:6px"><b>${Object.values(qt).reduce((a, b) => a + b, 0)} brownies</b></div></div></div>
      <div class="panel" style="overflow-x:auto"><h3>O que comprar</h3>${ls.length ? `<table class="dped"><tr><th><input type="checkbox" id="sgAll" checked></th><th>Insumo</th><th style="text-align:right">Precisa</th><th style="text-align:right">Tem</th><th style="text-align:right">Falta</th><th style="text-align:right">Comprar</th><th style="text-align:right">Custo</th></tr>
