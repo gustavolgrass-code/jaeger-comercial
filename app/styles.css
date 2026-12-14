@@ -920,3 +920,4 @@ section:fullscreen #mapa{height:100vh}
 .cxIni b{font-size:18px}.cxIni.fim{background:transparent;border:1px dashed var(--line);font-weight:500}
 .rvTab input{width:62px;text-align:right}.rvTab .rvP{width:74px}
 @media (max-width:760px){.rvTab th,.rvTab td{padding:6px 4px;font-size:13px}.rvTab input{width:48px;padding:6px 4px}.rvTab .rvP{width:60px}}
+.mlCInfo{margin-top:8px;padding:8px 10px;border-radius:8px;background:var(--sand);font-size:13px;line-height:1.5}

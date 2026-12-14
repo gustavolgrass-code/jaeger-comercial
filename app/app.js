@@ -6537,7 +6537,7 @@ const minimoDe = p => +(S.base.regras.est_minimo || {})[p.cod] || 0;
 async function lancarEB(movs, motivo) {
   const r = await db.bling('lancar_estoque', { itens: movs.map(m => ({ id: m.p.id, deposito: m.dep, quantidade: Math.round(m.qtd * 1000) / 1000, operacao: m.op, custo: m.custo, obs: (motivo ? motivo + ' · ' : '') + (m.obs || 'pelo app') })) });
   const falhas = (r?.itens || []).filter(x => !x.ok);
-  const log = [...movs.filter((m, i) => r?.itens?.[i]?.ok).map(m => ({ em: new Date().toISOString(), quem: S.eu?.nome || '', cod: m.p.cod, nome: m.p.nome, dep: depNome(m.dep), op: m.op, qtd: m.qtd, motivo: motivo || '', obs: m.obs || '' })), ...(S.base.regras.est_log || [])].slice(0, 500);
+  const log = [...movs.filter((m, i) => r?.itens?.[i]?.ok).map(m => ({ em: new Date().toISOString(), quem: S.eu?.nome || '', cod: m.p.cod, nome: m.p.nome, dep: depNome(m.dep), op: m.op, qtd: m.qtd, ...(m.custo ? { custo: m.custo } : {}), motivo: motivo || '', obs: m.obs || '' })), ...(S.base.regras.est_log || [])].slice(0, 500);
   await db.salvarRegra('est_log', log).catch(() => { }); S.base.regras.est_log = log; EB.ts = 0;
   if (falhas.length) throw new Error(`${falhas.length} lançamento(s) não foram: ${falhas[0].erro}`);
 }
@@ -6655,15 +6655,30 @@ function modalLancEB(p) {
    <label>Produto</label><select id="mlP">${optProds(p0?.id)}</select>
    <div class="row" style="gap:10px;flex-wrap:wrap"><div><label>Tipo</label><select id="mlO"><option value="E">Entrada</option><option value="S">Saída</option><option value="B">Balanço (fica com este saldo)</option></select></div>
     <div><label>Depósito</label><select id="mlD">${optDeps(p0 ? depPadraoDe(p0) : '')}</select></div><div><label>Quantidade <span id="mlU"></span></label><input type="number" step="1" min="0" id="mlQ" style="width:120px"></div>
-    <div><label>Custo unit. (R$)</label><input type="number" step="0.01" min="0" id="mlC" style="width:110px"></div></div>
+    <div><label>Custo (R$) <select id="mlCU" style="padding:2px 4px;font-size:12px" hidden></select></label><input type="number" step="any" min="0" inputmode="decimal" id="mlC" style="width:110px"></div></div>
+   <div id="mlCInfo" class="mlCInfo" hidden></div>
    <label>Observação</label><input id="mlObs" style="width:100%" placeholder="Ex.: perda, quebra, ajuste, compra sem pedido">
    <p id="mlInfo" style="font-size:13px;color:var(--soft)"></p>
    <div class="row" style="margin-top:10px;justify-content:flex-end"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="mlOk">Lançar no Bling</button></div>`);
-  const info = () => { const pp = EB.prods.find(x => String(x.id) === $('#mlP').value); $('#mlU').textContent = pp ? '(' + unidCod(pp.cod) + ')' : ''; if (pp) $('#mlQ').step = /^(UN|PCT|CX)$/.test(unidCod(pp.cod)) ? '1' : 'any'; $('#mlInfo').textContent = pp ? `Saldo hoje em ${depNome($('#mlD').value)}: ${fq3(EB.saldo[pp.id]?.[$('#mlD').value] || 0)} ${unidCod(pp.cod)}` : ''; if (pp && !$('#mlC').value) $('#mlC').placeholder = custoEB(pp) ? custoEB(pp).toFixed(2) : ''; };
+  // custo: mostra o atual (por kg/L e por g/ml), o último lançado e a variação; com "por kg" o app divide por 1.000 antes de mandar
+  const grande = u => u === 'G' ? ['kg', 'g'] : u === 'ML' ? ['L', 'ml'] : null;
+  const fCusto = () => { const pp = EB.prods.find(x => String(x.id) === $('#mlP').value), g = pp && grande(unidCod(pp.cod)); return g && $('#mlCU').value === 'grande' ? 1000 : 1; };
+  const r4 = v => v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: v < 0.1 ? 5 : 2 });
+  const custoInfo = () => { const pp = EB.prods.find(x => String(x.id) === $('#mlP').value), el = $('#mlCInfo'); if (!pp) { el.hidden = true; return; }
+    const u = unidCod(pp.cod), g = grande(u), atual = custoEB(pp), ult = (S.base.regras.est_log || []).find(l => l.cod === pp.cod && +l.custo > 0);
+    const txt = v => g ? `<b>R$ ${r4(v * 1000)}/${g[0]}</b> <small>(R$ ${r4(v)}/${g[1]})</small>` : `<b>R$ ${r4(v)}/${esc(u.toLowerCase())}</b>`;
+    const dig = +$('#mlC').value, unit = dig ? dig / fCusto() : 0, vr = unit && atual ? unit / atual - 1 : null;
+    el.innerHTML = `Custo atual: ${atual ? txt(atual) : '<b>sem custo no cadastro</b>'}${ult ? ` · último lançado: ${txt(+ult.custo)} em ${dstr(ult.em)} (${ult.op === 'E' ? 'entrada' : ult.op === 'S' ? 'saída' : 'balanço'} de ${fq3(ult.qtd)} ${esc(u)})` : ''}
+      ${unit ? `<br>Vai para o Bling: <b>R$ ${r4(unit)}/${esc(g ? g[1] : u.toLowerCase())}</b>${vr != null && Math.abs(vr) >= 0.005 ? ` · <b style="color:${vr > 0 ? 'var(--t-bad)' : 'var(--t-ok)'}">${vr > 0 ? '▲' : '▼'} ${Math.abs(Math.round(vr * 100))}% ${vr > 0 ? 'acima' : 'abaixo'} do atual</b>` : vr != null ? ' · igual ao atual' : ''}` : '<br><small>Em branco: fica o custo atual.</small>'}`;
+    el.hidden = false; };
+  const custoUn = () => { const pp = EB.prods.find(x => String(x.id) === $('#mlP').value), g = pp && grande(unidCod(pp.cod)), sel = $('#mlCU');
+    if (g) { const v = sel.value || 'grande'; sel.innerHTML = `<option value="grande">por ${g[0]}</option><option value="pequeno">por ${g[1]}</option>`; sel.value = v; sel.hidden = false; } else { sel.hidden = true; sel.innerHTML = ''; } };
+  $('#mlCU').onchange = () => info(); $('#mlC').oninput = custoInfo;
+  const info = () => { custoUn(); custoInfo(); const pp = EB.prods.find(x => String(x.id) === $('#mlP').value); $('#mlU').textContent = pp ? '(' + unidCod(pp.cod) + ')' : ''; if (pp) $('#mlQ').step = /^(UN|PCT|CX)$/.test(unidCod(pp.cod)) ? '1' : 'any'; $('#mlInfo').textContent = pp ? `Saldo hoje em ${depNome($('#mlD').value)}: ${fq3(EB.saldo[pp.id]?.[$('#mlD').value] || 0)} ${unidCod(pp.cod)}` : ''; if (pp && !$('#mlC').value) { const c = custoEB(pp); $('#mlC').placeholder = c ? r4(c * fCusto()) : ''; } };
   $('#mlP').onchange = () => { const pp = EB.prods.find(x => String(x.id) === $('#mlP').value); $('#mlD').value = depPadraoDe(pp) || $('#mlD').value; info(); }; $('#mlD').onchange = info; info();
   $('#mlOk').onclick = async () => { const pp = EB.prods.find(x => String(x.id) === $('#mlP').value), q = +$('#mlQ').value; if (!pp || !(q >= 0) || $('#mlQ').value === '') return toast('Preencha a quantidade');
     if (/^(UN|PCT|CX)$/.test(unidCod(pp.cod)) && q > 0 && q < 1 && !confirm(`${fq3(q)} ${unidCod(pp.cod)} de ${pp.nome}? É menos de 1 unidade. Confirma?`)) return;
-    $('#mlOk').disabled = true; try { await lancarEB([{ p: pp, dep: +$('#mlD').value, op: $('#mlO').value, qtd: q, custo: +$('#mlC').value || undefined, obs: $('#mlObs').value.trim() }], 'Lançamento manual'); fecharModal(); toast('Lançado no Bling'); await telaEstoque(); }
+    $('#mlOk').disabled = true; try { await lancarEB([{ p: pp, dep: +$('#mlD').value, op: $('#mlO').value, qtd: q, custo: +$('#mlC').value ? Math.round(+$('#mlC').value / fCusto() * 1e6) / 1e6 : undefined, obs: $('#mlObs').value.trim() }], 'Lançamento manual'); fecharModal(); toast('Lançado no Bling'); await telaEstoque(); }
     catch (e) { $('#mlOk').disabled = false; toast(e.message); } };
 }
 function modalTransfEB(p) {
