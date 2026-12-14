@@ -918,3 +918,5 @@ section:fullscreen #mapa{height:100vh}
 .rpIt input[type=checkbox]{width:auto}
 .cxIni{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;margin-bottom:8px;border-radius:8px;background:var(--sand);font-weight:600}
 .cxIni b{font-size:18px}.cxIni.fim{background:transparent;border:1px dashed var(--line);font-weight:500}
+.rvTab input{width:62px;text-align:right}.rvTab .rvP{width:74px}
+@media (max-width:760px){.rvTab th,.rvTab td{padding:6px 4px;font-size:13px}.rvTab input{width:48px;padding:6px 4px}.rvTab .rvP{width:60px}}

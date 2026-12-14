@@ -3720,33 +3720,40 @@ async function reaverConsignado(p) {
   modal('<div class="loading">Lendo o que ficou no cliente…</div>');
   let dx, precos = {}; try { [dx, precos] = await Promise.all([db.ultimoDeixado(p.id), db.precosCliente(p.id).catch(() => ({}))]); } catch (e) { fecharModal(); return erro(e); }
   const prods = S.base.produtos.filter(x => x.ativo !== false && (x.preco > 0 || dx.por[x.id])), preco = x => Number(precos[x.id] ?? x.preco) || 0;
-  modal(`<h3 style="margin-top:0">Reaver consignado · ${esc(p.nome)}</h3><p class="psub" style="margin-top:0">O cliente fica com o que está no expositor e paga como uma venda normal, separada da reposição. As quantidades vêm do que ficou na última visita${dx.em ? ' (' + dstr(dx.em) + ')' : ''}; ajuste se precisar. O estoque não sai de novo: já saiu quando ficou consignado.</p>
-   <div style="overflow-x:auto"><table class="dped sem-cartao"><tr><th>Produto</th><th style="text-align:right">Quantidade</th><th style="text-align:right">Preço</th><th style="text-align:right">Total</th></tr>
-   ${prods.map(x => `<tr class="rvL" data-p="${x.id}"><td>${esc(nomeProd(x))}</td><td style="text-align:right"><input class="rvQ" type="number" min="0" step="1" inputmode="numeric" value="${dx.por[x.id] || 0}" style="width:70px;text-align:right"></td><td style="text-align:right"><input class="rvP" type="number" min="0" step="0.01" inputmode="decimal" value="${preco(x).toFixed(2)}" style="width:80px;text-align:right"></td><td style="text-align:right" class="rvT"></td></tr>`).join('')}
-   <tr><td><b>Total</b></td><td style="text-align:right"><b id="rvU"></b></td><td></td><td style="text-align:right"><b id="rvV"></b></td></tr></table></div>
+  modal(`<h3 style="margin-top:0">Reaver consignado · ${esc(p.nome)}</h3><p class="psub" style="margin-top:0">"Tinha" é o que ficou consignado na última visita${dx.em ? ' (' + dstr(dx.em) + ')' : ''}. Coloque quanto você <b>encontrou</b>: o cliente paga o que vendeu (tinha − encontrou), numa venda separada. Ajuste o "tinha" se precisar.</p>
+   <div style="overflow-x:auto"><table class="dped sem-cartao rvTab"><tr><th>Produto</th><th style="text-align:right">Tinha</th><th style="text-align:right">Encontrei</th><th style="text-align:right">Vendeu</th><th style="text-align:right">Preço</th><th style="text-align:right">A pagar</th></tr>
+   ${prods.map(x => `<tr class="rvL" data-p="${x.id}"><td>${esc(nomeProd(x))}</td><td style="text-align:right"><input class="rvA" type="number" min="0" step="1" inputmode="numeric" value="${dx.por[x.id] || 0}"></td><td style="text-align:right"><input class="rvE" type="number" min="0" step="1" inputmode="numeric" placeholder="0"></td><td style="text-align:right"><b class="rvS"></b></td><td style="text-align:right"><input class="rvP" type="number" min="0" step="0.01" inputmode="decimal" value="${preco(x).toFixed(2)}"></td><td style="text-align:right" class="rvT"></td></tr>`).join('')}
+   <tr><td><b>Total</b></td><td style="text-align:right"><b id="rvTa"></b></td><td style="text-align:right"><b id="rvTe"></b></td><td style="text-align:right"><b id="rvU"></b></td><td></td><td style="text-align:right"><b id="rvV"></b></td></tr></table></div>
+   <label class="chkcomp"><input type="checkbox" id="rvRec"> Recolhi o que encontrei (volta para o estoque)</label>
    <h4 style="margin:14px 0 6px">Pagamento</h4>${blocoPag('rv', p.condicao && FORMAS.includes(p.condicao) ? p.condicao : 'Pix')}
    <label class="chkcomp"><input type="checkbox" id="rvBling" checked> Mandar para o Bling (pedido de venda e conta a receber)</label>
    <div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn car" id="rvOk">Lançar venda e tornar ativo</button></div>`);
-  const ls = () => [...document.querySelectorAll('.rvL')].map(r => ({ produto_id: +r.dataset.p, quantidade: Math.max(0, Math.round(+r.querySelector('.rvQ').value || 0)), preco_unit: Math.round((+r.querySelector('.rvP').value || 0) * 100) / 100, bonificado: 0, r }));
-  let valItens = 0; const calc = () => { const it = ls(); valItens = it.reduce((a, i) => a + i.quantidade * i.preco_unit, 0); it.forEach(i => i.r.querySelector('.rvT').textContent = i.quantidade ? brl(i.quantidade * i.preco_unit) : '—');
-    $('#rvU').textContent = it.reduce((a, i) => a + i.quantidade, 0) + ' un.'; $('#rvV').textContent = brl(pag ? pag.total() : valItens); pag?.resto?.(); };
-  let pag = null; pag = ligarPag('rv', () => valItens, calc); calc();
-  document.querySelectorAll('.rvQ, .rvP').forEach(i => i.oninput = calc);
+  const ls = () => [...document.querySelectorAll('.rvL')].map(r => { const a = Math.max(0, Math.round(+r.querySelector('.rvA').value || 0)), e = Math.max(0, Math.round(+r.querySelector('.rvE').value || 0));
+    return { produto_id: +r.dataset.p, tinha: a, enc: e, quantidade: Math.max(0, a - e), preco_unit: Math.round((+r.querySelector('.rvP').value || 0) * 100) / 100, bonificado: 0, r }; });
+  let valItens = 0, pag = null;
+  const calc = () => { const it = ls(); valItens = it.reduce((a, i) => a + i.quantidade * i.preco_unit, 0);
+    it.forEach(i => { i.r.querySelector('.rvS').textContent = i.quantidade || '—'; i.r.querySelector('.rvT').textContent = i.quantidade ? brl(i.quantidade * i.preco_unit) : '—'; i.r.querySelector('.rvE').style.borderColor = i.enc > i.tinha ? 'var(--t-bad)' : ''; });
+    const sm = k => it.reduce((a, i) => a + i[k], 0); $('#rvTa').textContent = sm('tinha'); $('#rvTe').textContent = sm('enc'); $('#rvU').textContent = sm('quantidade') + ' un.'; $('#rvV').textContent = brl(pag ? pag.total() : valItens); pag?.resto?.(); };
+  pag = ligarPag('rv', () => valItens, calc); calc();
+  document.querySelectorAll('.rvA, .rvE, .rvP').forEach(i => i.oninput = calc);
   $('#rvOk').onclick = async () => {
-    const it = ls().filter(i => i.quantidade > 0).map(({ r, ...i }) => i), g = pag.ler(), un = it.reduce((a, i) => a + i.quantidade, 0);
-    if (!it.length) return toast('Coloque a quantidade que o cliente ficou');
+    const todos = ls(), it = todos.filter(i => i.quantidade > 0).map(({ r, tinha, enc, ...i }) => i), g = pag.ler(), un = it.reduce((a, i) => a + i.quantidade, 0), rec = $('#rvRec').checked;
+    if (todos.some(i => i.enc > i.tinha)) return toast('Encontrei não pode passar do que tinha');
+    if (!it.length) return toast('Nada vendido: tinha e encontrei estão iguais');
     if (!g.ok) return toast('Cada parcela precisa ter valor, e a soma não pode passar do total');
     if (!(await checarPrecoMin(it.map(i => ({ pid: i.produto_id, preco: i.preco_unit, q: i.quantidade })), p.id))) return;
     if ($('#rvBling').checked && !(await exigirFiscal(p.id))) return;
-    if (!confirm(`Lançar a venda do consignado de ${p.nome}: ${un} un. · ${brl(g.total)} (${g.condicao})?\n\nO cliente passa a Cliente ativo.`)) return;
+    if (!confirm(`Lançar a venda do consignado de ${p.nome}: vendeu ${un} un. · ${brl(g.total)} (${g.condicao})?${rec ? '\nO que você encontrou volta para o estoque.' : ''}\n\nO cliente passa a Cliente ativo.`)) return;
     $('#rvOk').disabled = true;
     try {
-      const ped = await db.criarPedidoEntrega({ pdvId: p.id, usuarioId: S.eu.id, itens: it, pedido: { tipo: 'reposicao', condicao: g.condicao, unidades: un, valor: g.total, pago_na_hora: g.condicao === 'Dinheiro', vencimento: g.vencimento, observacao: 'Venda do consignado (reaver consignado)', ...g.extra } });
+      const obs = 'Venda do consignado (reaver consignado): ' + todos.filter(i => i.tinha || i.enc).map(i => { const x = S.base.produtos.find(y => y.id === i.produto_id); return `${x ? nomeProd(x) : i.produto_id} tinha ${i.tinha}, encontrei ${i.enc}`; }).join('; ');
+      const ped = await db.criarPedidoEntrega({ pdvId: p.id, usuarioId: S.eu.id, itens: it, pedido: { tipo: 'reposicao', condicao: g.condicao, unidades: un, valor: g.total, pago_na_hora: g.condicao === 'Dinheiro', vencimento: g.vencimento, observacao: obs.slice(0, 900), ...g.extra } });
       await db.atualizarPdv(p.id, { etapa: 'ativo', condicao: g.forma, etapa_motivo: 'Consignado vendido: virou cliente ativo' });
       setNfCliente(p.id, g.pediuNf); if (g.pediuNf) await salvarPedFin(ped.id, { pediu_nf: true });
-      db.auditar('Consignado reavido', p.nome, { unidades: un, valor: g.total });
-      fecharModal(); await recarregar(); toast(`Venda do consignado lançada (${un} un. · ${brl(g.total)}). ${p.nome} agora é cliente ativo.`);
-      if ($('#rvBling')?.checked !== false) enviarAoBling(ped.id, p.nome, g.pago, false, g.pagoConta);
+      if (rec) { const q = {}; todos.forEach(i => { if (i.enc > 0) q[i.produto_id] = i.enc; }); estoqueConsignado(q, `Recolhido do consignado · ${p.nome}`, 'E'); }
+      db.auditar('Consignado reavido', p.nome, { vendeu: un, valor: g.total, recolheu: rec });
+      const mandar = $('#rvBling').checked; fecharModal(); await recarregar(); toast(`Venda do consignado lançada (${un} un. · ${brl(g.total)}). ${p.nome} agora é cliente ativo.`);
+      if (mandar) enviarAoBling(ped.id, p.nome, g.pago, false, g.pagoConta);
       abrirPerfil(p.id);
     } catch (e) { $('#rvOk').disabled = false; erro(e); }
   };
