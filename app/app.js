@@ -179,6 +179,7 @@ async function iniciar() {
     avaliarRisco();
     limparPedidook();
     setTimeout(gerarLigacoesEstoque, 4000);
+    iniciarLembretes();
     if (ehAdmin()) setTimeout(async () => { try { const n = (await db.aprovacoes('pendente')).length; if (n) toast(`${n} pedido${n === 1 ? '' : 's'} de aprovação de preço esperando: Ajustes → Time → Aprovações`); } catch (e) { } }, 5000);
     abrirPeloLink();
     if (location.hash.startsWith('#bling=')) { const h = new URLSearchParams(location.hash.slice(1)); history.replaceState(null, '', location.pathname); if (h.get('bling') === 'ok') { toast('Bling conectado! Lendo os pedidos…'); irPara('regras'); try { const r = await db.bling('sincronizar'); S.blingSync = Date.now(); await recarregar(); toast('Bling: ' + resumoSync(r)); irPara('regras'); } catch (e) { erro(e); } } else { irPara('regras'); toast('Não conectou ao Bling: ' + (h.get('msg') || 'erro')); } }
@@ -1485,6 +1486,7 @@ function modalTarefa(t = {}, depois) {
     try { const o = { titulo, tipo: document.querySelector('input[name=tt]:checked').value, data: $('#tData').value, hora: $('#tHora').value || null, duracao_min: +$('#tDur').value, descricao: $('#tDesc').value.trim() || null, ...pegarIds() };
       const estava = !novo && tarNaRota(t);
       if (novo) await db.criarTarefa({ ...o, dono: t.dono || S.eu.id }); else await db.atualizarTarefa(t.id, o);
+      if (o.hora) pedirNotificacao(); lerTarefasLembrete().then(checarLembretes);
       // tarefa que estava na rota e mudou de dia (ou de negócio): a parada vai junto para a rota do novo dia
       if (estava && (o.data !== ymd(t.data) || o.pdv_id !== t.pdv_id)) { await tirarDaRota(t.pdv_id, ymd(t.data)); if (o.pdv_id) await tarefaNaRota({ ...t, ...o }); }
       if (o.pdv_id) await atualizarUm(o.pdv_id); if (t.pdv_id && t.pdv_id !== o.pdv_id) await atualizarUm(t.pdv_id);
@@ -1565,6 +1567,37 @@ function lerFalaVisita(txt) {
   out.semLocal = /\b(?:nao (?:usa|use|atualiza|atualize|muda|mude|troca|troque) (?:a )?(?:minha )?localizacao|sem localizacao|mantem a localizacao|manter a localizacao)\b/.test(low);
   return out;
 }
+// lembretes: 5 minutos antes de cada tarefa com hora, aparece um aviso no app (e uma notificação, se o aparelho deixar)
+const LEMB = { ls: [], lido: 0, timer: null };
+async function lerTarefasLembrete() { try { LEMB.ls = await db.listarTarefas(S.eu.id, hojeISO(), hojeISO()); LEMB.lido = Date.now(); } catch (e) { } }
+function iniciarLembretes() {
+  clearInterval(LEMB.timer); lerTarefasLembrete();
+  LEMB.timer = setInterval(checarLembretes, 20000); document.addEventListener('visibilitychange', () => { if (!document.hidden) checarLembretes(); });
+}
+async function checarLembretes() {
+  if (Date.now() - LEMB.lido > 5 * 60000) await lerTarefasLembrete();
+  let vistos = {}; try { vistos = JSON.parse(localStorage.lembretes || '{}'); } catch (e) { }
+  const agora = Date.now();
+  for (const t of LEMB.ls) { if (t.concluida || !t.hora || vistos[t.id]) continue;
+    const ini = new Date(`${t.data}T${String(t.hora).slice(0, 5)}:00`).getTime(), falta = ini - agora;
+    if (falta > 5 * 60000 + 30000 || falta < -10 * 60000) continue;
+    vistos[t.id] = agora; try { localStorage.lembretes = JSON.stringify(Object.fromEntries(Object.entries(vistos).filter(([, v]) => agora - v < 2 * DIA))); } catch (e) { }
+    avisarTarefa(t, falta); }
+}
+async function avisarTarefa(t, falta) {
+  const p = t.pdv_id ? S.pdvs.find(x => x.id === t.pdv_id) : null, hr = String(t.hora).slice(0, 5), quando = falta > 60000 ? `em ${Math.round(falta / 60000)} min (${hr})` : falta > -60000 ? `agora (${hr})` : `às ${hr}`;
+  const txt = `${t.titulo}${p ? ' · ' + p.nome : ''}`;
+  try { navigator.vibrate?.([200, 100, 200]); } catch (e) { }
+  try { if ('Notification' in window && Notification.permission === 'granted') { const reg = await navigator.serviceWorker?.getRegistration(); const op = { body: `${quando}${p ? '\n' + p.nome : ''}`, icon: '/img/icone-192.png', badge: '/img/icone-192.png', tag: 'tarefa-' + t.id };
+    if (reg?.showNotification) reg.showNotification('⏰ ' + t.titulo, op); else new Notification('⏰ ' + t.titulo, op); } } catch (e) { }
+  document.querySelector('.lembrete')?.remove();
+  const el = document.createElement('div'); el.className = 'lembrete';
+  el.innerHTML = `<div class="lbI">⏰</div><div style="flex:1;min-width:0"><b>Tarefa ${esc(quando)}</b><div>${esc(txt)}</div></div><div class="lbB">${p ? '<button class="btn pri lbAbre">Abrir</button>' : ''}<button class="btn lbOk">Ok</button></div>`;
+  document.body.appendChild(el);
+  el.querySelector('.lbOk').onclick = () => el.remove(); if (p) el.querySelector('.lbAbre').onclick = () => { el.remove(); abrirPerfil(p.id); };
+}
+// pede licença para notificar (uma vez), ao criar a primeira tarefa com hora
+async function pedirNotificacao() { try { if ('Notification' in window && Notification.permission === 'default') await Notification.requestPermission(); } catch (e) { } }
 // leads parecidos: nome e distância da sua posição
 function leadsDaFala(nome, pos) {
   const q = norm(nome).split(' ').filter(w => w.length > 2), qs = new Set(q);

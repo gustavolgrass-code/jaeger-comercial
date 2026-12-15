@@ -922,3 +922,7 @@ section:fullscreen #mapa{height:100vh}
 @media (max-width:760px){.rvTab th,.rvTab td{padding:6px 4px;font-size:13px}.rvTab input{width:48px;padding:6px 4px}.rvTab .rvP{width:60px}}
 .mlCInfo{margin-top:8px;padding:8px 10px;border-radius:8px;background:var(--sand);font-size:13px;line-height:1.5}
 .sgRec{background:var(--sand);border-radius:8px;padding:8px 10px;font-size:13px;margin:0 0 10px}
+/* lembrete de tarefa */
+.lembrete{position:fixed;left:50%;transform:translateX(-50%);top:calc(14px + env(safe-area-inset-top));z-index:9999;display:flex;gap:12px;align-items:center;width:min(520px,calc(100vw - 24px));background:var(--card,#1b1a19);color:var(--ink,#fff);border:2px solid var(--car,#e8a33d);border-radius:14px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.35);animation:lbIn .3s ease}
+.lembrete .lbI{font-size:26px}.lembrete .lbB{display:flex;gap:6px}
+@keyframes lbIn{from{opacity:0;transform:translate(-50%,-12px)}to{opacity:1;transform:translate(-50%,0)}}
