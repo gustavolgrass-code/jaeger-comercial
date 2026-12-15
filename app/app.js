@@ -3850,8 +3850,9 @@ function duplicado(nome, lat, lng, ignorar) {
 }
 function acharContato({ nome, telefone, whatsapp, email }, ignorar) {
   const tels = [telefone, whatsapp].map(soDig).filter(t => t.length >= 8).map(t => t.slice(-8));
-  const e = (email || '').toLowerCase().trim(), n = norm(nome);
-  return S.contatos.find(c => c.id !== ignorar && (tels.some(t => soDig(c.telefone).endsWith(t) || soDig(c.whatsapp).endsWith(t)) || (e && (c.email || '').toLowerCase().trim() === e) || (n && norm(c.nome) === n)));
+  // mesmo contato só pelo telefone ou e-mail: nome igual não junta (há muitos Rodrigos)
+  const e = (email || '').toLowerCase().trim();
+  return S.contatos.find(c => c.id !== ignorar && (tels.some(t => soDig(c.telefone).endsWith(t) || soDig(c.whatsapp).endsWith(t)) || (e && (c.email || '').toLowerCase().trim() === e)));
 }
 async function obterContato(dados) {
   if (!dados.nome && !dados.telefone) return null;
@@ -5726,7 +5727,7 @@ async function geocodificar(endereco) {
   return null;
 }
 const MODELOS = {
-  contatos: { titulo: 'Contatos', desc: 'Pessoas: dono, gerente, funcionário. Não entram contatos repetidos (mesmo nome, telefone ou e-mail).', cols: ['nome', 'empresa', 'cargo', 'telefone', 'whatsapp', 'email', 'observacao'], ex: ['Maria Souza', 'Padaria Pão Quente', 'Dono', '(51) 99999-0000', '(51) 99999-0000', 'maria@email.com', 'Prefere visita de manhã'] },
+  contatos: { titulo: 'Contatos', desc: 'Pessoas: dono, gerente, funcionário. Não entram contatos repetidos (mesmo telefone ou e-mail; nome igual não conta).', cols: ['nome', 'empresa', 'cargo', 'telefone', 'whatsapp', 'email', 'observacao'], ex: ['Maria Souza', 'Padaria Pão Quente', 'Dono', '(51) 99999-0000', '(51) 99999-0000', 'maria@email.com', 'Prefere visita de manhã'] },
   negocios: { titulo: 'Negócios', desc: 'Clientes e negócios já em andamento, em qualquer etapa do funil. "nome" é o nome fantasia. A localização é buscada pelo endereço.', cols: ['nome', 'razao_social', 'cnpj', 'canal', 'etapa', 'localizacao', 'contato_nome', 'contato_cargo', 'contato_telefone', 'classe', 'potencial', 'expositor', 'condicao', 'observacao'], ex: ['Mercado Bom Dia', 'Mercado Bom Dia Ltda', '00.000.000/0001-00', 'Minimercado', 'Ativo', 'RUA JOAO WOBETO, 350 - MATO GRANDE - Canoas/RS - 92320-160', 'João', 'Dono', '(51) 98888-0000', 'A', '5', '3 andares', 'À vista · Pix', ''] },
   prospectos: { titulo: 'Prospectos', desc: 'Lista de alvos. "nome" é o nome fantasia. Cada endereço é localizado; os encontrados no número exato entram como Mapeado, os aproximados ficam para você confirmar. Canal fora da lista entra com o texto que você escrever.', cols: ['nome', 'razao_social', 'cnpj', 'canal', 'localizacao', 'contato_nome', 'contato_cargo', 'contato_telefone', 'potencial', 'observacao'], ex: ['Padaria Exemplo', '', '', 'Padaria', 'RUA JOAO WOBETO, 350 - MATO GRANDE - Canoas/RS - 92320-160', '', '', '', '3', ''] } };
 function baixarModelo(k) {
