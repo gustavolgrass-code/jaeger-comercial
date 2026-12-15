@@ -4050,7 +4050,7 @@ async function telaPerfil() {
   $('#pNota').onclick = () => { $('#pNotaBox').hidden = false; $('#pNotaTxt').focus(); };
   $('#pNotaX').onclick = () => { $('#pNotaBox').hidden = true; $('#pNotaTxt').value = ''; };
   $('#pNotaOk').onclick = async () => { const t = $('#pNotaTxt').value.trim(); if (!t) return toast('Escreva a observação');
-    $('#pNotaOk').disabled = true; try { await db.criarNota(p.id, t, S.eu.id); toast('Observação salva no histórico'); telaPerfil(); } catch (e) { $('#pNotaOk').disabled = false; erro(/pdv_notas/.test(e.message) ? new Error('Rode o 022_observacoes.sql no Supabase') : e); } };
+    $('#pNotaOk').disabled = true; try { await db.criarNota(p.id, t, S.eu.id); toast('Observação salva no histórico'); telaPerfil(); } catch (e) { $('#pNotaOk').disabled = false; erro(/foreign key|violates|23503/i.test(e.message) ? new Error('Este negócio não existe mais (foi excluído ou juntado com outro). Volte e abra o negócio de novo.') : /does not exist|schema cache/i.test(e.message) && /pdv_notas/.test(e.message) ? new Error('Rode o 022_observacoes.sql no Supabase') : e); } };
   document.querySelectorAll('[data-delnota]').forEach(a => a.onclick = async e => { e.preventDefault(); modal(`<h3>Excluir esta observação?</h3><div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="nxOk">Excluir</button></div>`);
     $('#nxOk').onclick = async () => { try { await db.excluirNota(a.dataset.delnota); fecharModal(); toast('Observação excluída'); telaPerfil(); } catch (er) { fecharModal(); erro(er); } }; });
   ligarPrior(p, () => telaPerfil());
