@@ -1532,21 +1532,31 @@ function lerFalaVisita(txt) {
   const CH = [['neg', /\b(?:o |a )?(?:negocio|cliente|estabelecimento|lugar|loja)(?: e| eh| se chama| chamad[oa]| foi)?\b/g],
     ['falei', /\b(?:falei com|conversei com|quem me atendeu foi|fui atendid[oa] p(?:or|ela|elo))\b/g],
     ['falar', /\b(?:devo falar com|tenho que falar com|preciso falar com|falar com|procurar (?:o|a|pel[oa]))\b/g],
-    ['hor', /\b(?:melhor horario(?: e| eh| pra voltar)?|horario(?: bom| melhor)?(?: e| eh)?|voltar (?:as|a partir das|depois das)|retornar (?:as|a partir das|depois das))\b/g],
+    ['hor', /\b(?:melhor horario|melhor hora)(?: (?:e|eh|pra voltar|para voltar|de visita|pra visita))?\b/g],
     ['obs', /\b(?:observacao|observacoes|obs)\b/g]];
   const ms = []; CH.forEach(([k, re]) => { let m; while ((m = re.exec(low))) ms.push({ k, i: m.index, f: m.index + m[0].length, hor: k === 'hor' && /voltar|retornar/.test(m[0]) }); });
   ms.sort((a, b) => a.i - b.i);
   const usa = []; ms.forEach(m => { if (!usa.length || m.i >= usa[usa.length - 1].f) usa.push(m); });
   const limpa = s => s.replace(/^[\s:,.\-–]+|[\s,.\-–]+$/g, '').replace(/^(?:e|eh|foi|que e)\s+/i, '').trim();
   const out = { negocio: '', falei: '', falar: '', horario: '', obs: '' }, nome = { neg: 'negocio', falei: 'falei', falar: 'falar', hor: 'horario', obs: 'obs' };
-  usa.forEach((m, j) => { const fim = j + 1 < usa.length ? usa[j + 1].i : t.length; let v = limpa(t.slice(m.f, fim)); if (m.hor) v = t.slice(m.i, fim).replace(/^[\s:,.]+|[\s,.]+$/g, '');
+  usa.forEach((m, j) => { const fim = j + 1 < usa.length ? usa[j + 1].i : t.length; let v = limpa(t.slice(m.f, fim));
     const c = nome[m.k]; if (c === 'falei' || c === 'falar') v = v.replace(/^(?:o|a)\s+/i, ''); if (!out[c]) out[c] = v; else if (c === 'obs') out.obs += ' ' + v; });
+  // melhor horário: só o trecho do horário; o resto do que foi dito depois vai para a observação
+  if (out.horario) { const h = out.horario, corte = h.search(/[.;!?]|\b(?:observa[cç][aã]o|obs)\b/i), a = corte > 0 ? h.slice(0, corte) : h;
+    // pega do começo só as palavras de tempo ("à tarde depois das 15h", "segunda e quarta de manhã")
+    const TOK = /^(?:[àa]s?|de|da|do|das|dos|pela|pelo|no|na|nos|nas|depois|antes|partir|at[ée]|e|ou|entre|ap[óo]s|meio-dia|meio|dia|todo|qualquer|hor[áa]rio|manh[ãa]|tarde|noite|cedo|hoje|amanh[ãa]|semana|(?:segunda|ter[çc]a|quarta|quinta|sexta)(?:-feira)?|s[áa]bado|domingo|\d{1,2}(?:h\d{0,2}|:\d{2})?|h|hs|horas?|min|minutos?)$/i;
+    const ws = a.trim().split(/\s+/); let n = 0; while (n < ws.length && TOK.test(ws[n].replace(/[,]$/, ''))) n++;
+    let fica = ws.slice(0, n).join(' ').replace(/[,\s]+$/, ''); while (/\s(?:e|ou|de|da|do|das|dos|a|as|às|à|no|na|pela|depois|antes|até|ate|entre)$/i.test(fica)) fica = fica.replace(/\s\S+$/, '');
+    if (!fica && a.length <= 40) fica = a.trim(); const resto = h.slice(h.indexOf(fica) + fica.length).replace(/^[\s,.;:\-–]+/, '').replace(/^(?:e|mas)\s+/i, '').trim();
+    out.horario = fica; if (resto) out.obs = (out.obs ? out.obs + ' ' : '') + resto; }
   if (!out.negocio) { const ant = limpa(t.slice(0, usa.length ? usa[0].i : Math.min(t.length, 60))); out.negocio = ant.split(/[,.]/)[0].slice(0, 60); }
   out.negocio = out.negocio.replace(/[.,;]+$/, '');
   // dia e hora ditos no meio de outro campo ("falar com a Camila hoje às 15h"): o trecho de tempo sai do campo e vai para o melhor horário
   const TEMPO = /\s*,?\s*\b(?:hoje|amanh[ãa]|depois de amanh[ãa]|(?:na |no )?(?:segunda|ter[çc]a|quarta|quinta|sexta|s[áa]bado|domingo)(?:-feira)?|dia \d{1,2}|[àa]s \d|a partir d[ao]s? \d|depois d[ao]s? \d|antes d[ao]s? \d|\d{1,2}\s*(?:h|:\d{2}|horas?)\b|meio[- ]dia|(?:de |pela |à |a )?(?:manh[ãa]|tarde|noite)\b).*$/i;
-  ['falar', 'falei', 'negocio', 'obs'].forEach(c => { if (!out[c]) return; const m = out[c].match(TEMPO); if (!m || m.index === 0 && c !== 'obs') return;
-    const tr = m[0].replace(/^[\s,]+/, '').replace(/[.\s]+$/, ''); if (!horaDaFala(tr) && !diaDaFala(tr) && !/\bhoje\b/i.test(tr)) return;
+  // "falei com o Pedro, ele quer pensar…": o nome é até a vírgula; o resto é observação
+  ['falei', 'falar'].forEach(c => { const v = out[c]; if (!v) return; const k = v.search(/[,;.]/); if (k > 0) { out[c] = v.slice(0, k).trim(); const r = v.slice(k + 1).trim(); if (r) out.obs = (out.obs ? out.obs + ' ' : '') + r; } });
+  ['falar', 'falei'].forEach(c => { if (!out[c]) return; const m = out[c].match(TEMPO); if (!m || m.index === 0) return;
+    const tr = m[0].replace(/^[\s,]+/, '').replace(/[.\s]+$/, ''); if (tr.length > 45 || (!horaDaFala(tr) && !diaDaFala(tr) && !/\bhoje\b/i.test(tr))) return;
     if (!out.horario) out.horario = tr; else if (c !== 'obs') out.horario = (tr + ' ' + out.horario).trim(); else return;
     out[c] = out[c].slice(0, m.index).replace(/[\s,.]+$/, ''); });
   out.hora = horaDaFala(out.horario) || horaDaFala(t) || null;
