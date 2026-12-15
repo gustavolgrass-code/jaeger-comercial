@@ -962,6 +962,21 @@ async function revisar(p, acao) {
 
 /* ---------- cadastro ---------- */
 const ETAPAS_CAD = ['mapeado', 'visitado', 'negociacao', 'avaliacao', 'ativo'];
+// endereço copiado do Google ("R. João Cristiano Scheffer Filho, 303 - Centro, Capão da Canoa - RS, 95555-000") → partes
+function lerEndGoogle(t) {
+  let s = String(t || '').replace(/\s+/g, ' ').trim().replace(/,?\s*Brasil$/i, ''); if (!/,/.test(s)) return null;
+  const cm = s.match(/\b(\d{5})-?(\d{3})\b/), cep = cm ? cm[1] + cm[2] : ''; s = s.replace(/,?\s*\d{5}-?\d{3}\b/, '').trim().replace(/,$/, '');
+  const exp = r => r.replace(/^R\.\s*/i, 'Rua ').replace(/^Av\.\s*/i, 'Avenida ').replace(/^Tv\.\s*/i, 'Travessa ').replace(/^Estr\.\s*/i, 'Estrada ').replace(/^Al\.\s*/i, 'Alameda ').replace(/^Rod\.\s*/i, 'Rodovia ').trim();
+  let m = s.match(/^(.+?),\s*([^,]+?)\s+-\s+([^,]+?),\s*(.+?)\s*-\s*([A-Za-z]{2})$/);           // Rua, nº - Bairro, Cidade - UF
+  if (m) return { rua: exp(m[1]), num: m[2].trim(), bairro: m[3].trim(), cidade: m[4].trim(), uf: m[5].toUpperCase(), cep };
+  m = s.match(/^(.+?),\s*([^,]+?)\s+-\s+(.+?)\s*-\s*([A-Za-z]{2})$/);                              // Rua, nº - Cidade - UF
+  if (m) return { rua: exp(m[1]), num: m[2].trim(), bairro: '', cidade: m[3].trim(), uf: m[4].toUpperCase(), cep };
+  m = s.match(/^(.+?),\s*([^,]+?)\s+-\s+(.+?),\s*([A-Za-z]{2})$/);                                // Rua, nº - Cidade, UF
+  if (m) return { rua: exp(m[1]), num: m[2].trim(), bairro: '', cidade: m[3].trim(), uf: m[4].toUpperCase(), cep };
+  m = s.match(/^(.+?)\s+-\s+([^,]+?),\s*(.+?)\s*-\s*([A-Za-z]{2})$/);                               // Rua - Bairro, Cidade - UF (sem número)
+  if (m) return { rua: exp(m[1]), num: 'S/N', bairro: m[2].trim(), cidade: m[3].trim(), uf: m[4].toUpperCase(), cep };
+  return null;
+}
 function abrirCadastro(loc, etapaIni) {
   let pos = loc; if (etapaIni !== undefined) S.cadEtapa = etapaIni; const et0 = ETAPAS_CAD.includes(S.cadEtapa) ? S.cadEtapa : 'mapeado';
   modal(`<h3>${et0 === 'mapeado' ? 'Novo ponto de venda' : 'Novo negócio'}</h3>
@@ -969,7 +984,7 @@ function abrirCadastro(loc, etapaIni) {
   <label>Status</label><select id="cEt">${ETAPAS_CAD.map(k => `<option value="${k}" ${k === et0 ? 'selected' : ''}>${esc(etapa(k).n)}</option>`).join('')}</select>
   <div id="cLocBox"><label>Link do Google Maps</label><input id="cLink" placeholder="Cole o link do lugar no Google Maps">
   <div class="linkmsg" id="cMsg"></div>
-  <label>ou Endereço</label><div class="row" style="gap:6px"><input id="cEnd" placeholder="Rua, número" style="flex:1"><button class="btn" id="cBuscaEnd">📍 Localizar</button></div>
+  <label>ou Endereço <small style="color:var(--mute)">(pode colar o endereço do Google inteiro)</small></label><div class="row" style="gap:6px"><input id="cEnd" placeholder="R. Exemplo, 303 - Centro, Capão da Canoa - RS, 95555-000" style="flex:1"><button class="btn" id="cBuscaEnd">📍 Localizar</button></div>
   <div class="row" style="margin-top:8px"><button class="btn" id="cGps" style="flex:1">Usar minha localização</button><button class="btn" id="cMarcar" style="flex:1">Marcar no mapa</button></div></div>
   <label id="cNomeL">Nome fantasia</label><input id="cNome">
   <div id="cCpfBox" hidden><label>CPF <small style="color:var(--mute)">(opcional; precisa se pedir nota)</small></label><input id="cCpf" inputmode="numeric" placeholder="só números"></div>
@@ -1008,8 +1023,7 @@ function abrirCadastro(loc, etapaIni) {
   let rua = '', linkG = null;
   let posGps = false;
   const marcarPos = async (lng, lat, origem) => { pos = [lng, lat]; posGps = origem === 'do aparelho'; msg(`Localização ${origem}: ${lat.toFixed(5)}, ${lng.toFixed(5)} · buscando endereço…`, true);
-    const g = await geoReverso(lat, lng); rua = g.rua;
-    if (g.cidade) $('#cCidade').value = g.cidade; if (g.bairro && !$('#cBairro').value) $('#cBairro').value = g.bairro;
+    const g = await geoReverso(lat, lng); if (!endG) { rua = g.rua; if (g.cidade) $('#cCidade').value = g.cidade; if (g.bairro && !$('#cBairro').value) $('#cBairro').value = g.bairro; }
     const z = regiaoDe(lng, lat);
     msg(`Localização ${origem}: ${g.rua ? esc(g.rua) + ', ' : ''}${esc(g.bairro ? g.bairro + ', ' : '')}${esc(g.cidade || '')} · região ${z ? z + ' · ' + esc(regNome(z)) : esc(g.cidade || '—')}`, true); };
   if (pos) marcarPos(pos[0], pos[1], 'marcada no mapa');
@@ -1023,14 +1037,19 @@ function abrirCadastro(loc, etapaIni) {
         linkG = r.url.split('?')[0]; marcarPos(+r.lng, +r.lat, 'encontrada no link'); if (r.nome && !$('#cNome').value) $('#cNome').value = r.nome; }).catch(e => msg('Não consegui abrir o link: ' + esc(e.message), false)); return; }
     msg('Não encontrei a localização nesse link.', false);
   };
+  let endG = null;
+  $('#cEnd').oninput = () => { const e = lerEndGoogle($('#cEnd').value); if (!e) { endG = null; return; }
+    endG = e; $('#cEnd').value = e.rua + ', ' + e.num; if (e.bairro) $('#cBairro').value = e.bairro; if (e.cidade) $('#cCidade').value = e.cidade; rua = e.rua;
+    if (pos) msg(`Endereço do Google aplicado: ${esc(e.rua)}, ${esc(e.num)}${e.bairro ? ' - ' + esc(e.bairro) : ''}, ${esc(e.cidade)} - ${e.uf}${e.cep ? ' · CEP ' + fmtCep(e.cep) : ''}. O pino continua onde estava.`, true);
+    else buscaEnd(); };
   $('#cGps').onclick = () => { if (!navigator.geolocation) return msg('Este aparelho não informa a localização.', false); msg('Buscando localização…', true); navigator.geolocation.getCurrentPosition(g => marcarPos(g.coords.longitude, g.coords.latitude, 'do aparelho'), () => msg('Não foi possível pegar a localização. Verifique a permissão do navegador.', false), { enableHighAccuracy: true, timeout: 15000 }); };
   $('#cMarcar').onclick = () => { fecharModal(); if (S.aba !== 'mapa') irPara('mapa'); marcando = true; $('#hint').style.display = 'block'; };
   // endereço digitado livremente: localiza no mapa e mantém o texto que a pessoa escreveu
   const buscaEnd = async () => { const end = $('#cEnd').value.trim(); if (!end) return msg('Escreva a rua e o número.', false);
     msg('Localizando o endereço…', true); const cid = $('#cCidade').value.trim(), bai = $('#cBairro').value.trim();
-    const g = await geocodificar(`${end}${bai ? ' - ' + bai : ''} - ${cid || 'Porto Alegre'}/RS`).catch(() => null);
+    const g = await geocodificar(`${end}${bai ? ' - ' + bai : ''} - ${cid || 'Porto Alegre'}/${endG?.uf || 'RS'}`).catch(() => null);
     if (!g) return msg('Não achei esse endereço. Confira a rua e a cidade, ou use "Marcar no mapa".', false);
-    pos = [g.lng, g.lat]; rua = end; if (g.cidade && !cid) $('#cCidade').value = g.cidade; if (g.bairro && !bai) $('#cBairro').value = g.bairro;
+    pos = [g.lng, g.lat]; rua = endG ? endG.rua : end; if (g.cidade && !cid) $('#cCidade').value = g.cidade; if (g.bairro && !bai) $('#cBairro').value = g.bairro;
     const z = regiaoDe(g.lng, g.lat);
     msg(`Endereço localizado${g.precisao === 'exata' ? '' : g.precisao === 'rua' ? ' (pela rua, confira o pino depois)' : ' (só pela cidade: use Marcar no mapa)'}: ${esc(end)}, ${esc(g.bairro || '')} ${esc(g.cidade || '')} · região ${z ? z + ' · ' + esc(regNome(z)) : '—'}`, g.precisao !== 'cidade'); };
   $('#cBuscaEnd').onclick = buscaEnd; $('#cEnd').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); buscaEnd(); } };
@@ -1058,7 +1077,7 @@ function abrirCadastro(loc, etapaIni) {
       const cidade = $('#cCidade').value.trim() || null;
       const contato_id = await contatoDoForm(nome);
       const etC = $('#cEt').value || 'mapeado'; S.cadEtapa = null;
-      const n = await db.criarPdv({ contato_id, etapa: etC, ...(etC === 'avaliacao' ? { avaliacao_inicio: hojeISO() } : {}), geo_precisao: 'exata', nome, ...lerEmpresa('c'), ...(endCnpj ? { numero: endCnpj.num || 'S/N', uf: endCnpj.uf, ...(endCnpj.cep ? { cep: endCnpj.cep } : {}) } : {}), canal: lerCanal('cCanal'), endereco: rua || $('#cEnd').value.trim() || null, bairro: $('#cBairro').value.trim() || null, cidade, lng: pos[0], lat: pos[1], ...(linkG ? { link_maps: linkG } : {}), regiao: await garantirRegiao(pos[0], pos[1], cidade), potencial: +$('#cPot').value, observacao: $('#cObs').value.trim() || null, melhor_horario: $('#cHor').value.trim() || null, ...lerJanela('cj'), origem: $('#cLink').value ? 'link_maps' : 'manual', link_maps: $('#cLink').value.trim() || null, criado_por: S.eu.id });
+      const n = await db.criarPdv({ contato_id, etapa: etC, ...(etC === 'avaliacao' ? { avaliacao_inicio: hojeISO() } : {}), geo_precisao: 'exata', nome, ...lerEmpresa('c'), ...(endCnpj ? { numero: endCnpj.num || 'S/N', uf: endCnpj.uf, ...(endCnpj.cep ? { cep: endCnpj.cep } : {}) } : endG ? { numero: endG.num || 'S/N', uf: endG.uf, ...(endG.cep ? { cep: endG.cep } : {}) } : {}), canal: lerCanal('cCanal'), endereco: rua || $('#cEnd').value.trim() || null, bairro: $('#cBairro').value.trim() || null, cidade, lng: pos[0], lat: pos[1], ...(linkG ? { link_maps: linkG } : {}), regiao: await garantirRegiao(pos[0], pos[1], cidade), potencial: +$('#cPot').value, observacao: $('#cObs').value.trim() || null, melhor_horario: $('#cHor').value.trim() || null, ...lerJanela('cj'), origem: $('#cLink').value ? 'link_maps' : 'manual', link_maps: $('#cLink').value.trim() || null, criado_por: S.eu.id });
       const tirar = $('#cSalvar')?.dataset.tirar; fecharModal(); await atualizarUm(n.id);
       if (tirar) { try { await db.excluirPdv(tirar); S.pdvs = S.pdvs.filter(x => x.id !== tirar); toast('Cadastrado; o mapeado antigo saiu do mapa'); } catch (e) { toast('Cadastrado, mas não consegui tirar o mapeado antigo: ' + e.message); } }
       await garantirCep(n.id).catch(() => { }); sincronizarNoBling(n.id); S.sel = n.id; if (S.aba === 'mapa') { desenhar(); painel(); } if (S.aba === 'abertura') { S.abPdv = n.id; telaAbertura(); } if (S.aba === 'carteira') telaCarteira(); toast(nome + ' entrou no funil como ' + etapa(etC).n);
