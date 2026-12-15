@@ -418,3 +418,6 @@ export async function dataConsignado(pdvId, ate) {
   const v = ok(await sb.from('visitas').select('em').eq('pdv_id', pdvId).eq('tipo', 'abertura').lte('em', lim).order('em', { ascending: false }).limit(1));
   return v[0]?.em || null;
 }
+
+// aparelho que recebe os lembretes (SQL 039)
+export async function salvarPush(endpoint, dados) { return ok(await sb.from('push_subs').upsert({ endpoint, dados }, { onConflict: 'endpoint' })); }

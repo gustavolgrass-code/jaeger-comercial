@@ -4,6 +4,7 @@
 // Deixe "Verify JWT" DESLIGADO nesta função: o retorno do Bling chega sem login,
 // e as ações do app conferem o login aqui dentro.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
+import webpush from 'npm:web-push@3.6.7';
 
 const BLING = 'https://www.bling.com.br/Api/v3';
 const API = 'https://api.bling.com.br/Api/v3';
@@ -940,6 +941,38 @@ async function puxarItens() {
   return { feitos: lista.length, erros, faltam: Math.max(0, falta.length - lote.length), fim: falta.length <= lote.length };
 }
 
+// ---------- lembretes de tarefa por notificação push (SQL 039) ----------
+// as chaves VAPID nascem aqui na primeira vez e ficam na tabela config_privada (sem acesso pelo app)
+async function chavesVapid() {
+  const { data } = await db.from('config_privada').select('chave, valor').in('chave', ['vapid_publica', 'vapid_privada']);
+  const m = Object.fromEntries((data || []).map((x: any) => [x.chave, x.valor]));
+  if (m.vapid_publica && m.vapid_privada) return { publica: m.vapid_publica, privada: m.vapid_privada };
+  const k = webpush.generateVAPIDKeys();
+  await db.from('config_privada').upsert([{ chave: 'vapid_publica', valor: k.publicKey }, { chave: 'vapid_privada', valor: k.privateKey }]);
+  return { publica: k.publicKey, privada: k.privateKey };
+}
+async function enviarLembretes(token: string) {
+  const { data: cfg } = await db.from('config_privada').select('valor').eq('chave', 'cron_token').maybeSingle();
+  if (!cfg?.valor || token !== cfg.valor) return { erro: 'token inválido' };
+  const v = await chavesVapid(); webpush.setVapidDetails('mailto:contato@jaegersdoces.com.br', v.publica, v.privada);
+  const agora = Date.now(), dia = (t: number) => new Date(t - 3 * 3600e3).toISOString().slice(0, 10);
+  const { data: ts } = await db.from('tarefas').select('id, dono, titulo, data, hora, pdv_id, pdvs(nome)').eq('concluida', false).is('lembrete_enviado', null).not('hora', 'is', null).in('data', [dia(agora), dia(agora + 864e5)]);
+  let enviados = 0;
+  for (const t of (ts || []) as any[]) {
+    const ini = new Date(`${t.data}T${String(t.hora).slice(0, 5)}:00-03:00`).getTime(), falta = ini - agora;
+    if (falta > 5.5 * 60000 || falta < -3 * 60000) continue;
+    const { data: subs } = await db.from('push_subs').select('endpoint, dados').eq('dono', t.dono);
+    const min = Math.max(0, Math.round(falta / 60000)), hr = String(t.hora).slice(0, 5);
+    const corpo = JSON.stringify({ titulo: '⏰ ' + t.titulo, texto: `${min ? 'Em ' + min + ' min' : 'Agora'} · ${hr}${t.pdvs?.nome ? ' · ' + t.pdvs.nome : ''}`, tag: 'tarefa-' + t.id });
+    for (const sb of (subs || []) as any[]) {
+      try { await webpush.sendNotification(sb.dados, corpo, { TTL: 600 }); enviados++; }
+      catch (e: any) { if ([404, 410].includes(e?.statusCode)) await db.from('push_subs').delete().eq('endpoint', sb.endpoint); }
+    }
+    await db.from('tarefas').update({ lembrete_enviado: new Date().toISOString() }).eq('id', t.id);
+  }
+  return { ok: true, enviados };
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   const url = new URL(req.url);
@@ -959,6 +992,9 @@ Deno.serve(async (req) => {
       return Response.redirect(`${app}/#bling=erro&msg=${encodeURIComponent(String((e as Error).message).slice(0, 200))}`, 302);
     }
   }
+
+  // cron do banco (a cada minuto): lembretes de tarefa
+  if (req.method === 'POST') { const c0 = await req.clone().json().catch(() => ({})); if (c0?.acao === 'lembretes') { try { return json(await enviarLembretes(String(c0.token || ''))); } catch (e) { return json({ erro: String((e as Error).message) }, 500); } } }
 
   // ações do app: só para quem está logado
   const jwt = (req.headers.get('Authorization') ?? '').replace('Bearer ', '');
@@ -1016,6 +1052,7 @@ Deno.serve(async (req) => {
     if (acao === 'enviar_pedido') return json(await enviarPedido(String(pedido_id || '')));
     if (acao === 'conta_frete') return json(await contaFrete(String(pedido_id || '')));
     if (acao === 'nfce') return json(await consultarNfce(String(linkNfce || '')));
+    if (acao === 'vapid_publica') return json({ publica: (await chavesVapid()).publica });
     if (acao === 'resolver_rota') return json(await resolverRota(String(linkNfce || '')));
     if (acao === 'convidar') return json(await convidar(String(email || '').trim().toLowerCase(), String(nome || '').trim(), String(papel || ''), String(senha || '')));
     if (acao === 'resolver_link') return json(await resolverLinkMaps(String(linkNfce || '')));

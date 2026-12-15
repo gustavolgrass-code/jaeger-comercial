@@ -179,7 +179,7 @@ async function iniciar() {
     avaliarRisco();
     limparPedidook();
     setTimeout(gerarLigacoesEstoque, 4000);
-    iniciarLembretes();
+    iniciarLembretes(); setTimeout(() => inscreverPush(true), 6000);
     if (ehAdmin()) setTimeout(async () => { try { const n = (await db.aprovacoes('pendente')).length; if (n) toast(`${n} pedido${n === 1 ? '' : 's'} de aprovação de preço esperando: Ajustes → Time → Aprovações`); } catch (e) { } }, 5000);
     abrirPeloLink();
     if (location.hash.startsWith('#bling=')) { const h = new URLSearchParams(location.hash.slice(1)); history.replaceState(null, '', location.pathname); if (h.get('bling') === 'ok') { toast('Bling conectado! Lendo os pedidos…'); irPara('regras'); try { const r = await db.bling('sincronizar'); S.blingSync = Date.now(); await recarregar(); toast('Bling: ' + resumoSync(r)); irPara('regras'); } catch (e) { erro(e); } } else { irPara('regras'); toast('Não conectou ao Bling: ' + (h.get('msg') || 'erro')); } }
@@ -1437,13 +1437,14 @@ async function telaTarefas() {
       </div></div>`; };
   $('#main').innerHTML = `<section class="view on"><div class="dash tarefas-v">
     <div class="pfiltros"><div><h2>${esc(tituloDia)}</h2><small>${FT.dia === 'atrasadas' ? `${atras.length} em aberto de dias anteriores` : `${abertasN} em aberto · ${feitasN} feita${feitasN === 1 ? '' : 's'}`}</small></div>
-      <div class="row" style="gap:8px"><button class="btn car" id="tkVoz">🎙️ Por voz</button><button class="btn pri" id="tkNova">+ Nova</button></div></div>
+      <div class="row" style="gap:8px">${'Notification' in window && Notification.permission === 'granted' ? '' : '<button class="btn" id="tkAvisos" title="Receber um aviso 5 minutos antes de cada tarefa">🔔 Ativar lembretes</button>'}<button class="btn car" id="tkVoz">🎙️ Por voz</button><button class="btn pri" id="tkNova">+ Nova</button></div></div>
     <div class="chipsx" id="tkDias">${dias.map(([k, n]) => `<button class="chipx ${FT.dia === k ? 'on' : ''} ${k === 'atrasadas' && atras.length ? 'alerta' : ''}" data-dia="${k}">${esc(n)}</button>`).join('')}<label class="chipx calx">📅<input type="date" id="tkData" value="${FT.dia === 'atrasadas' ? h : FT.dia}"></label></div>
     <div class="chipsx" id="tkTipos"><button class="chipx ${!FT.tipo ? 'on' : ''}" data-tipo="">Todos os tipos</button>${Object.entries(TIPOS).map(([k, v]) => `<button class="chipx ${FT.tipo === k ? 'on' : ''}" data-tipo="${k}" style="--tc:${v.c}"><i class="pto"></i>${esc(v.n)}</button>`).join('')}
       <label class="chipx"><input type="checkbox" id="tkFeitas" ${FT.feitas ? 'checked' : ''} style="width:auto;min-height:0;margin:0 4px 0 0">Mostrar feitas</label></div>
     <div class="tgrid">${lista.length ? lista.map(card).join('') : `<div class="vazio-tk">${FT.dia === 'atrasadas' ? 'Nenhuma tarefa atrasada 🎉' : 'Nenhuma tarefa ' + (FT.tipo ? 'desse tipo ' : '') + 'neste dia.'}<br><button class="btn pri" id="tkNova2" style="margin-top:12px">+ Nova tarefa</button></div>`}</div>
   </div></section>`;
   const nova = () => modalTarefa({ data: FT.dia === 'atrasadas' ? h : FT.dia });
+  if ($('#tkAvisos')) $('#tkAvisos').onclick = async () => { await pedirNotificacao(); telaTarefas(); };
   $('#tkNova').onclick = nova; if ($('#tkNova2')) $('#tkNova2').onclick = nova; $('#tkVoz').onclick = () => visitaPorVoz();
   document.querySelectorAll('#tkDias [data-dia]').forEach(b => b.onclick = () => { FT.dia = b.dataset.dia; telaTarefas(); });
   $('#tkData').onchange = e => { if (e.target.value) { FT.dia = e.target.value; telaTarefas(); } };
@@ -1596,8 +1597,18 @@ async function avisarTarefa(t, falta) {
   document.body.appendChild(el);
   el.querySelector('.lbOk').onclick = () => el.remove(); if (p) el.querySelector('.lbAbre').onclick = () => { el.remove(); abrirPerfil(p.id); };
 }
-// pede licença para notificar (uma vez), ao criar a primeira tarefa com hora
-async function pedirNotificacao() { try { if ('Notification' in window && Notification.permission === 'default') await Notification.requestPermission(); } catch (e) { } }
+// avisos com o app fechado: o aparelho se inscreve (push) e o servidor manda o lembrete 5 minutos antes
+const b64u8 = b => { const p = '='.repeat((4 - b.length % 4) % 4), r = atob((b + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map(c => c.charCodeAt(0))); };
+async function inscreverPush(silencioso) {
+  try { if (!('serviceWorker' in navigator) || !('PushManager' in window) || Notification.permission !== 'granted') return false;
+    const reg = await navigator.serviceWorker.ready; let sub = await reg.pushManager.getSubscription();
+    if (!sub) { const k = await db.bling('vapid_publica'); if (!k?.publica) throw new Error('Publique a função bling-oauth nova'); sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u8(k.publica) }); }
+    await db.salvarPush(sub.endpoint, sub.toJSON()); return true;
+  } catch (e) { if (!silencioso) erro(/push_subs/.test(e.message) ? new Error('Rode o 039_lembretes_push.sql no Supabase') : e); return false; } }
+async function pedirNotificacao() { try { if (!('Notification' in window)) { toast('Este aparelho não recebe avisos. No iPhone: instale o app na tela de início.'); return; }
+  if (Notification.permission === 'default') await Notification.requestPermission();
+  if (Notification.permission === 'granted') { if (await inscreverPush()) toast('🔔 Lembretes ligados: o aviso chega 5 minutos antes, mesmo com o app fechado'); }
+  else if (Notification.permission === 'denied') toast('Avisos bloqueados: libere as notificações do app nos Ajustes do aparelho'); } catch (e) { } }
 // leads parecidos: nome e distância da sua posição
 function leadsDaFala(nome, pos) {
   const q = norm(nome).split(' ').filter(w => w.length > 2), qs = new Set(q);
