@@ -1663,7 +1663,7 @@ async function telaTrello() {
   const front = c => { const p = pdv(c.pdv_id), its = (c.checklist || []).flatMap(l => l.itens || []), ok = its.filter(i => i.ok).length, et = (c.etiquetas || []).map(id => t.etiquetas.find(e => e.id === id)).filter(Boolean);
     const an = c.anexos || [], foto = an.find(trEhImg), pdfs = an.filter(a => !trEhImg(a)), fone = trFone(c.fone);
     const info = (c.resp || c.fone || c.loc || pdfs.length) ? `<div class="trInf">${c.resp ? `<div>👤 ${esc(c.resp)}</div>` : ''}${c.fone ? `<div>📞 <a href="https://wa.me/${fone}" target="_blank" rel="noopener">${esc(c.fone)}</a></div>` : ''}${c.loc ? `<div>📍 <a href="${esc(c.loc)}" target="_blank" rel="noopener">Ver localização</a></div>` : ''}${pdfs.slice(0, 3).map(a => `<div>📄 <a data-cam="${esc(a.cam)}" target="_blank" rel="noopener">${esc(a.nome)}</a></div>`).join('')}${pdfs.length > 3 ? `<div>📄 +${pdfs.length - 3} arquivos</div>` : ''}</div>` : '';
-    return `<div class="trC" draggable="true" data-card="${c.id}">${foto ? `<img class="trFoto" data-cam="${esc(foto.cam)}" alt="">` : c.capa ? `<div class="trCapa" style="background:${c.capa}"></div>` : ''}
+    return `<div class="trC" data-card="${c.id}">${foto ? `<img class="trFoto" data-cam="${esc(foto.cam)}" alt="">` : c.capa ? `<div class="trCapa" style="background:${c.capa}"></div>` : ''}
       ${et.length ? `<div class="trEtqs">${et.map(e => `<span style="background:${e.cor}" title="${esc(e.nome)}">${esc(e.nome)}</span>`).join('')}</div>` : ''}
       <div class="trT">${esc(c.titulo)}</div>${p ? `<div class="trN">🏪 ${esc(p.nome)}${p.cidade ? ' · ' + esc(p.cidade) : ''}</div>` : ''}${info}
       <div class="trBs">${trPrazo(c)}${c.valor ? `<span class="trB">R$ ${fmt(+c.valor)}</span>` : ''}${its.length ? `<span class="trB ${ok === its.length ? 'ok' : ''}">☑ ${ok}/${its.length}</span>` : ''}${(c.comentarios || []).length ? `<span class="trB">💬 ${c.comentarios.length}</span>` : ''}${c.desc ? '<span class="trB">≡</span>' : ''}${(c.links || []).length ? `<span class="trB">🔗 ${c.links.length}</span>` : ''}${an.length ? `<span class="trB">📎 ${an.length}</span>` : ''}
@@ -1687,19 +1687,12 @@ async function telaTrello() {
   $('#trEtq').onchange = e => { TRF.etq = e.target.value; re(); }; $('#trMem').onchange = e => { TRF.membro = e.target.value; re(); }; $('#trArq').onchange = e => { TRF.arquivados = e.target.checked; re(); };
   // novo cartão direto na lista
   document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => modalTrNovo(b.dataset.add));
-  document.querySelectorAll('.trC').forEach(el => el.onclick = e => { if (e.target.closest('[data-mv],a')) return; modalTrCard(el.dataset.card); });
+  document.querySelectorAll('.trC').forEach(el => el.onclick = e => { if (e.target.closest('[data-mv],a') || TRF.acabouArrasto > Date.now() - 300) return; modalTrCard(el.dataset.card); });
   // mover com as setas
   document.querySelectorAll('[data-mv]').forEach(b => b.onclick = async e => { e.stopPropagation(); const id = b.closest('.trC').dataset.card, d = +b.dataset.mv;
     try { await trSalvar(x => { const c = trCard(x, id), i = x.listas.findIndex(l => l.id === c.lista), nv = x.listas[i + d]; if (!nv) return; c.lista = nv.id; c.ord = Math.max(0, ...x.cards.filter(k => k.lista === nv.id && k.id !== id).map(k => k.ord || 0)) + 1; }, null); re(); } catch (er) { erro(er); } });
-  // arrastar e soltar (computador)
-  let arr = null;
-  document.querySelectorAll('.trC').forEach(el => { el.ondragstart = e => { arr = el.dataset.card; el.classList.add('arr'); e.dataTransfer.effectAllowed = 'move'; }; el.ondragend = () => el.classList.remove('arr'); });
-  document.querySelectorAll('.trCs').forEach(col => {
-    col.ondragover = e => { e.preventDefault(); col.classList.add('sobre'); const dep = [...col.querySelectorAll('.trC:not(.arr)')].find(c => e.clientY < c.getBoundingClientRect().top + c.offsetHeight / 2); const a = document.querySelector('.trC.arr'); if (a) dep ? col.insertBefore(a, dep) : col.appendChild(a); };
-    col.ondragleave = () => col.classList.remove('sobre');
-    col.ondrop = async e => { e.preventDefault(); col.classList.remove('sobre'); if (!arr) return; const lst = col.dataset.lista, ordem = [...col.querySelectorAll('.trC')].map(c => c.dataset.card), id = arr; arr = null;
-      try { const antes = trCard(trDados(), id)?.lista; await trSalvar(x => { const c = trCard(x, id); if (!c) return; c.lista = lst; ordem.forEach((cid, i) => { const k = trCard(x, cid); if (k) k.ord = i + 1; }); }, antes !== lst ? `moveu "${trCard(trDados(), id)?.titulo}" para ${t.listas.find(l => l.id === lst)?.nome}` : null); re(); } catch (er) { erro(er); } };
-  });
+  // arrastar e soltar: mouse (arrasta direto) e dedo (segure meio segundo e arraste)
+  trArrasto(t, re);
   // listas: renomear, cor, mover, apagar
   $('#trNovaL').onclick = async () => { const n = prompt('Nome da nova lista:'); if (!n?.trim()) return; try { await trSalvar(x => x.listas.push({ id: uid(), nome: n.trim(), cor: '#8a8178' }), `criou a lista ${n.trim()}`); re(); } catch (e) { erro(e); } };
   document.querySelectorAll('.trLm').forEach(b => b.onclick = () => { const l = t.listas.find(x => x.id === b.dataset.l), n = t.cards.filter(c => c.lista === l.id && !c.arquivado).length;
@@ -1717,6 +1710,37 @@ async function telaTrello() {
   $('#trAtiv').onclick = () => modal(`<h3 style="margin-top:0">Atividade do quadro</h3><div style="max-height:60vh;overflow:auto">${(t.atividade || []).map(a => `<div style="padding:6px 0;border-top:1px solid var(--line)"><b>${esc(nomeDe(a.quem).split(' ')[0])}</b> ${esc(a.t)}<br><small style="color:var(--mute)">${dstr(a.em)} ${new Date(a.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</small></div>`).join('') || '<p class="empty">Nada ainda.</p>'}</div><div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn" onclick="fecharModal()">Fechar</button></div>`);
   trPreencher($('#main'));
   if (TRF.card) { const id = TRF.card; TRF.card = null; modalTrCard(id); }
+}
+function trArrasto(t, re) {
+  const board = $('.trBoard'); if (!board) return; let st = null;
+  const colEm = (x, y) => { const el = document.elementFromPoint(x, y); return el?.closest('.trL')?.querySelector('.trCs'); };
+  const iniciar = (card, x, y) => { const r = card.getBoundingClientRect(), fant = card.cloneNode(true);
+    fant.className = 'trC trFant'; Object.assign(fant.style, { width: r.width + 'px', left: r.left + 'px', top: r.top + 'px' }); document.body.appendChild(fant);
+    const vaga = document.createElement('div'); vaga.className = 'trVaga'; vaga.style.height = r.height + 'px'; card.after(vaga); card.style.display = 'none';
+    st = { card, fant, vaga, dx: x - r.left, dy: y - r.top, de: card.closest('.trCs').dataset.lista, auto: null }; document.body.classList.add('trArrastando'); navigator.vibrate?.(15); };
+  const mover = (x, y) => { if (!st) return; st.fant.style.left = x - st.dx + 'px'; st.fant.style.top = y - st.dy + 'px'; st.fant.style.pointerEvents = 'none';
+    const col = colEm(x, y); document.querySelectorAll('.trCs.sobre').forEach(c => c !== col && c.classList.remove('sobre'));
+    if (col) { col.classList.add('sobre'); const dep = [...col.querySelectorAll('.trC:not(.trFant)')].filter(c => c.style.display !== 'none').find(c => y < c.getBoundingClientRect().top + c.offsetHeight / 2); dep ? col.insertBefore(st.vaga, dep) : col.appendChild(st.vaga); }
+    // rola o quadro quando chega perto da borda
+    const br = board.getBoundingClientRect(), v = x < br.left + 50 ? -14 : x > br.right - 50 ? 14 : 0; clearInterval(st.auto); if (v) st.auto = setInterval(() => board.scrollLeft += v, 16); };
+  const soltar = async () => { if (!st) return; const { card, fant, vaga, de } = st; clearInterval(st.auto); st = null; document.body.classList.remove('trArrastando'); TRF.acabouArrasto = Date.now();
+    const col = vaga.closest('.trCs'); fant.remove(); document.querySelectorAll('.trCs.sobre').forEach(c => c.classList.remove('sobre'));
+    if (!col) { card.style.display = ''; vaga.remove(); return; } vaga.replaceWith(card); card.style.display = '';
+    const lst = col.dataset.lista, ordem = [...col.querySelectorAll('.trC')].map(c => c.dataset.card), id = card.dataset.card, tit = trCard(t, id)?.titulo;
+    try { await trSalvar(x => { const c = trCard(x, id); if (!c) return; c.lista = lst; ordem.forEach((cid, i) => { const k = trCard(x, cid); if (k) k.ord = i + 1; }); if (de !== lst) c.desde = new Date().toISOString(); }, de !== lst ? `moveu "${tit}" para ${t.listas.find(l => l.id === lst)?.nome}` : null); re(); } catch (er) { erro(er); re(); } };
+  board.querySelectorAll('.trC').forEach(card => {
+    card.onmousedown = e => { if (e.button !== 0 || e.target.closest('a,button')) return; const x0 = e.clientX, y0 = e.clientY;
+      const mm = ev => { if (!st && Math.hypot(ev.clientX - x0, ev.clientY - y0) > 6) iniciar(card, x0, y0); if (st) { ev.preventDefault(); mover(ev.clientX, ev.clientY); } };
+      const mu = () => { document.removeEventListener('mousemove', mm); document.removeEventListener('mouseup', mu); soltar(); };
+      document.addEventListener('mousemove', mm); document.addEventListener('mouseup', mu); };
+    card.addEventListener('touchstart', e => { if (e.touches.length > 1 || e.target.closest('a,button')) return; const p = e.touches[0], x0 = p.clientX, y0 = p.clientY; let ult = p;
+      const tm = setTimeout(() => iniciar(card, x0, y0), 450);
+      const mv = ev => { ult = ev.touches[0]; if (!st) { if (Math.hypot(ult.clientX - x0, ult.clientY - y0) > 10) fim(true); return; } ev.preventDefault(); mover(ult.clientX, ult.clientY); };
+      const fim = cancelou => { clearTimeout(tm); card.removeEventListener('touchmove', mv); card.removeEventListener('touchend', te); card.removeEventListener('touchcancel', te); if (!cancelou) soltar(); };
+      const te = () => fim(false);
+      card.addEventListener('touchmove', mv, { passive: false }); card.addEventListener('touchend', te); card.addEventListener('touchcancel', te); }, { passive: true });
+    card.oncontextmenu = e => { if (st || 'ontouchstart' in window) e.preventDefault(); };
+  });
 }
 // + Adicionar cartão: pop-up com negócio, responsável, número, localização, fotos e PDFs
 function modalTrNovo(lst) {
@@ -1745,11 +1769,14 @@ function modalTrNovo(lst) {
 }
 function modalTrEtiquetas() {
   const t = trDados();
-  modal(`<h3 style="margin-top:0">🏷 Etiquetas</h3><div id="teL">${t.etiquetas.map(e => `<div class="row teIt" data-e="${e.id}" style="gap:6px;margin-bottom:6px"><input class="teN" value="${esc(e.nome)}" style="flex:1"><select class="teC">${TR_CORES.map(c => `<option value="${c}" ${e.cor === c ? 'selected' : ''} style="background:${c};color:#fff">■ ${c}</option>`).join('')}</select><button class="mini teX">✕</button></div>`).join('')}</div>
+  const linha = (e, novo) => `<div class="teIt" data-e="${e.id}" data-cor="${e.cor}"><div class="row" style="gap:6px"><span class="teAm" style="background:${e.cor}">${esc(e.nome || 'Nova')}</span><input class="teN" value="${esc(e.nome)}" placeholder="Nome" style="flex:1"><button class="mini teX" title="Apagar">✕</button></div><div class="trCores">${TR_CORES.map(c => `<button class="trCor ${e.cor === c ? 'on' : ''}" data-tc="${c}" style="background:${c}"></button>`).join('')}</div></div>`;
+  modal(`<h3 style="margin-top:0">🏷 Etiquetas</h3><div id="teL">${t.etiquetas.map(e => linha(e)).join('')}</div>
    <button class="btn" id="teAdd">+ Nova etiqueta</button><div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="teOk">Salvar</button></div>`);
-  $('#teAdd').onclick = () => { $('#teL').insertAdjacentHTML('beforeend', `<div class="row teIt" data-e="${uid()}" style="gap:6px;margin-bottom:6px"><input class="teN" placeholder="Nome" style="flex:1"><select class="teC">${TR_CORES.map(c => `<option value="${c}" style="background:${c};color:#fff">■ ${c}</option>`).join('')}</select><button class="mini teX">✕</button></div>`); liga(); };
-  const liga = () => document.querySelectorAll('.teX').forEach(b => b.onclick = () => b.closest('.teIt').remove()); liga();
-  $('#teOk').onclick = async () => { const es = [...document.querySelectorAll('.teIt')].map(r => ({ id: r.dataset.e, nome: r.querySelector('.teN').value.trim(), cor: r.querySelector('.teC').value })).filter(e => e.nome);
+  $('#teAdd').onclick = () => { $('#teL').insertAdjacentHTML('beforeend', linha({ id: uid(), nome: '', cor: TR_CORES[Math.floor(Math.random() * TR_CORES.length)] })); liga(); $('#teL .teIt:last-child .teN').focus(); };
+  const liga = () => { document.querySelectorAll('.teX').forEach(b => b.onclick = () => b.closest('.teIt').remove());
+    document.querySelectorAll('[data-tc]').forEach(b => b.onclick = () => { const it = b.closest('.teIt'); it.dataset.cor = b.dataset.tc; it.querySelector('.teAm').style.background = b.dataset.tc; it.querySelectorAll('[data-tc]').forEach(y => y.classList.toggle('on', y === b)); });
+    document.querySelectorAll('.teN').forEach(i => i.oninput = () => { i.closest('.teIt').querySelector('.teAm').textContent = i.value || 'Nova'; }); }; liga();
+  $('#teOk').onclick = async () => { const es = [...document.querySelectorAll('.teIt')].map(r => ({ id: r.dataset.e, nome: r.querySelector('.teN').value.trim(), cor: r.dataset.cor })).filter(e => e.nome);
     try { await trSalvar(x => { x.etiquetas = es; const ids = new Set(es.map(e => e.id)); x.cards.forEach(c => c.etiquetas = (c.etiquetas || []).filter(i => ids.has(i))); }); fecharModal(); telaTrello(); } catch (e) { erro(e); } };
 }
 // cartão aberto: descrição, negócio, etiquetas, membros, prazo, valor, checklist, links, comentários, capa, mover, arquivar
@@ -1775,7 +1802,8 @@ function modalTrCard(id) {
    </div><div class="trMl">
     <h4>Mover para</h4><select id="tcL" style="width:100%">${t.listas.map(x => `<option value="${x.id}" ${x.id === c.lista ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select>
     <h4>Membros</h4>${membros.map(m => `<label class="ckIt"><input type="checkbox" class="tcMb" value="${m.id}" ${(c.membros || []).includes(m.id) ? 'checked' : ''}> ${esc(m.nome)}</label>`).join('')}
-    <h4>Etiquetas</h4>${t.etiquetas.map(e => `<label class="ckIt"><input type="checkbox" class="tcEt" value="${e.id}" ${(c.etiquetas || []).includes(e.id) ? 'checked' : ''}> <span class="trEtq1" style="background:${e.cor}">${esc(e.nome)}</span></label>`).join('')}
+    <h4>Etiquetas <button class="mini" id="tcEtN" title="Criar etiqueta">+</button></h4>${t.etiquetas.map(e => `<label class="ckIt"><input type="checkbox" class="tcEt" value="${e.id}" ${(c.etiquetas || []).includes(e.id) ? 'checked' : ''}> <span class="trEtq1" style="background:${e.cor}">${esc(e.nome)}</span></label>`).join('')}
+    <div id="tcEtBox" class="trEtNova" hidden><input id="tcEtNome" placeholder="Nome da etiqueta"><div class="trCores">${TR_CORES.map((k, i) => `<button class="trCor ${i ? '' : 'on'}" data-ec="${k}" style="background:${k}"></button>`).join('')}</div><div class="row" style="gap:6px"><button class="btn pri" id="tcEtOk">Criar</button><button class="btn" id="tcEtX">✕</button></div></div>
     <h4>Prazo</h4><input type="date" id="tcP" value="${c.prazo || ''}" style="width:100%"><label class="ckIt"><input type="checkbox" id="tcPok" ${c.prazo_ok ? 'checked' : ''}> Concluído</label>
     <h4>Valor estimado/mês (R$)</h4><input type="number" id="tcV" min="0" step="50" value="${c.valor ?? ''}" style="width:100%">
     <h4>Capa</h4><div class="trCores">${['', ...TR_CORES].map(k => `<button class="trCor ${(c.capa || '') === k ? 'on' : ''}" data-c="${k}" style="background:${k || 'transparent'};${k ? '' : 'border:1px dashed var(--line)'}">${k ? '' : '✕'}</button>`).join('')}</div>
@@ -1785,7 +1813,11 @@ function modalTrCard(id) {
   const lerCampos = k => { k.titulo = $('#tcT').value.trim() || k.titulo; k.resp = $('#tcR').value.trim() || null; k.fone = $('#tcF').value.trim() || null; k.loc = $('#tcLoc').value.trim() || null; k.desc = $('#tcD').value; k.prazo = $('#tcP').value || null; k.prazo_ok = $('#tcPok').checked; k.valor = $('#tcV').value === '' ? null : +$('#tcV').value;
     k.membros = [...document.querySelectorAll('.tcMb:checked')].map(i => i.value); k.etiquetas = [...document.querySelectorAll('.tcEt:checked')].map(i => i.value); };
   $('#tcOk').onclick = () => { const nl = $('#tcL').value, mud = nl !== c.lista; salva((k, x) => { lerCampos(k); if (mud) { k.lista = nl; k.ord = Math.max(0, ...x.cards.filter(q => q.lista === nl && q.id !== id).map(q => q.ord || 0)) + 1; } }, mud ? `moveu "${c.titulo}" para ${t.listas.find(x => x.id === nl)?.nome}` : null, false).then(() => fecharModal()); };
-  document.querySelectorAll('.trCor').forEach(b => b.onclick = () => salva(k => { lerCampos(k); k.capa = b.dataset.c || null; }));
+  document.querySelectorAll('.trCor[data-c]').forEach(b => b.onclick = () => salva(k => { lerCampos(k); k.capa = b.dataset.c || null; }));
+  let corE = TR_CORES[0]; $('#tcEtN').onclick = () => { $('#tcEtBox').hidden = false; $('#tcEtNome').focus(); }; $('#tcEtX').onclick = () => { $('#tcEtBox').hidden = true; };
+  document.querySelectorAll('[data-ec]').forEach(b => b.onclick = () => { corE = b.dataset.ec; document.querySelectorAll('[data-ec]').forEach(y => y.classList.toggle('on', y === b)); });
+  const criaEt = () => { const n = $('#tcEtNome').value.trim(); if (!n) return $('#tcEtNome').focus(); const eid = uid(); salva((k, x) => { lerCampos(k); x.etiquetas.push({ id: eid, nome: n, cor: corE }); k.etiquetas = [...(k.etiquetas || []), eid]; }, `criou a etiqueta ${n}`); };
+  $('#tcEtOk').onclick = criaEt; $('#tcEtNome').onkeydown = e => { if (e.key === 'Enter') criaEt(); };
   if ($('#tcPdv')) $('#tcPdv').onchange = e => { const v = e.target.value.split(' · ')[0].trim(), x = S.pdvs.find(q => q.nome === v); if (x) salva(k => { lerCampos(k); k.pdv_id = x.id; }, `ligou "${c.titulo}" a ${x.nome}`); };
   if ($('#tcAbre')) $('#tcAbre').onclick = () => { fecharModal(); abrirPerfil(p.id); }; if ($('#tcSolta')) $('#tcSolta').onclick = () => salva(k => { lerCampos(k); k.pdv_id = null; });
   if ($('#tcCad')) $('#tcCad').onclick = () => { fecharModal(); TRF.ligar = id; abrirCadastro(null); setTimeout(() => { const n = $('#cNome'); if (n && !n.value) n.value = c.titulo.split(' · ')[0]; }, 60); };

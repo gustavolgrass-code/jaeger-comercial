@@ -957,3 +957,9 @@ section:fullscreen #mapa{height:100vh}
 .trAx img{width:100%;height:100%;object-fit:cover}.trAx.pdf span{font-size:28px}.trAx.pdf small{font-size:10px;text-align:center;word-break:break-all;line-height:1.2;max-height:3.6em;overflow:hidden}
 .trAx .axX{position:absolute;top:3px;right:3px;padding:0 5px}
 .trMg2{display:grid;grid-template-columns:1fr 1fr;gap:8px}@media (max-width:760px){.trMg2{grid-template-columns:1fr}}
+.trC{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.trFant{position:fixed;z-index:9999;transform:rotate(3deg);box-shadow:0 12px 28px rgba(0,0,0,.35);opacity:.95;margin:0}
+.trVaga{border-radius:10px;background:rgba(0,0,0,.08);border:2px dashed var(--line);box-sizing:border-box}
+body.trArrastando{cursor:grabbing;user-select:none}body.trArrastando .trBoard{scroll-snap-type:none}
+.teIt{padding:8px 0;border-top:1px solid var(--line)}.teIt .trCores{margin-top:6px}.teAm{color:#fff;font-size:12px;font-weight:700;border-radius:4px;padding:3px 8px;min-width:60px;text-align:center}
+.trEtNova{display:grid;gap:8px;margin-top:6px;padding:8px;border:1px solid var(--line);border-radius:8px}
