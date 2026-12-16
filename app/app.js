@@ -226,7 +226,7 @@ function telaPrimeiroAcesso(user) {
 
 /* =================== estrutura =================== */
 const ABAS = {
-  comercial: [['mapa', 'Mapa'], ['funil', 'Funil'], ['tarefas', 'Tarefas'], ['agenda', 'Agenda'], ['carteira', 'Negócios'], ['contatos', 'Contatos'], ['abertura', 'Cadastrar venda'], ['painel', 'Painel'], ['uploads', 'Uploads'], ['regras', 'Regras e metas'], ['pedidos', 'Pedidos'], ['time', 'Time'], ['meu', 'Meu desempenho']],
+  comercial: [['mapa', 'Mapa'], ['funil', 'Funil'], ['trello', 'Trello'], ['tarefas', 'Tarefas'], ['agenda', 'Agenda'], ['carteira', 'Negócios'], ['contatos', 'Contatos'], ['abertura', 'Cadastrar venda'], ['painel', 'Painel'], ['uploads', 'Uploads'], ['regras', 'Regras e metas'], ['pedidos', 'Pedidos'], ['time', 'Time'], ['meu', 'Meu desempenho']],
   operacao: [['rota', 'Dia de rota'], ['reposicao', 'Reposição'], ['resumo', 'Resumo do dia'], ['estoque', 'Estoque']],
   financeiro: [['fpainel', 'Painel financeiro'], ['freceber', 'Contas a receber'], ['fpagar', 'Contas a pagar'], ['fcaixa', 'Caixas e bancos'], ['fficha', 'Ficha do cliente'], ['ffat', 'Faturamento'], ['fdia', 'Controle do dia'], ['fcomis', 'Comissões']] };
 let lado = 'comercial';
@@ -235,6 +235,7 @@ const ICO = {
   mapa: '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/>',
   funil: '<path d="M3 4h18l-7 8v6l-4 2v-8L3 4Z"/>',
   agenda: '<rect x="3" y="5" width="18" height="16"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  trello: '<rect x="3" y="3" width="18" height="18" rx="2"/><rect x="6.5" y="6.5" width="4" height="10" rx="1"/><rect x="13.5" y="6.5" width="4" height="6" rx="1"/>',
   tarefas: '<rect x="4" y="3" width="16" height="18"/><path d="m8 9 2 2 4-4M8 15h8"/>',
   carteira: '<rect x="3" y="7" width="18" height="13"/><path d="M8 7V4h8v3M3 13h18"/>',
   contatos: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.8c2 .7 3.2 2.4 3.5 5.2"/>',
@@ -255,7 +256,7 @@ const ICO = {
   meu: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>',
   time: '<circle cx="8" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M2.5 19c.5-3.2 2.7-5 5.5-5s5 1.8 5.5 5M14 14.6c.9-.4 1.9-.6 3-.6 2.4 0 4.2 1.5 4.6 4.5"/>' };
 const ico = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" stroke-linejoin="miter">${ICO[k] || ''}</svg>`;
-const MENU = [{ g: 'CRM', lado: 'comercial', it: ['meu', 'funil', 'mapa', 'tarefas', 'agenda', 'carteira', 'contatos', 'abertura', 'pedidos', 'painel', 'uploads'] },
+const MENU = [{ g: 'CRM', lado: 'comercial', it: ['meu', 'funil', 'trello', 'mapa', 'tarefas', 'agenda', 'carteira', 'contatos', 'abertura', 'pedidos', 'painel', 'uploads'] },
   { g: 'Reposição', lado: 'operacao', it: ['rota', 'reposicao', 'resumo'] }, { g: 'Estoque', lado: 'operacao', it: ['estoque'] }, { g: 'Financeiro', lado: 'comercial', it: ['fpainel', 'freceber', 'fpagar', 'fcaixa', 'fficha', 'ffat', 'fdia', 'fcomis'] }, { g: 'Ajustes', lado: 'comercial', it: ['regras', 'time'] }];
 const TABS = [['rota', 'Rota'], ['tarefas', 'Tarefas'], ['abertura', 'Venda'], ['pedidos', 'Pedidos'], ['mais', 'Mais']];
 const nomeAba = k => (Object.values(ABAS).flat().find(([x]) => x === k) || [, k])[1];
@@ -341,7 +342,7 @@ function irPara(a, semHist) {
   else if (!semHist && S.aba && !mesmo) { S.hist.push({ aba: S.aba, ...(S.histEnt || {}) }); if (S.hist.length > 40) S.hist.shift(); }
   S.aba = a; S.histEnt = ctx;
   pintarMenu();
-  ({ tarefas: telaTarefas, agenda: telaAgenda, perfil: telaPerfil, contato: telaContato, contatos: telaContatos, uploads: telaUploads, mapa: telaMapa, funil: telaFunil, carteira: telaCarteira, abertura: telaAbertura, painel: telaPainel, regras: telaRegras, rota: telaRota, reposicao: telaReposicao, pedcli: telaPedidosCliente, resumo: telaResumo, carteiramet: telaCarteiraMet, estoque: telaEstoque, pedidos: telaPedidos, fpainel: telaFinPainel, freceber: () => telaContas('receber'), fpagar: () => telaContas('pagar'), fcaixa: telaCaixas, fficha: telaFicha, ffat: telaFaturamento, fdia: telaControleDia, fcomis: telaComissoes, time: telaTime, meu: telaMeu })[a]();
+  ({ tarefas: telaTarefas, agenda: telaAgenda, perfil: telaPerfil, contato: telaContato, contatos: telaContatos, uploads: telaUploads, mapa: telaMapa, funil: telaFunil, carteira: telaCarteira, abertura: telaAbertura, painel: telaPainel, regras: telaRegras, rota: telaRota, reposicao: telaReposicao, pedcli: telaPedidosCliente, resumo: telaResumo, carteiramet: telaCarteiraMet, estoque: telaEstoque, pedidos: telaPedidos, fpainel: telaFinPainel, freceber: () => telaContas('receber'), fpagar: () => telaContas('pagar'), fcaixa: telaCaixas, fficha: telaFicha, ffat: telaFaturamento, fdia: telaControleDia, fcomis: telaComissoes, time: telaTime, meu: telaMeu, trello: telaTrello })[a]();
   restaurarRola(chaveRola(a, S.histEnt));
 }
 window.irPara = irPara;
@@ -1079,7 +1080,7 @@ function abrirCadastro(loc, etapaIni) {
       const contato_id = await contatoDoForm(nome);
       const etC = $('#cEt').value || 'mapeado'; S.cadEtapa = null;
       const n = await db.criarPdv({ contato_id, etapa: etC, ...(etC === 'avaliacao' ? { avaliacao_inicio: hojeISO() } : {}), geo_precisao: 'exata', nome, ...lerEmpresa('c'), ...(endCnpj ? { numero: endCnpj.num || 'S/N', uf: endCnpj.uf, ...(endCnpj.cep ? { cep: endCnpj.cep } : {}) } : endG ? { numero: endG.num || 'S/N', uf: endG.uf, ...(endG.cep ? { cep: endG.cep } : {}) } : {}), canal: lerCanal('cCanal'), endereco: rua || $('#cEnd').value.trim() || null, bairro: $('#cBairro').value.trim() || null, cidade, lng: pos[0], lat: pos[1], ...(linkG ? { link_maps: linkG } : {}), regiao: await garantirRegiao(pos[0], pos[1], cidade), potencial: +$('#cPot').value, observacao: $('#cObs').value.trim() || null, melhor_horario: $('#cHor').value.trim() || null, ...lerJanela('cj'), origem: $('#cLink').value ? 'link_maps' : 'manual', link_maps: $('#cLink').value.trim() || null, criado_por: S.eu.id });
-      const tirar = $('#cSalvar')?.dataset.tirar; fecharModal(); await atualizarUm(n.id);
+      const tirar = $('#cSalvar')?.dataset.tirar; fecharModal(); await atualizarUm(n.id); if (TRF.ligar) { await trLigarNovo(n.id); if (S.aba === 'trello') telaTrello(); }
       if (tirar) { try { await db.excluirPdv(tirar); S.pdvs = S.pdvs.filter(x => x.id !== tirar); toast('Cadastrado; o mapeado antigo saiu do mapa'); } catch (e) { toast('Cadastrado, mas não consegui tirar o mapeado antigo: ' + e.message); } }
       await garantirCep(n.id).catch(() => { }); sincronizarNoBling(n.id); S.sel = n.id; if (S.aba === 'mapa') { desenhar(); painel(); } if (S.aba === 'abertura') { S.abPdv = n.id; telaAbertura(); } if (S.aba === 'carteira') telaCarteira(); toast(nome + ' entrou no funil como ' + etapa(etC).n);
     } catch (e) { erro(e); $('#cSalvar').disabled = false; }
@@ -1614,6 +1615,150 @@ async function pedirNotificacao() { try { if (!('Notification' in window)) { toa
   if (Notification.permission === 'default') await Notification.requestPermission();
   if (Notification.permission === 'granted') { if (await inscreverPush()) toast('🔔 Lembretes ligados: o aviso chega 5 minutos antes, mesmo com o app fechado'); }
   else if (Notification.permission === 'denied') toast('Avisos bloqueados: libere as notificações do app nos Ajustes do aparelho'); } catch (e) { } }
+/* =================== Trello: quadro de prospecção (listas e cartões) =================== */
+// guardado em regras.trello: { listas:[{id,nome,cor}], etiquetas:[{id,nome,cor}], cards:[...] }
+const TR_LISTAS = [['mapeado', 'Mapeado', '#8a8178'], ['whats', 'WhatsApp', '#25a35a'], ['visita', 'Visita', '#2a78d6'], ['negoc', 'Em negociação', '#c28a00'], ['fecha', 'Fechamento', '#eb6834'], ['ativo', 'Ativo', '#1baf7a']];
+const TR_ETQ = [['quente', 'Quente', '#d03b3b'], ['grande', 'Carteira grande', '#8a5cd6'], ['rede', 'Rede', '#2a78d6'], ['amostra', 'Levar amostra', '#c28a00'], ['retorno', 'Retornar', '#1baf7a']];
+const TR_CORES = ['#d03b3b', '#eb6834', '#c28a00', '#1baf7a', '#25a35a', '#2a78d6', '#8a5cd6', '#c0418a', '#8a8178', '#151312'];
+const TRF = { q: '', etq: '', membro: '', arquivados: false, card: null };
+const uid = () => (crypto.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2)).slice(0, 12);
+const trBase = () => ({ listas: TR_LISTAS.map(([id, nome, cor]) => ({ id, nome, cor })), etiquetas: TR_ETQ.map(([id, nome, cor]) => ({ id, nome, cor })), cards: [] });
+const trDados = () => { const t = S.base.regras.trello; return t?.listas ? t : trBase(); };
+// grava lendo antes a versão mais nova (duas pessoas mexendo ao mesmo tempo não se apagam)
+async function trSalvar(muda, atividade) {
+  let t; try { t = await db.lerRegra('trello'); } catch (e) { t = null; } t = t?.listas ? t : (S.base.regras.trello?.listas ? S.base.regras.trello : trBase());
+  t = JSON.parse(JSON.stringify(t)); muda(t);
+  if (atividade) { t.atividade = [{ em: new Date().toISOString(), quem: S.eu.id, t: atividade }, ...(t.atividade || [])].slice(0, 300); }
+  await db.salvarRegra('trello', t); S.base.regras.trello = t; return t;
+}
+const trCard = (t, id) => t.cards.find(c => c.id === id);
+const trPrazo = c => { if (!c.prazo) return ''; const h = hojeISO(), ok = c.prazo_ok, cls = ok ? 'ok' : c.prazo < h ? 'atr' : c.prazo === h ? 'hoje' : ''; return `<span class="trB trPz ${cls}">🕒 ${dstr(c.prazo + 'T12:00').slice(0, 5)}</span>`; };
+const trIni = id => (nomeDe(id) || '?').split(' ').map(x => x[0]).join('').slice(0, 2).toUpperCase();
+
+async function telaTrello() {
+  const t = trDados(), q = semAcento(TRF.q.toLowerCase());
+  const pdv = id => id ? S.pdvs.find(p => p.id === id) : null;
+  const passa = c => (TRF.arquivados ? c.arquivado : !c.arquivado) && (!TRF.etq || (c.etiquetas || []).includes(TRF.etq)) && (!TRF.membro || (c.membros || []).includes(TRF.membro))
+    && (!q || semAcento(`${c.titulo} ${c.desc || ''} ${pdv(c.pdv_id)?.nome || ''}`.toLowerCase()).includes(q));
+  const front = c => { const p = pdv(c.pdv_id), its = (c.checklist || []).flatMap(l => l.itens || []), ok = its.filter(i => i.ok).length, et = (c.etiquetas || []).map(id => t.etiquetas.find(e => e.id === id)).filter(Boolean);
+    return `<div class="trC" draggable="true" data-card="${c.id}">${c.capa ? `<div class="trCapa" style="background:${c.capa}"></div>` : ''}
+      ${et.length ? `<div class="trEtqs">${et.map(e => `<span style="background:${e.cor}" title="${esc(e.nome)}">${esc(e.nome)}</span>`).join('')}</div>` : ''}
+      <div class="trT">${esc(c.titulo)}</div>${p ? `<div class="trN">🏪 ${esc(p.nome)}${p.cidade ? ' · ' + esc(p.cidade) : ''}</div>` : ''}
+      <div class="trBs">${trPrazo(c)}${c.valor ? `<span class="trB">R$ ${fmt(+c.valor)}</span>` : ''}${its.length ? `<span class="trB ${ok === its.length ? 'ok' : ''}">☑ ${ok}/${its.length}</span>` : ''}${(c.comentarios || []).length ? `<span class="trB">💬 ${c.comentarios.length}</span>` : ''}${c.desc ? '<span class="trB">≡</span>' : ''}${(c.links || []).length ? `<span class="trB">🔗 ${c.links.length}</span>` : ''}
+       <span class="trMs">${(c.membros || []).map(m => `<i title="${esc(nomeDe(m))}">${trIni(m)}</i>`).join('')}</span></div>
+      <div class="trMv"><button class="mini" data-mv="-1" title="Lista anterior">←</button><button class="mini" data-mv="1" title="Próxima lista">→</button></div></div>`; };
+  const ls = t.listas.map(l => { const cs = t.cards.filter(c => c.lista === l.id && passa(c)).sort((a, b) => (a.ord || 0) - (b.ord || 0)), soma = cs.reduce((a, c) => a + (+c.valor || 0), 0);
+    return `<div class="trL" data-lista="${l.id}" style="--lc:${l.cor || '#8a8178'}"><div class="trLh"><b>${esc(l.nome)}</b><span>${cs.length}${soma ? ' · R$ ' + fmt(soma) : ''}</span><button class="mini trLm" data-l="${l.id}" title="Opções da lista">⋯</button></div>
+      <div class="trCs" data-lista="${l.id}">${cs.map(front).join('')}</div>
+      ${TRF.arquivados ? '' : `<button class="trAdd" data-add="${l.id}">+ Adicionar cartão</button>`}</div>`; }).join('');
+  const membros = (S.perfisTime || []).filter(x => x.ativo !== false);
+  $('#main').innerHTML = `<section class="view on"><div class="dash trV">
+    <div class="pfiltros"><div><h2>Prospecção · carteira grande</h2><small>${t.cards.filter(c => !c.arquivado).length} cartões · arraste entre as listas (no celular, use ← →)</small></div>
+     <div class="row" style="gap:6px;flex-wrap:wrap"><input id="trQ" placeholder="Buscar cartão…" value="${esc(TRF.q)}" style="width:170px">
+      <select id="trEtq"><option value="">Todas as etiquetas</option>${t.etiquetas.map(e => `<option value="${e.id}" ${TRF.etq === e.id ? 'selected' : ''}>${esc(e.nome)}</option>`).join('')}</select>
+      <select id="trMem"><option value="">Todos</option>${membros.map(m => `<option value="${m.id}" ${TRF.membro === m.id ? 'selected' : ''}>${esc(m.nome.split(' ')[0])}</option>`).join('')}</select>
+      <label class="chipx" style="margin:0"><input type="checkbox" id="trArq" ${TRF.arquivados ? 'checked' : ''} style="width:auto;margin:0 4px 0 0">Arquivados</label>
+      <button class="btn" id="trEtqs">🏷 Etiquetas</button><button class="btn" id="trNovaL">+ Lista</button><button class="btn" id="trAtiv">Atividade</button></div></div>
+    <div class="trBoard">${ls}</div></div></section>`;
+  const re = () => telaTrello();
+  $('#trQ').oninput = e => { TRF.q = e.target.value; clearTimeout(TRF._t); TRF._t = setTimeout(() => { re(); const i = $('#trQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); };
+  $('#trEtq').onchange = e => { TRF.etq = e.target.value; re(); }; $('#trMem').onchange = e => { TRF.membro = e.target.value; re(); }; $('#trArq').onchange = e => { TRF.arquivados = e.target.checked; re(); };
+  // novo cartão direto na lista
+  document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { const lst = b.dataset.add; b.outerHTML = `<div class="trNovo"><textarea placeholder="Nome do cartão (ex.: Rede Super X · 12 lojas)" rows="2"></textarea><div class="row" style="gap:6px"><button class="btn pri">Adicionar</button><button class="btn trCancel">✕</button></div></div>`;
+    const box = document.querySelector(`.trL[data-lista="${lst}"] .trNovo`), ta = box.querySelector('textarea'); ta.focus();
+    const add = async () => { const tit = ta.value.trim(); if (!tit) return re(); try { await trSalvar(x => { const ord = Math.max(0, ...x.cards.filter(c => c.lista === lst).map(c => c.ord || 0)) + 1; x.cards.push({ id: uid(), lista: lst, ord, titulo: tit, criado_em: new Date().toISOString(), por: S.eu.id, membros: [S.eu.id] }); }, `criou "${tit}"`); re(); } catch (e) { erro(e); } };
+    box.querySelector('.btn.pri').onclick = add; box.querySelector('.trCancel').onclick = re; ta.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); add(); } }; });
+  document.querySelectorAll('.trC').forEach(el => el.onclick = e => { if (e.target.closest('[data-mv]')) return; modalTrCard(el.dataset.card); });
+  // mover com as setas
+  document.querySelectorAll('[data-mv]').forEach(b => b.onclick = async e => { e.stopPropagation(); const id = b.closest('.trC').dataset.card, d = +b.dataset.mv;
+    try { await trSalvar(x => { const c = trCard(x, id), i = x.listas.findIndex(l => l.id === c.lista), nv = x.listas[i + d]; if (!nv) return; c.lista = nv.id; c.ord = Math.max(0, ...x.cards.filter(k => k.lista === nv.id && k.id !== id).map(k => k.ord || 0)) + 1; }, null); re(); } catch (er) { erro(er); } });
+  // arrastar e soltar (computador)
+  let arr = null;
+  document.querySelectorAll('.trC').forEach(el => { el.ondragstart = e => { arr = el.dataset.card; el.classList.add('arr'); e.dataTransfer.effectAllowed = 'move'; }; el.ondragend = () => el.classList.remove('arr'); });
+  document.querySelectorAll('.trCs').forEach(col => {
+    col.ondragover = e => { e.preventDefault(); col.classList.add('sobre'); const dep = [...col.querySelectorAll('.trC:not(.arr)')].find(c => e.clientY < c.getBoundingClientRect().top + c.offsetHeight / 2); const a = document.querySelector('.trC.arr'); if (a) dep ? col.insertBefore(a, dep) : col.appendChild(a); };
+    col.ondragleave = () => col.classList.remove('sobre');
+    col.ondrop = async e => { e.preventDefault(); col.classList.remove('sobre'); if (!arr) return; const lst = col.dataset.lista, ordem = [...col.querySelectorAll('.trC')].map(c => c.dataset.card), id = arr; arr = null;
+      try { const antes = trCard(trDados(), id)?.lista; await trSalvar(x => { const c = trCard(x, id); if (!c) return; c.lista = lst; ordem.forEach((cid, i) => { const k = trCard(x, cid); if (k) k.ord = i + 1; }); }, antes !== lst ? `moveu "${trCard(trDados(), id)?.titulo}" para ${t.listas.find(l => l.id === lst)?.nome}` : null); re(); } catch (er) { erro(er); } };
+  });
+  // listas: renomear, cor, mover, apagar
+  $('#trNovaL').onclick = async () => { const n = prompt('Nome da nova lista:'); if (!n?.trim()) return; try { await trSalvar(x => x.listas.push({ id: uid(), nome: n.trim(), cor: '#8a8178' }), `criou a lista ${n.trim()}`); re(); } catch (e) { erro(e); } };
+  document.querySelectorAll('.trLm').forEach(b => b.onclick = () => { const l = t.listas.find(x => x.id === b.dataset.l), n = t.cards.filter(c => c.lista === l.id && !c.arquivado).length;
+    modal(`<h3 style="margin-top:0">Lista · ${esc(l.nome)}</h3><label class="lb">Nome</label><input id="tlN" value="${esc(l.nome)}" style="width:100%"><label class="lb">Cor</label><div class="trCores">${TR_CORES.map(c => `<button class="trCor ${l.cor === c ? 'on' : ''}" data-c="${c}" style="background:${c}"></button>`).join('')}</div>
+     <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:12px"><button class="btn" id="tlE">← Mover para a esquerda</button><button class="btn" id="tlD">Mover para a direita →</button><button class="btn" id="tlArq">Arquivar os ${n} cartões</button><button class="btn" id="tlDel" style="color:var(--t-bad)" ${n ? 'disabled title="Arquive ou mova os cartões antes"' : ''}>Apagar lista</button></div>
+     <div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn" onclick="fecharModal()">Fechar</button><button class="btn pri" id="tlOk">Salvar</button></div>`);
+    let cor = l.cor; document.querySelectorAll('.trCor').forEach(x => x.onclick = () => { cor = x.dataset.c; document.querySelectorAll('.trCor').forEach(y => y.classList.toggle('on', y === x)); });
+    const faz = async (f, at) => { try { await trSalvar(f, at); fecharModal(); re(); } catch (e) { erro(e); } };
+    $('#tlOk').onclick = () => faz(x => { const k = x.listas.find(y => y.id === l.id); k.nome = $('#tlN').value.trim() || k.nome; k.cor = cor; });
+    $('#tlE').onclick = () => faz(x => { const i = x.listas.findIndex(y => y.id === l.id); if (i > 0) [x.listas[i - 1], x.listas[i]] = [x.listas[i], x.listas[i - 1]]; });
+    $('#tlD').onclick = () => faz(x => { const i = x.listas.findIndex(y => y.id === l.id); if (i < x.listas.length - 1) [x.listas[i + 1], x.listas[i]] = [x.listas[i], x.listas[i + 1]]; });
+    $('#tlArq').onclick = () => { if (confirm(`Arquivar os ${n} cartões de "${l.nome}"?`)) faz(x => x.cards.forEach(c => { if (c.lista === l.id) c.arquivado = true; }), `arquivou os cartões de ${l.nome}`); };
+    $('#tlDel').onclick = () => { if (confirm(`Apagar a lista "${l.nome}"?`)) faz(x => { x.listas = x.listas.filter(y => y.id !== l.id); x.cards = x.cards.filter(c => c.lista !== l.id || c.arquivado).map(c => c.lista === l.id ? { ...c, lista: x.listas[0]?.id } : c); }, `apagou a lista ${l.nome}`); }; });
+  $('#trEtqs').onclick = () => modalTrEtiquetas();
+  $('#trAtiv').onclick = () => modal(`<h3 style="margin-top:0">Atividade do quadro</h3><div style="max-height:60vh;overflow:auto">${(t.atividade || []).map(a => `<div style="padding:6px 0;border-top:1px solid var(--line)"><b>${esc(nomeDe(a.quem).split(' ')[0])}</b> ${esc(a.t)}<br><small style="color:var(--mute)">${dstr(a.em)} ${new Date(a.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</small></div>`).join('') || '<p class="empty">Nada ainda.</p>'}</div><div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn" onclick="fecharModal()">Fechar</button></div>`);
+  if (TRF.card) { const id = TRF.card; TRF.card = null; modalTrCard(id); }
+}
+function modalTrEtiquetas() {
+  const t = trDados();
+  modal(`<h3 style="margin-top:0">🏷 Etiquetas</h3><div id="teL">${t.etiquetas.map(e => `<div class="row teIt" data-e="${e.id}" style="gap:6px;margin-bottom:6px"><input class="teN" value="${esc(e.nome)}" style="flex:1"><select class="teC">${TR_CORES.map(c => `<option value="${c}" ${e.cor === c ? 'selected' : ''} style="background:${c};color:#fff">■ ${c}</option>`).join('')}</select><button class="mini teX">✕</button></div>`).join('')}</div>
+   <button class="btn" id="teAdd">+ Nova etiqueta</button><div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="teOk">Salvar</button></div>`);
+  $('#teAdd').onclick = () => { $('#teL').insertAdjacentHTML('beforeend', `<div class="row teIt" data-e="${uid()}" style="gap:6px;margin-bottom:6px"><input class="teN" placeholder="Nome" style="flex:1"><select class="teC">${TR_CORES.map(c => `<option value="${c}" style="background:${c};color:#fff">■ ${c}</option>`).join('')}</select><button class="mini teX">✕</button></div>`); liga(); };
+  const liga = () => document.querySelectorAll('.teX').forEach(b => b.onclick = () => b.closest('.teIt').remove()); liga();
+  $('#teOk').onclick = async () => { const es = [...document.querySelectorAll('.teIt')].map(r => ({ id: r.dataset.e, nome: r.querySelector('.teN').value.trim(), cor: r.querySelector('.teC').value })).filter(e => e.nome);
+    try { await trSalvar(x => { x.etiquetas = es; const ids = new Set(es.map(e => e.id)); x.cards.forEach(c => c.etiquetas = (c.etiquetas || []).filter(i => ids.has(i))); }); fecharModal(); telaTrello(); } catch (e) { erro(e); } };
+}
+// cartão aberto: descrição, negócio, etiquetas, membros, prazo, valor, checklist, links, comentários, capa, mover, arquivar
+function modalTrCard(id) {
+  const t = trDados(), c = trCard(t, id); if (!c) return; const p = c.pdv_id ? S.pdvs.find(x => x.id === c.pdv_id) : null, l = t.listas.find(x => x.id === c.lista), membros = (S.perfisTime || []).filter(x => x.ativo !== false);
+  const salva = async (f, at, depois) => { try { await trSalvar(x => { const k = trCard(x, id); if (k) f(k, x); }, at); if (depois !== false) modalTrCard(id); telaTrelloFundo(); } catch (e) { erro(e); } };
+  modal(`<div class="trM">${c.capa ? `<div class="trCapa g" style="background:${c.capa}"></div>` : ''}
+   <input id="tcT" class="trMt" value="${esc(c.titulo)}"><small style="color:var(--soft)">na lista <b>${esc(l?.nome || '—')}</b>${c.arquivado ? ' · <b style="color:var(--t-bad)">arquivado</b>' : ''} · criado por ${esc(nomeDe(c.por).split(' ')[0])} em ${dstr(c.criado_em)}</small>
+   <div class="trMg"><div>
+    <h4>Negócio</h4>${p ? `<div class="row" style="gap:6px;align-items:center"><b>🏪 ${esc(p.nome)}</b><small>${esc(etapa(p.etapa).n)}${p.cidade ? ' · ' + esc(p.cidade) : ''}</small><button class="mini" id="tcAbre">Abrir</button><button class="mini" id="tcSolta">✕</button></div>` : `<input id="tcPdv" list="tcPdvL" placeholder="Ligar a um negócio do app (buscar nome)…" style="width:100%"><datalist id="tcPdvL">${S.pdvs.slice(0, 3000).map(x => `<option value="${esc(x.nome)}${x.cidade ? ' · ' + esc(x.cidade) : ''}">`).join('')}</datalist>`}
+    <h4>Descrição</h4><textarea id="tcD" rows="4" placeholder="Rede, número de lojas, quem decide, volume estimado…" style="width:100%">${esc(c.desc || '')}</textarea>
+    <h4>Checklist</h4><div id="tcCk">${(c.checklist || []).map(lst => { const its = lst.itens || [], ok = its.filter(i => i.ok).length;
+      return `<div class="trCk" data-l="${lst.id}"><div class="row" style="justify-content:space-between"><b>${esc(lst.nome)}</b><span><small>${ok}/${its.length}</small> <button class="mini ckDel" data-l="${lst.id}">✕</button></span></div><div class="prog"><i style="width:${its.length ? ok / its.length * 100 : 0}%;background:var(--t-ok)"></i></div>
+       ${its.map(i => `<label class="ckIt"><input type="checkbox" data-l="${lst.id}" data-i="${i.id}" ${i.ok ? 'checked' : ''}><span style="${i.ok ? 'text-decoration:line-through;opacity:.6' : ''}">${esc(i.t)}</span><button class="mini ckX" data-l="${lst.id}" data-i="${i.id}">✕</button></label>`).join('')}
+       <div class="row" style="gap:6px;margin-top:4px"><input class="ckNovo" data-l="${lst.id}" placeholder="Novo item" style="flex:1"><button class="mini ckAdd" data-l="${lst.id}">+</button></div></div>`; }).join('')}</div>
+    <button class="btn" id="tcCkN">+ Checklist</button>
+    <h4>Links</h4>${(c.links || []).map((k, i) => `<div class="row" style="gap:6px"><a href="${esc(k.url)}" target="_blank" rel="noopener">🔗 ${esc(k.nome || k.url)}</a><button class="mini lkX" data-i="${i}">✕</button></div>`).join('')}<div class="row" style="gap:6px;margin-top:4px"><input id="tcLk" placeholder="Colar link (site, Instagram, proposta…)" style="flex:1"><button class="mini" id="tcLkA">+</button></div>
+    <h4>Comentários</h4><div class="row" style="gap:6px"><textarea id="tcCm" rows="2" placeholder="Escreva um comentário…" style="flex:1"></textarea><button class="btn pri" id="tcCmA">Enviar</button></div>
+    ${(c.comentarios || []).map(k => `<div class="trCm"><b>${esc(nomeDe(k.quem).split(' ')[0])}</b> <small style="color:var(--mute)">${dstr(k.em)} ${new Date(k.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</small>${k.quem === S.eu.id ? ` <button class="mini cmX" data-c="${k.id}">✕</button>` : ''}<div>${esc(k.t)}</div></div>`).join('')}
+   </div><div class="trMl">
+    <h4>Mover para</h4><select id="tcL" style="width:100%">${t.listas.map(x => `<option value="${x.id}" ${x.id === c.lista ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select>
+    <h4>Membros</h4>${membros.map(m => `<label class="ckIt"><input type="checkbox" class="tcMb" value="${m.id}" ${(c.membros || []).includes(m.id) ? 'checked' : ''}> ${esc(m.nome)}</label>`).join('')}
+    <h4>Etiquetas</h4>${t.etiquetas.map(e => `<label class="ckIt"><input type="checkbox" class="tcEt" value="${e.id}" ${(c.etiquetas || []).includes(e.id) ? 'checked' : ''}> <span class="trEtq1" style="background:${e.cor}">${esc(e.nome)}</span></label>`).join('')}
+    <h4>Prazo</h4><input type="date" id="tcP" value="${c.prazo || ''}" style="width:100%"><label class="ckIt"><input type="checkbox" id="tcPok" ${c.prazo_ok ? 'checked' : ''}> Concluído</label>
+    <h4>Valor estimado/mês (R$)</h4><input type="number" id="tcV" min="0" step="50" value="${c.valor ?? ''}" style="width:100%">
+    <h4>Capa</h4><div class="trCores">${['', ...TR_CORES].map(k => `<button class="trCor ${(c.capa || '') === k ? 'on' : ''}" data-c="${k}" style="background:${k || 'transparent'};${k ? '' : 'border:1px dashed var(--line)'}">${k ? '' : '✕'}</button>`).join('')}</div>
+    <div style="display:grid;gap:6px;margin-top:14px">${p ? '' : `<button class="btn" id="tcCad">🗺 Cadastrar no mapa</button>`}<button class="btn" id="tcArq">${c.arquivado ? '↺ Desarquivar' : '🗄 Arquivar'}</button>${c.arquivado ? '<button class="btn" id="tcDel" style="color:var(--t-bad)">Apagar de vez</button>' : ''}</div>
+   </div></div>
+   <div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn" onclick="fecharModal()">Fechar</button><button class="btn pri" id="tcOk">Salvar</button></div></div>`);
+  const lerCampos = k => { k.titulo = $('#tcT').value.trim() || k.titulo; k.desc = $('#tcD').value; k.prazo = $('#tcP').value || null; k.prazo_ok = $('#tcPok').checked; k.valor = $('#tcV').value === '' ? null : +$('#tcV').value;
+    k.membros = [...document.querySelectorAll('.tcMb:checked')].map(i => i.value); k.etiquetas = [...document.querySelectorAll('.tcEt:checked')].map(i => i.value); };
+  $('#tcOk').onclick = () => { const nl = $('#tcL').value, mud = nl !== c.lista; salva((k, x) => { lerCampos(k); if (mud) { k.lista = nl; k.ord = Math.max(0, ...x.cards.filter(q => q.lista === nl && q.id !== id).map(q => q.ord || 0)) + 1; } }, mud ? `moveu "${c.titulo}" para ${t.listas.find(x => x.id === nl)?.nome}` : null, false).then(() => fecharModal()); };
+  document.querySelectorAll('.trCor').forEach(b => b.onclick = () => salva(k => { lerCampos(k); k.capa = b.dataset.c || null; }));
+  if ($('#tcPdv')) $('#tcPdv').onchange = e => { const v = e.target.value.split(' · ')[0].trim(), x = S.pdvs.find(q => q.nome === v); if (x) salva(k => { lerCampos(k); k.pdv_id = x.id; }, `ligou "${c.titulo}" a ${x.nome}`); };
+  if ($('#tcAbre')) $('#tcAbre').onclick = () => { fecharModal(); abrirPerfil(p.id); }; if ($('#tcSolta')) $('#tcSolta').onclick = () => salva(k => { lerCampos(k); k.pdv_id = null; });
+  if ($('#tcCad')) $('#tcCad').onclick = () => { fecharModal(); TRF.ligar = id; abrirCadastro(null); setTimeout(() => { const n = $('#cNome'); if (n && !n.value) n.value = c.titulo.split(' · ')[0]; }, 60); };
+  $('#tcCkN').onclick = () => { const n = prompt('Nome do checklist:', 'Passos'); if (n) salva(k => { lerCampos(k); (k.checklist = k.checklist || []).push({ id: uid(), nome: n, itens: [] }); }); };
+  document.querySelectorAll('.ckAdd').forEach(b => b.onclick = () => { const i = document.querySelector(`.ckNovo[data-l="${b.dataset.l}"]`), v = i.value.trim(); if (v) salva(k => { lerCampos(k); k.checklist.find(l => l.id === b.dataset.l)?.itens.push({ id: uid(), t: v, ok: false }); }); });
+  document.querySelectorAll('.ckNovo').forEach(i => i.onkeydown = e => { if (e.key === 'Enter') document.querySelector(`.ckAdd[data-l="${i.dataset.l}"]`).click(); });
+  document.querySelectorAll('#tcCk input[type=checkbox]').forEach(b => b.onchange = () => salva(k => { lerCampos(k); const it = k.checklist.find(l => l.id === b.dataset.l)?.itens.find(i => i.id === b.dataset.i); if (it) it.ok = b.checked; }));
+  document.querySelectorAll('.ckX').forEach(b => b.onclick = () => salva(k => { lerCampos(k); const l = k.checklist.find(q => q.id === b.dataset.l); if (l) l.itens = l.itens.filter(i => i.id !== b.dataset.i); }));
+  document.querySelectorAll('.ckDel').forEach(b => b.onclick = () => { if (confirm('Apagar este checklist?')) salva(k => { lerCampos(k); k.checklist = k.checklist.filter(l => l.id !== b.dataset.l); }); });
+  $('#tcLkA').onclick = () => { const u = $('#tcLk').value.trim(); if (!/^https?:\/\//.test(u)) return toast('Cole um link começando com http'); salva(k => { lerCampos(k); (k.links = k.links || []).push({ url: u, nome: u.replace(/^https?:\/\/(www\.)?/, '').slice(0, 40) }); }); };
+  document.querySelectorAll('.lkX').forEach(b => b.onclick = () => salva(k => { lerCampos(k); k.links.splice(+b.dataset.i, 1); }));
+  $('#tcCmA').onclick = () => { const v = $('#tcCm').value.trim(); if (v) salva(k => { lerCampos(k); (k.comentarios = k.comentarios || []).unshift({ id: uid(), quem: S.eu.id, em: new Date().toISOString(), t: v }); }, `comentou em "${c.titulo}"`); };
+  document.querySelectorAll('.cmX').forEach(b => b.onclick = () => salva(k => { lerCampos(k); k.comentarios = k.comentarios.filter(q => q.id !== b.dataset.c); }));
+  $('#tcArq').onclick = () => salva(k => { lerCampos(k); k.arquivado = !k.arquivado; }, `${c.arquivado ? 'desarquivou' : 'arquivou'} "${c.titulo}"`, false).then(() => fecharModal());
+  if ($('#tcDel')) $('#tcDel').onclick = async () => { if (!confirm(`Apagar de vez o cartão "${c.titulo}"?`)) return; try { await trSalvar(x => { x.cards = x.cards.filter(k => k.id !== id); }, `apagou "${c.titulo}"`); fecharModal(); telaTrello(); } catch (e) { erro(e); } };
+}
+// atualiza o quadro por trás do cartão aberto
+const telaTrelloFundo = () => { if (S.aba === 'trello') telaTrello(); };
+// cartão → "Cadastrar no mapa": o negócio criado já fica ligado ao cartão
+async function trLigarNovo(pdvId) { const id = TRF.ligar; TRF.ligar = null; if (!id || !pdvId) return; try { await trSalvar(x => { const k = trCard(x, id); if (k) k.pdv_id = pdvId; }); } catch (e) { } }
+
 // leads parecidos: nome e distância da sua posição
 function leadsDaFala(nome, pos) {
   const q = norm(nome).split(' ').filter(w => w.length > 2), qs = new Set(q);
