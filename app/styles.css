@@ -963,3 +963,4 @@ section:fullscreen #mapa{height:100vh}
 body.trArrastando{cursor:grabbing;user-select:none}body.trArrastando .trBoard{scroll-snap-type:none}
 .teIt{padding:8px 0;border-top:1px solid var(--line)}.teIt .trCores{margin-top:6px}.teAm{color:#fff;font-size:12px;font-weight:700;border-radius:4px;padding:3px 8px;min-width:60px;text-align:center}
 .trEtNova{display:grid;gap:8px;margin-top:6px;padding:8px;border:1px solid var(--line);border-radius:8px}
+.tcardx.perd{opacity:.8;border-style:dashed}.tcardx.perd .tcx-tit{text-decoration:line-through;text-decoration-color:var(--t-bad)}

@@ -424,3 +424,5 @@ export async function salvarPush(endpoint, dados) { return ok(await sb.from('pus
 // anexos (fotos e PDFs) guardados no bucket privado 'notas'
 export async function enviarArquivo(caminho, blob) { const { error } = await sb.storage.from('notas').upload(caminho, blob, { contentType: blob.type || 'application/octet-stream' }); if (error) throw error; return caminho; }
 export async function linksArquivos(caminhos) { if (!caminhos.length) return []; const { data, error } = await sb.storage.from('notas').createSignedUrls(caminhos, 6 * 3600); if (error) throw error; return data; }
+export async function tarefasTodas(dono, feitas) { let q = sb.from('tarefas').select('*').eq('dono', dono); if (!feitas) q = q.eq('concluida', false); return ok(await q.order('data').order('hora', { nullsFirst: true }).limit(1000)); }
+export async function tarefasPerdidas(dono) { return ok(await sb.from('tarefas').select('*').eq('dono', dono).like('descricao', '❌ Perdido%').order('data', { ascending: false }).limit(500)); }

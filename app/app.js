@@ -1408,6 +1408,9 @@ async function telaAgenda() {
 }
 /* =================== tarefas do dia (cartões grandes; a Agenda fica com a visão da semana) =================== */
 const FT = { dia: null, tipo: '', feitas: false };
+// tarefa perdida: 1ª linha da descrição "❌ Perdido" e concluída (sai dos lembretes, dos dias e de "Todas"; fica só no filtro Perdidas)
+const PERD = '❌ Perdido', ehPerdida = t => String(t?.descricao || '').startsWith(PERD);
+const marcarPerdida = (t, sim) => ({ descricao: sim ? (ehPerdida(t) ? t.descricao : [PERD + ' · ' + new Date().toLocaleDateString('pt-BR'), t.descricao].filter(Boolean).join('\n')) : String(t.descricao || '').split('\n').filter(l => !l.startsWith(PERD)).join('\n') || null, concluida: sim, concluida_em: sim ? new Date().toISOString() : null });
 async function telaTarefas() {
   const h = hojeISO(); if (!FT.dia) FT.dia = h;
   $('#main').innerHTML = '<section class="view on"><div class="loading">Carregando as tarefas…</div></section>';
@@ -1416,39 +1419,43 @@ async function telaTarefas() {
   // administrador vê as tarefas de qualquer pessoa do time (ou de todos)
   if (!ehAdmin()) FT.quem = S.eu.id; const quem = FT.quem || S.eu.id, time = (S.perfisTime || []).filter(x => x.ativo !== false), donos = quem === 'todos' ? time.map(x => x.id) : [quem];
   const junta = async f => (await Promise.all(donos.map(f))).flat();
-  try { [tar, atras] = await Promise.all([FT.dia === 'atrasadas' ? [] : junta(d => db.listarTarefas(d, FT.dia, FT.dia)), junta(d => db.tarefasAbertasAte(d, dIso(-1)))]); } catch (e) { return erro(e); }
-  const base = FT.dia === 'atrasadas' ? atras : tar;
-  S.tarefas = Object.fromEntries([...tar, ...atras].map(t => [t.id, t]));
-  const lista = base.filter(t => (!FT.tipo || t.tipo === FT.tipo) && (FT.feitas || !t.concluida)).sort((a, b) => (a.concluida - b.concluida) || String(a.data).localeCompare(String(b.data)) || String(a.hora || '99').localeCompare(String(b.hora || '99')));
+  let perd = [];
+  const carregaDia = FT.dia === 'atrasadas' || FT.dia === 'perdidas' ? [] : FT.dia === 'todas' ? junta(d => db.tarefasTodas(d, FT.feitas)) : junta(d => db.listarTarefas(d, FT.dia, FT.dia));
+  try { [tar, atras, perd] = await Promise.all([carregaDia, junta(d => db.tarefasAbertasAte(d, dIso(-1))), junta(d => db.tarefasPerdidas(d)).catch(() => [])]); } catch (e) { return erro(e); }
+  tar = tar.filter(t => !ehPerdida(t)); atras = atras.filter(t => !ehPerdida(t));
+  const base = FT.dia === 'atrasadas' ? atras : FT.dia === 'perdidas' ? perd : tar, comData = FT.dia === 'todas' || FT.dia === 'perdidas' || FT.dia === 'atrasadas';
+  S.tarefas = Object.fromEntries([...tar, ...atras, ...perd].map(t => [t.id, t]));
+  const lista = base.filter(t => (!FT.tipo || t.tipo === FT.tipo) && (FT.feitas || !t.concluida || FT.dia === 'perdidas')).sort((a, b) => (a.concluida - b.concluida) || String(a.data).localeCompare(String(b.data)) || String(a.hora || '99').localeCompare(String(b.hora || '99')));
   const feitasN = base.filter(t => t.concluida).length, abertasN = base.length - feitasN;
   const agoraHM = new Date().toTimeString().slice(0, 5);
-  const dias = [['atrasadas', `Atrasadas${atras.length ? ' (' + atras.length + ')' : ''}`], ...[...Array(8)].map((_, i) => { const iso = dIso(i), d = new Date(iso + 'T12:00'); return [iso, i === 0 ? 'Hoje' : i === 1 ? 'Amanhã' : `${DIAS[d.getDay()].slice(0, 3)} ${d.getDate()}`]; })];
-  const tituloDia = FT.dia === 'atrasadas' ? 'Tarefas atrasadas' : FT.dia === h ? 'Hoje' : FT.dia === dIso(1) ? 'Amanhã' : `${DIAS[new Date(FT.dia + 'T12:00').getDay()]}, ${dstr(FT.dia + 'T12:00')}`;
+  const dias = [['todas', 'Todas'], ['atrasadas', `Atrasadas${atras.length ? ' (' + atras.length + ')' : ''}`], ['perdidas', `❌ Perdidas${perd.length ? ' (' + perd.length + ')' : ''}`], ...[...Array(8)].map((_, i) => { const iso = dIso(i), d = new Date(iso + 'T12:00'); return [iso, i === 0 ? 'Hoje' : i === 1 ? 'Amanhã' : `${DIAS[d.getDay()].slice(0, 3)} ${d.getDate()}`]; })];
+  const tituloDia = FT.dia === 'todas' ? 'Todas as tarefas' : FT.dia === 'perdidas' ? 'Tarefas perdidas' : FT.dia === 'atrasadas' ? 'Tarefas atrasadas' : FT.dia === h ? 'Hoje' : FT.dia === dIso(1) ? 'Amanhã' : `${DIAS[new Date(FT.dia + 'T12:00').getDay()]}, ${dstr(FT.dia + 'T12:00')}`;
   const card = t => { const p = S.pdvs.find(x => x.id === t.pdv_id), ct = S.contatos.find(c => c.id === (t.contato_id || p?.contato_id)), tp = TIPOS[t.tipo] || TIPOS.outro;
-    const hm = t.hora ? String(t.hora).slice(0, 5) : '', atr = !t.concluida && (String(t.data) < h || (String(t.data) === h && hm && hm < agoraHM));
-    const desc = String(t.descricao || '').split('\n').filter(l => !/^🎙️/.test(l)).slice(0, 3);
+    const hm = t.hora ? String(t.hora).slice(0, 5) : '', perdida = ehPerdida(t), atr = !t.concluida && (String(t.data) < h || (String(t.data) === h && hm && hm < agoraHM));
+    const desc = String(t.descricao || '').split('\n').filter(l => !/^🎙️/.test(l) && !l.startsWith(PERD)).slice(0, 3);
     const fone = soDig(ct?.whatsapp || ct?.telefone || '');
-    return `<div class="tcardx ${t.concluida ? 'feita' : ''} ${atr ? 'atr' : ''}" data-tk="${t.id}" style="--tc:${tp.c}">
-      <div class="tcx-top"><span class="tcx-hora">${hm || 'Sem hora'}</span><span class="tcx-tipo">${esc(tp.n)}</span>${/🎙️/.test(t.descricao || '') ? '<span class="tcx-tag">🎙️ voz</span>' : ''}${atr ? `<span class="tcx-tag atr">⏰ ${String(t.data) < h ? 'atrasada · ' + dstr(t.data + 'T12:00') : 'passou da hora'}</span>` : ''}${tarNaRota(t) ? '<span class="tcx-tag">✓🚗 na rota</span>' : ''}</div>
+    const quando = comData ? [dstr(ymd(t.data) + 'T12:00').slice(0, 5), hm].filter(Boolean).join(' · ') : hm || 'Sem hora';
+    return `<div class="tcardx ${t.concluida && !perdida ? 'feita' : ''} ${perdida ? 'perd' : ''} ${atr ? 'atr' : ''}" data-tk="${t.id}" style="--tc:${tp.c}">
+      <div class="tcx-top"><span class="tcx-hora">${quando}</span>${perdida ? '<span class="tcx-tag atr">❌ perdido</span>' : ''}<span class="tcx-tipo">${esc(tp.n)}</span>${/🎙️/.test(t.descricao || '') ? '<span class="tcx-tag">🎙️ voz</span>' : ''}${atr ? `<span class="tcx-tag atr">⏰ ${String(t.data) < h ? 'atrasada · ' + dstr(t.data + 'T12:00') : 'passou da hora'}</span>` : ''}${tarNaRota(t) ? '<span class="tcx-tag">✓🚗 na rota</span>' : ''}</div>
       <div class="tcx-tit">${esc(t.titulo || 'Tarefa')}</div>${quem !== S.eu.id ? `<div class="tcx-dono">👤 ${esc(nomeDe(t.dono))}</div>` : ''}
       ${p ? `<div class="tcx-neg">${esc(p.nome)}${p.bairro ? ' · ' + esc(p.bairro) : ''}</div>` : ''}
       ${desc.length ? `<div class="tcx-desc">${desc.map(esc).join('<br>')}</div>` : ''}
       <div class="tcx-acoes">
-        <button class="btn ${t.concluida ? '' : 'pri'}" data-tfeita="${t.id}">${t.concluida ? '↺ Reabrir' : '✓ Concluir'}</button>
+        ${perdida ? `<button class="btn" data-treat="${t.id}">↺ Reativar</button>` : `<button class="btn ${t.concluida ? '' : 'pri'}" data-tfeita="${t.id}">${t.concluida ? '↺ Reabrir' : '✓ Concluir'}</button>`}
         ${p?.lat && !t.concluida ? `<button class="btn" data-trota="${t.id}" ${tarNaRota(t) ? 'disabled' : ''}>${tarNaRota(t) ? '✓ Na rota' : '🚗 Rota'}</button>` : ''}
         ${p?.lat ? `<a class="btn" href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}" target="_blank" rel="noopener">📍 Ir</a>` : ''}
         ${fone.length >= 10 ? `<a class="btn" href="https://wa.me/55${fone.replace(/^55/, '')}" target="_blank" rel="noopener">💬</a>` : ''}
       </div></div>`; };
   $('#main').innerHTML = `<section class="view on"><div class="dash tarefas-v">
-    <div class="pfiltros"><div><h2>${esc(tituloDia)}</h2><small>${FT.dia === 'atrasadas' ? `${atras.length} em aberto de dias anteriores` : `${abertasN} em aberto · ${feitasN} feita${feitasN === 1 ? '' : 's'}`}</small></div>
+    <div class="pfiltros"><div><h2>${esc(tituloDia)}</h2><small>${FT.dia === 'perdidas' ? `${perd.length} marcada${perd.length === 1 ? '' : 's'} como perdida${perd.length === 1 ? '' : 's'} (não entram em Todas)` : FT.dia === 'todas' ? `${lista.length} tarefa${lista.length === 1 ? '' : 's'}${FT.feitas ? '' : ' em aberto'}, de todas as datas` : FT.dia === 'atrasadas' ? `${atras.length} em aberto de dias anteriores` : `${abertasN} em aberto · ${feitasN} feita${feitasN === 1 ? '' : 's'}`}</small></div>
       <div class="row" style="gap:8px">${'Notification' in window && Notification.permission === 'granted' ? '' : '<button class="btn" id="tkAvisos" title="Receber um aviso 5 minutos antes de cada tarefa">🔔 Ativar lembretes</button>'}<button class="btn car" id="tkVoz">🎙️ Por voz</button><button class="btn pri" id="tkNova">+ Nova</button></div></div>
     ${ehAdmin() && time.length > 1 ? `<div class="chipsx" id="tkQuem"><button class="chipx ${quem === S.eu.id ? 'on' : ''}" data-quem="${S.eu.id}">Minhas</button>${time.filter(x => x.id !== S.eu.id).map(x => `<button class="chipx ${quem === x.id ? 'on' : ''}" data-quem="${x.id}">👤 ${esc(x.nome.split(' ')[0])}</button>`).join('')}<button class="chipx ${quem === 'todos' ? 'on' : ''}" data-quem="todos">Todo o time</button></div>` : ''}
-    <div class="chipsx" id="tkDias">${dias.map(([k, n]) => `<button class="chipx ${FT.dia === k ? 'on' : ''} ${k === 'atrasadas' && atras.length ? 'alerta' : ''}" data-dia="${k}">${esc(n)}</button>`).join('')}<label class="chipx calx">📅<input type="date" id="tkData" value="${FT.dia === 'atrasadas' ? h : FT.dia}"></label></div>
+    <div class="chipsx" id="tkDias">${dias.map(([k, n]) => `<button class="chipx ${FT.dia === k ? 'on' : ''} ${k === 'atrasadas' && atras.length ? 'alerta' : ''}" data-dia="${k}">${esc(n)}</button>`).join('')}<label class="chipx calx">📅<input type="date" id="tkData" value="${/^\d{4}-/.test(FT.dia) ? FT.dia : h}"></label></div>
     <div class="chipsx" id="tkTipos"><button class="chipx ${!FT.tipo ? 'on' : ''}" data-tipo="">Todos os tipos</button>${Object.entries(TIPOS).map(([k, v]) => `<button class="chipx ${FT.tipo === k ? 'on' : ''}" data-tipo="${k}" style="--tc:${v.c}"><i class="pto"></i>${esc(v.n)}</button>`).join('')}
       <label class="chipx"><input type="checkbox" id="tkFeitas" ${FT.feitas ? 'checked' : ''} style="width:auto;min-height:0;margin:0 4px 0 0">Mostrar feitas</label></div>
-    <div class="tgrid">${lista.length ? lista.map(card).join('') : `<div class="vazio-tk">${FT.dia === 'atrasadas' ? 'Nenhuma tarefa atrasada 🎉' : 'Nenhuma tarefa ' + (FT.tipo ? 'desse tipo ' : '') + 'neste dia.'}<br><button class="btn pri" id="tkNova2" style="margin-top:12px">+ Nova tarefa</button></div>`}</div>
+    <div class="tgrid">${lista.length ? lista.map(card).join('') : `<div class="vazio-tk">${FT.dia === 'perdidas' ? 'Nenhuma tarefa perdida. Fale "nome do negócio + perdido" no 🎙️ para marcar.' : FT.dia === 'todas' ? 'Nenhuma tarefa em aberto.' : FT.dia === 'atrasadas' ? 'Nenhuma tarefa atrasada 🎉' : 'Nenhuma tarefa ' + (FT.tipo ? 'desse tipo ' : '') + 'neste dia.'}<br><button class="btn pri" id="tkNova2" style="margin-top:12px">+ Nova tarefa</button></div>`}</div>
   </div></section>`;
-  const nova = () => modalTarefa({ data: FT.dia === 'atrasadas' ? h : FT.dia, ...(quem !== 'todos' && quem !== S.eu.id ? { dono: quem } : {}) });
+  const nova = () => modalTarefa({ data: /^\d{4}-/.test(FT.dia) ? FT.dia : h, ...(quem !== 'todos' && quem !== S.eu.id ? { dono: quem } : {}) });
   document.querySelectorAll('[data-quem]').forEach(b => b.onclick = () => { FT.quem = b.dataset.quem; telaTarefas(); });
   if ($('#tkAvisos')) $('#tkAvisos').onclick = async () => { await pedirNotificacao(); telaTarefas(); };
   $('#tkNova').onclick = nova; if ($('#tkNova2')) $('#tkNova2').onclick = nova; $('#tkVoz').onclick = () => visitaPorVoz();
@@ -1459,11 +1466,12 @@ async function telaTarefas() {
   document.querySelectorAll('[data-tk]').forEach(c => c.onclick = e => { if (e.target.closest('button,a,label')) return; modalTarefa(S.tarefas[c.dataset.tk]); });
   document.querySelectorAll('[data-tfeita]').forEach(b => b.onclick = async () => { const t = S.tarefas[b.dataset.tfeita]; b.disabled = true;
     try { await db.atualizarTarefa(t.id, { concluida: !t.concluida, concluida_em: t.concluida ? null : new Date().toISOString() }); toast(t.concluida ? 'Tarefa reaberta' : 'Tarefa concluída ✓'); telaTarefas(); } catch (e) { b.disabled = false; toast(e.message); } });
+  document.querySelectorAll('[data-treat]').forEach(b => b.onclick = async () => { const t = S.tarefas[b.dataset.treat]; b.disabled = true; try { await db.atualizarTarefa(t.id, marcarPerdida(t, false)); toast('Tarefa reativada'); telaTarefas(); } catch (e) { b.disabled = false; toast(e.message); } });
   document.querySelectorAll('.tgrid [data-trota]').forEach(b => b.onclick = async () => { b.disabled = true; await tarefaNaRota(S.tarefas[b.dataset.trota]); telaTarefas(); });
   // o dia escolhido fica visível na faixa de dias
   $('#tkDias .chipx.on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
   // rota de prospecção mandada pelo Time para o dia escolhido (ou hoje)
-  const rps = rotasProspDe(S.eu.id).filter(r => r.data === (FT.dia === 'atrasadas' ? hojeISO() : FT.dia));
+  const rps = /^\d{4}-/.test(FT.dia) ? rotasProspDe(S.eu.id).filter(r => r.data === FT.dia) : [];
   if (rps.length) { const sec = $('#main .tarefas-v'); sec?.insertAdjacentHTML('afterbegin', rps.map(r => blocoRotaProsp(r, true)).join('')); if (sec) ligarRotaProsp(sec, () => { }); }
 }
 
@@ -1480,7 +1488,7 @@ function modalTarefa(t = {}, depois) {
   <label>Contato (opcional)</label><input id="tCt" list="lCt" value="${esc((S.contatos.find(c => c.id === t.contato_id) || {}).nome || '')}" placeholder="Digite para buscar"><datalist id="lCt">${S.contatos.map(c => `<option value="${esc(c.nome)}">`).join('')}</datalist>
   <label>Detalhes</label><textarea id="tDesc" rows="2">${esc(t.descricao || '')}</textarea>
   <div class="row" style="margin-top:14px;justify-content:space-between;flex-wrap:wrap">
-   <div class="row">${novo ? '' : `<button class="btn" id="tDel" style="color:var(--t-bad)">Excluir</button><button class="btn" id="tFeita">${t.concluida ? 'Reabrir' : '✓ Concluir'}</button>${t.pdv_id && !t.concluida ? (tarNaRota(t) ? '<span class="badge" style="background:var(--bg-ok)">✓🚗 na rota do dia</span>' : '<button class="btn car" id="tRota">🚗 Inserir na rota</button>') : ''}`}</div>
+   <div class="row">${novo ? '' : `<button class="btn" id="tDel" style="color:var(--t-bad)">Excluir</button>${ehPerdida(t) ? '<button class="btn" id="tPerd">↺ Reativar</button>' : `<button class="btn" id="tFeita">${t.concluida ? 'Reabrir' : '✓ Concluir'}</button><button class="btn" id="tPerd" style="color:var(--t-bad)">❌ Perdido</button>`}${t.pdv_id && !t.concluida ? (tarNaRota(t) ? '<span class="badge" style="background:var(--bg-ok)">✓🚗 na rota do dia</span>' : '<button class="btn car" id="tRota">🚗 Inserir na rota</button>') : ''}`}</div>
    <div class="row"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="tOk">Salvar</button></div></div>`);
   const fim = () => { fecharModal(); if (depois) depois(); else if (S.aba === 'agenda') telaAgenda(); else if (S.aba === 'tarefas') telaTarefas(); else if (S.aba === 'perfil') telaPerfil(); else if (S.aba === 'funil') telaFunil(); };
   const pegarIds = () => { const pn = norm($('#tPdv').value), cn = norm($('#tCt').value);
@@ -1492,7 +1500,9 @@ function modalTarefa(t = {}, depois) {
     const titulo = $('#tTit').value.trim(); if (!titulo) return toast('Escreva o que fazer');
     try { const o = { titulo, tipo: document.querySelector('input[name=tt]:checked').value, data: $('#tData').value, hora: $('#tHora').value || null, duracao_min: +$('#tDur').value, descricao: $('#tDesc').value.trim() || null, ...pegarIds() };
       const estava = !novo && tarNaRota(t);
+      if (novo && /\bperdid[oa]\b/i.test(titulo)) Object.assign(o, marcarPerdida(o, true));
       if (novo) await db.criarTarefa({ ...o, dono: t.dono || S.eu.id }); else await db.atualizarTarefa(t.id, o);
+      if (novo && ehPerdida(o)) toast('❌ Foi para o filtro Perdidas');
       if (o.hora) pedirNotificacao(); lerTarefasLembrete().then(checarLembretes);
       // tarefa que estava na rota e mudou de dia (ou de negócio): a parada vai junto para a rota do novo dia
       if (estava && (o.data !== ymd(t.data) || o.pdv_id !== t.pdv_id)) { await tirarDaRota(t.pdv_id, ymd(t.data)); if (o.pdv_id) await tarefaNaRota({ ...t, ...o }); }
@@ -1501,7 +1511,8 @@ function modalTarefa(t = {}, depois) {
   document.querySelectorAll('[data-le]').forEach(b => b.onclick = async () => { document.querySelectorAll('[data-le]').forEach(x => x.disabled = true);
     try { await responderLigEst(t, b.dataset.le, +b.dataset.dias || 0); if (t.pdv_id) await atualizarUm(t.pdv_id); fim(); } catch (e) { document.querySelectorAll('[data-le]').forEach(x => x.disabled = false); erro(e); } });
   if (!novo) {
-    $('#tFeita').onclick = async () => { try { await db.atualizarTarefa(t.id, { concluida: !t.concluida, concluida_em: t.concluida ? null : new Date().toISOString() }); if (t.pdv_id) await atualizarUm(t.pdv_id); toast(t.concluida ? 'Tarefa reaberta' : 'Tarefa concluída'); fim(); } catch (e) { erro(e); } };
+    if ($('#tPerd')) $('#tPerd').onclick = async () => { const sim = !ehPerdida(t); try { await db.atualizarTarefa(t.id, marcarPerdida(t, sim)); toast(sim ? '❌ Foi para o filtro Perdidas' : 'Tarefa reativada'); fim(); } catch (e) { erro(e); } };
+    if ($('#tFeita')) $('#tFeita').onclick = async () => { try { await db.atualizarTarefa(t.id, { concluida: !t.concluida, concluida_em: t.concluida ? null : new Date().toISOString() }); if (t.pdv_id) await atualizarUm(t.pdv_id); toast(t.concluida ? 'Tarefa reaberta' : 'Tarefa concluída'); fim(); } catch (e) { erro(e); } };
     if ($('#tRota')) $('#tRota').onclick = async () => { $('#tRota').disabled = true; await tarefaNaRota(t); fim(); };
     $('#tDel').onclick = async () => { try { await db.excluirTarefa(t.id); if (t.pdv_id) await atualizarUm(t.pdv_id); toast('Tarefa excluída'); fim(); } catch (e) { erro(e); } };
   }
@@ -1547,7 +1558,7 @@ function lerFalaVisita(txt) {
   ms.sort((a, b) => a.i - b.i);
   const usa = []; ms.forEach(m => { if (!usa.length || m.i >= usa[usa.length - 1].f) usa.push(m); });
   const limpa = s => s.replace(/^[\s:,.\-–]+|[\s,.\-–]+$/g, '').replace(/^(?:e|eh|foi|que e)\s+/i, '').trim();
-  const out = { negocio: '', falei: '', falar: '', horario: '', obs: '' }, nome = { neg: 'negocio', falei: 'falei', falar: 'falar', hor: 'horario', obs: 'obs' };
+  const out = { negocio: '', falei: '', falar: '', horario: '', obs: '', perdido: /\bperdid[oa]\b/.test(low) }, nome = { neg: 'negocio', falei: 'falei', falar: 'falar', hor: 'horario', obs: 'obs' };
   usa.forEach((m, j) => { const fim = j + 1 < usa.length ? usa[j + 1].i : t.length; let v = limpa(t.slice(m.f, fim));
     const c = nome[m.k]; if (c === 'falei' || c === 'falar') v = v.replace(/^(?:o|a)\s+/i, ''); if (!out[c]) out[c] = v; else if (c === 'obs') out.obs += ' ' + v; });
   // melhor horário: só o trecho do horário; o resto do que foi dito depois vai para a observação
@@ -1572,6 +1583,8 @@ function lerFalaVisita(txt) {
   out.data = diaDaFala(t) || null;
   out.naRota = /\b(?:na rota|pra rota|para a rota|inserir na rota|colocar na rota|bota na rota|bota na rota)\b/.test(low);
   out.semLocal = /\b(?:nao (?:usa|use|atualiza|atualize|muda|mude|troca|troque) (?:a )?(?:minha )?localizacao|sem localizacao|mantem a localizacao|manter a localizacao)\b/.test(low);
+  // "Mercado X perdido": a palavra sai do nome do negócio
+  if (out.perdido) { const mP = out.negocio.match(/\s*[-–,:]?\s*\b(?:foi |est[aá] |t[aá] |ficou )?perdid[oa]\b[\s,.;:\-–]*(.*)$/i); if (mP) { if (mP[1] && !out.obs) out.obs = mP[1].trim(); out.negocio = out.negocio.slice(0, mP.index).trim(); } out.obs = out.obs.replace(/^\s*perdid[oa]\b[\s,.]*/i, ''); }
   return out;
 }
 // lembretes: 5 minutos antes de cada tarefa com hora, aparece um aviso no app (e uma notificação, se o aparelho deixar)
@@ -1917,6 +1930,7 @@ function confirmarVisitaVoz(txt, f, pos, enviadoEm) {
    <div class="row"><div style="flex:1"><label>Dia da tarefa</label><input id="vzData" type="date" value="${data}"></div><div style="flex:1"><label>Hora</label><input id="vzHora" type="time" value="${f.hora || ''}"></div></div>
    <label>Observação</label><textarea id="vzObs" rows="2">${esc(f.obs)}</textarea>
    <label class="chkbox" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="vzLoc" style="width:auto"> <span id="vzLocTxt"></span></label>
+   <label class="chkbox" style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" id="vzPerd" style="width:auto" ${f.perdido ? 'checked' : ''}> <span>❌ <b>Perdido</b>: a tarefa vai para o filtro Perdidas (fora de Todas e sem lembrete)</span></label>
    <label class="chkbox" style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" id="vzRota" style="width:auto" ${f.naRota ? 'checked' : ''}> <span>Inserir na rota do dia da tarefa (prospecção)</span></label>
    <details style="margin-top:8px"><summary style="cursor:pointer;color:var(--mute);font-size:12px">O que você falou</summary><small style="color:var(--soft)">${esc(txt)}</small></details>
    <p class="msg" id="vzMsg"></p>
@@ -1946,12 +1960,13 @@ function confirmarVisitaVoz(txt, f, pos, enviadoEm) {
         if (usaLoc) { const g = await geoReverso(pos.lat, pos.lng); Object.assign(patch, { lat: pos.lat, lng: pos.lng, geo_precisao: 'exata', ...(g.rua ? { endereco: g.rua } : {}), ...(g.bairro ? { bairro: g.bairro } : {}), ...(g.cidade ? { cidade: g.cidade } : {}), ...(g.cep ? { cep: g.cep } : {}), ...(g.uf ? { uf: g.uf } : {}) }); }
         if (Object.keys(patch).length) await db.atualizarPdv(p.id, patch); }
       const desc = ['🎙️ Visita por voz · ' + enviadoEm.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }), falei && 'Falei com: ' + falei, falar && 'Falar com: ' + falar, horTxt && 'Melhor horário: ' + horTxt, obs && 'Observação: ' + obs].filter(Boolean).join('\n');
-      await db.criarTarefa({ titulo: `Visitar ${nome}${falar ? ' · falar com ' + falar.split(/,| que /)[0] : ''}`, tipo: 'visita', data: dia, hora, duracao_min: 15, pdv_id: p.id, contato_id: p.contato_id || null, descricao: desc, dono: S.eu.id });
+      const perd = $('#vzPerd').checked, tar = { titulo: `${perd ? 'Perdido: ' : 'Visitar '}${nome}${falar && !perd ? ' · falar com ' + falar.split(/,| que /)[0] : ''}`, tipo: 'visita', data: dia, hora, duracao_min: 15, pdv_id: p.id, contato_id: p.contato_id || null, descricao: desc, dono: S.eu.id };
+      await db.criarTarefa(perd ? { ...tar, ...marcarPerdida(tar, true) } : tar);
       // a saída da rota de prospecção é recalculada a partir daqui (hora e lugar deste áudio)
       if (pos) { const ap = { ...(S.base.regras.audio_pos || {}), [S.eu.id]: { em: enviadoEm.toISOString(), lat: pos.lat, lng: pos.lng } }; await db.salvarRegra('audio_pos', ap).catch(() => { }); S.base.regras.audio_pos = ap; }
       await atualizarUm(p.id); await garantirCep(p.id).catch(() => { });
       if ($('#vzRota').checked) await porNaRotaHoje(p.id, false, dia, 'prospeccao');
-      fecharModal(); toast(`Tarefa criada para ${nome}${$('#vzRota')?.checked ? ' e na rota' : ''}`); if (S.aba === 'agenda') telaAgenda(); else if (S.aba === 'tarefas') telaTarefas();
+      fecharModal(); toast($('#vzPerd')?.checked ? `❌ ${nome}: foi para o filtro Perdidas` : `Tarefa criada para ${nome}${$('#vzRota')?.checked ? ' e na rota' : ''}`); if (S.aba === 'agenda') telaAgenda(); else if (S.aba === 'tarefas') telaTarefas();
     } catch (e) { $('#vzOk').disabled = false; $('#vzOk').textContent = 'Criar tarefa'; msg('Erro: ' + esc(e.message)); }
   };
 }
