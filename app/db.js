@@ -421,3 +421,6 @@ export async function dataConsignado(pdvId, ate) {
 
 // aparelho que recebe os lembretes (SQL 039)
 export async function salvarPush(endpoint, dados) { return ok(await sb.from('push_subs').upsert({ endpoint, dados }, { onConflict: 'endpoint' })); }
+// anexos (fotos e PDFs) guardados no bucket privado 'notas'
+export async function enviarArquivo(caminho, blob) { const { error } = await sb.storage.from('notas').upload(caminho, blob, { contentType: blob.type || 'application/octet-stream' }); if (error) throw error; return caminho; }
+export async function linksArquivos(caminhos) { if (!caminhos.length) return []; const { data, error } = await sb.storage.from('notas').createSignedUrls(caminhos, 6 * 3600); if (error) throw error; return data; }

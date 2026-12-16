@@ -1633,6 +1633,26 @@ async function trSalvar(muda, atividade) {
 }
 const trCard = (t, id) => t.cards.find(c => c.id === id);
 const trPrazo = c => { if (!c.prazo) return ''; const h = hojeISO(), ok = c.prazo_ok, cls = ok ? 'ok' : c.prazo < h ? 'atr' : c.prazo === h ? 'hoje' : ''; return `<span class="trB trPz ${cls}">🕒 ${dstr(c.prazo + 'T12:00').slice(0, 5)}</span>`; };
+// anexos: fotos (comprimidas) e PDFs no Storage; o quadro mostra a prévia
+const trFone = f => { const d = String(f || '').replace(/\D/g, ''); return d.length >= 10 && d.length <= 11 ? '55' + d : d; };
+const trEhImg = a => /^image\//.test(a.tipo || '');
+async function trSubir(cardId, files) {
+  const out = [];
+  for (const f of files) { const img = /^image\//.test(f.type), blob = img ? await fotoComprimida(f) : f;
+    if (!img && blob.size > 20 * 1024 * 1024) { toast(`${f.name}: maior que 20 MB, não enviado`); continue; }
+    const nome = img ? f.name.replace(/\.\w+$/, '') + '.jpg' : f.name, cam = `trello/${cardId}/${Date.now().toString(36)}-${semAcento(nome).replace(/[^\w.\-]+/g, '_').slice(-60)}`;
+    await db.enviarArquivo(cam, blob); out.push({ id: uid(), cam, nome, tipo: img ? 'image/jpeg' : (f.type || 'application/pdf'), tam: blob.size, em: new Date().toISOString(), por: S.eu.id }); }
+  return out; }
+TRF.urls = {};
+// preenche <img data-cam> e <a data-cam> com links assinados (cache de 5 h)
+async function trPreencher(root = document) {
+  const els = [...root.querySelectorAll('[data-cam]')]; if (!els.length) return; const agora = Date.now();
+  const falta = [...new Set(els.map(e => e.dataset.cam))].filter(c => !(TRF.urls[c]?.ate > agora));
+  if (falta.length) { try { (await db.linksArquivos(falta)).forEach(r => { if (r.signedUrl) TRF.urls[r.path] = { u: r.signedUrl, ate: agora + 5 * 3600e3 }; }); } catch (e) { } }
+  els.forEach(e => { const u = TRF.urls[e.dataset.cam]?.u; if (!u) return; if (e.tagName === 'IMG') { if (e.src !== u) e.src = u; } else e.href = u; }); }
+const trAnexosHtml = (an, apagar) => `<div class="trAnx">${(an || []).map(a => trEhImg(a)
+  ? `<div class="trAx"><a data-cam="${esc(a.cam)}" target="_blank" rel="noopener"><img data-cam="${esc(a.cam)}" alt=""></a>${apagar ? `<button class="mini axX" data-a="${a.id}">✕</button>` : ''}</div>`
+  : `<div class="trAx pdf"><a data-cam="${esc(a.cam)}" target="_blank" rel="noopener"><span>📄</span><small>${esc(a.nome)}</small></a>${apagar ? `<button class="mini axX" data-a="${a.id}">✕</button>` : ''}</div>`).join('')}</div>`;
 const trIni = id => (nomeDe(id) || '?').split(' ').map(x => x[0]).join('').slice(0, 2).toUpperCase();
 
 async function telaTrello() {
@@ -1641,10 +1661,12 @@ async function telaTrello() {
   const passa = c => (TRF.arquivados ? c.arquivado : !c.arquivado) && (!TRF.etq || (c.etiquetas || []).includes(TRF.etq)) && (!TRF.membro || (c.membros || []).includes(TRF.membro))
     && (!q || semAcento(`${c.titulo} ${c.desc || ''} ${pdv(c.pdv_id)?.nome || ''}`.toLowerCase()).includes(q));
   const front = c => { const p = pdv(c.pdv_id), its = (c.checklist || []).flatMap(l => l.itens || []), ok = its.filter(i => i.ok).length, et = (c.etiquetas || []).map(id => t.etiquetas.find(e => e.id === id)).filter(Boolean);
-    return `<div class="trC" draggable="true" data-card="${c.id}">${c.capa ? `<div class="trCapa" style="background:${c.capa}"></div>` : ''}
+    const an = c.anexos || [], foto = an.find(trEhImg), pdfs = an.filter(a => !trEhImg(a)), fone = trFone(c.fone);
+    const info = (c.resp || c.fone || c.loc || pdfs.length) ? `<div class="trInf">${c.resp ? `<div>👤 ${esc(c.resp)}</div>` : ''}${c.fone ? `<div>📞 <a href="https://wa.me/${fone}" target="_blank" rel="noopener">${esc(c.fone)}</a></div>` : ''}${c.loc ? `<div>📍 <a href="${esc(c.loc)}" target="_blank" rel="noopener">Ver localização</a></div>` : ''}${pdfs.slice(0, 3).map(a => `<div>📄 <a data-cam="${esc(a.cam)}" target="_blank" rel="noopener">${esc(a.nome)}</a></div>`).join('')}${pdfs.length > 3 ? `<div>📄 +${pdfs.length - 3} arquivos</div>` : ''}</div>` : '';
+    return `<div class="trC" draggable="true" data-card="${c.id}">${foto ? `<img class="trFoto" data-cam="${esc(foto.cam)}" alt="">` : c.capa ? `<div class="trCapa" style="background:${c.capa}"></div>` : ''}
       ${et.length ? `<div class="trEtqs">${et.map(e => `<span style="background:${e.cor}" title="${esc(e.nome)}">${esc(e.nome)}</span>`).join('')}</div>` : ''}
-      <div class="trT">${esc(c.titulo)}</div>${p ? `<div class="trN">🏪 ${esc(p.nome)}${p.cidade ? ' · ' + esc(p.cidade) : ''}</div>` : ''}
-      <div class="trBs">${trPrazo(c)}${c.valor ? `<span class="trB">R$ ${fmt(+c.valor)}</span>` : ''}${its.length ? `<span class="trB ${ok === its.length ? 'ok' : ''}">☑ ${ok}/${its.length}</span>` : ''}${(c.comentarios || []).length ? `<span class="trB">💬 ${c.comentarios.length}</span>` : ''}${c.desc ? '<span class="trB">≡</span>' : ''}${(c.links || []).length ? `<span class="trB">🔗 ${c.links.length}</span>` : ''}
+      <div class="trT">${esc(c.titulo)}</div>${p ? `<div class="trN">🏪 ${esc(p.nome)}${p.cidade ? ' · ' + esc(p.cidade) : ''}</div>` : ''}${info}
+      <div class="trBs">${trPrazo(c)}${c.valor ? `<span class="trB">R$ ${fmt(+c.valor)}</span>` : ''}${its.length ? `<span class="trB ${ok === its.length ? 'ok' : ''}">☑ ${ok}/${its.length}</span>` : ''}${(c.comentarios || []).length ? `<span class="trB">💬 ${c.comentarios.length}</span>` : ''}${c.desc ? '<span class="trB">≡</span>' : ''}${(c.links || []).length ? `<span class="trB">🔗 ${c.links.length}</span>` : ''}${an.length ? `<span class="trB">📎 ${an.length}</span>` : ''}
        <span class="trMs">${(c.membros || []).map(m => `<i title="${esc(nomeDe(m))}">${trIni(m)}</i>`).join('')}</span></div>
       <div class="trMv"><button class="mini" data-mv="-1" title="Lista anterior">←</button><button class="mini" data-mv="1" title="Próxima lista">→</button></div></div>`; };
   const ls = t.listas.map(l => { const cs = t.cards.filter(c => c.lista === l.id && passa(c)).sort((a, b) => (a.ord || 0) - (b.ord || 0)), soma = cs.reduce((a, c) => a + (+c.valor || 0), 0);
@@ -1653,7 +1675,7 @@ async function telaTrello() {
       ${TRF.arquivados ? '' : `<button class="trAdd" data-add="${l.id}">+ Adicionar cartão</button>`}</div>`; }).join('');
   const membros = (S.perfisTime || []).filter(x => x.ativo !== false);
   $('#main').innerHTML = `<section class="view on"><div class="dash trV">
-    <div class="pfiltros"><div><h2>Prospecção · carteira grande</h2><small>${t.cards.filter(c => !c.arquivado).length} cartões · arraste entre as listas (no celular, use ← →)</small></div>
+    <div class="pfiltros"><div><h2>Prospecção</h2><small>${t.cards.filter(c => !c.arquivado).length} cartões · arraste entre as listas (no celular, use ← →)</small></div>
      <div class="row" style="gap:6px;flex-wrap:wrap"><input id="trQ" placeholder="Buscar cartão…" value="${esc(TRF.q)}" style="width:170px">
       <select id="trEtq"><option value="">Todas as etiquetas</option>${t.etiquetas.map(e => `<option value="${e.id}" ${TRF.etq === e.id ? 'selected' : ''}>${esc(e.nome)}</option>`).join('')}</select>
       <select id="trMem"><option value="">Todos</option>${membros.map(m => `<option value="${m.id}" ${TRF.membro === m.id ? 'selected' : ''}>${esc(m.nome.split(' ')[0])}</option>`).join('')}</select>
@@ -1664,11 +1686,8 @@ async function telaTrello() {
   $('#trQ').oninput = e => { TRF.q = e.target.value; clearTimeout(TRF._t); TRF._t = setTimeout(() => { re(); const i = $('#trQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); };
   $('#trEtq').onchange = e => { TRF.etq = e.target.value; re(); }; $('#trMem').onchange = e => { TRF.membro = e.target.value; re(); }; $('#trArq').onchange = e => { TRF.arquivados = e.target.checked; re(); };
   // novo cartão direto na lista
-  document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { const lst = b.dataset.add; b.outerHTML = `<div class="trNovo"><textarea placeholder="Nome do cartão (ex.: Rede Super X · 12 lojas)" rows="2"></textarea><div class="row" style="gap:6px"><button class="btn pri">Adicionar</button><button class="btn trCancel">✕</button></div></div>`;
-    const box = document.querySelector(`.trL[data-lista="${lst}"] .trNovo`), ta = box.querySelector('textarea'); ta.focus();
-    const add = async () => { const tit = ta.value.trim(); if (!tit) return re(); try { await trSalvar(x => { const ord = Math.max(0, ...x.cards.filter(c => c.lista === lst).map(c => c.ord || 0)) + 1; x.cards.push({ id: uid(), lista: lst, ord, titulo: tit, criado_em: new Date().toISOString(), por: S.eu.id, membros: [S.eu.id] }); }, `criou "${tit}"`); re(); } catch (e) { erro(e); } };
-    box.querySelector('.btn.pri').onclick = add; box.querySelector('.trCancel').onclick = re; ta.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); add(); } }; });
-  document.querySelectorAll('.trC').forEach(el => el.onclick = e => { if (e.target.closest('[data-mv]')) return; modalTrCard(el.dataset.card); });
+  document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => modalTrNovo(b.dataset.add));
+  document.querySelectorAll('.trC').forEach(el => el.onclick = e => { if (e.target.closest('[data-mv],a')) return; modalTrCard(el.dataset.card); });
   // mover com as setas
   document.querySelectorAll('[data-mv]').forEach(b => b.onclick = async e => { e.stopPropagation(); const id = b.closest('.trC').dataset.card, d = +b.dataset.mv;
     try { await trSalvar(x => { const c = trCard(x, id), i = x.listas.findIndex(l => l.id === c.lista), nv = x.listas[i + d]; if (!nv) return; c.lista = nv.id; c.ord = Math.max(0, ...x.cards.filter(k => k.lista === nv.id && k.id !== id).map(k => k.ord || 0)) + 1; }, null); re(); } catch (er) { erro(er); } });
@@ -1696,7 +1715,33 @@ async function telaTrello() {
     $('#tlDel').onclick = () => { if (confirm(`Apagar a lista "${l.nome}"?`)) faz(x => { x.listas = x.listas.filter(y => y.id !== l.id); x.cards = x.cards.filter(c => c.lista !== l.id || c.arquivado).map(c => c.lista === l.id ? { ...c, lista: x.listas[0]?.id } : c); }, `apagou a lista ${l.nome}`); }; });
   $('#trEtqs').onclick = () => modalTrEtiquetas();
   $('#trAtiv').onclick = () => modal(`<h3 style="margin-top:0">Atividade do quadro</h3><div style="max-height:60vh;overflow:auto">${(t.atividade || []).map(a => `<div style="padding:6px 0;border-top:1px solid var(--line)"><b>${esc(nomeDe(a.quem).split(' ')[0])}</b> ${esc(a.t)}<br><small style="color:var(--mute)">${dstr(a.em)} ${new Date(a.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</small></div>`).join('') || '<p class="empty">Nada ainda.</p>'}</div><div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn" onclick="fecharModal()">Fechar</button></div>`);
+  trPreencher($('#main'));
   if (TRF.card) { const id = TRF.card; TRF.card = null; modalTrCard(id); }
+}
+// + Adicionar cartão: pop-up com negócio, responsável, número, localização, fotos e PDFs
+function modalTrNovo(lst) {
+  const t = trDados(), l = t.listas.find(x => x.id === lst);
+  modal(`<h3 style="margin-top:0">Novo cartão · ${esc(l?.nome || '')}</h3>
+   <label class="lb">Nome do negócio *</label><input id="tnT" placeholder="Ex.: Rede Super X · 12 lojas" style="width:100%">
+   <div class="trMg2"><div><label class="lb">Responsável</label><input id="tnR" placeholder="Quem decide" style="width:100%"></div>
+    <div><label class="lb">Número (WhatsApp)</label><input id="tnF" type="tel" inputmode="tel" placeholder="(51) 99999-9999" style="width:100%"></div></div>
+   <label class="lb">Link de localização</label><input id="tnL" placeholder="Colar link do Google Maps" style="width:100%">
+   <label class="lb">Observação</label><textarea id="tnD" rows="2" placeholder="Opcional" style="width:100%"></textarea>
+   <label class="lb">Imagens e PDFs</label><div class="row" style="gap:6px;flex-wrap:wrap"><label class="btn">🖼 Imagem<input type="file" id="tnI" accept="image/*" multiple hidden></label><label class="btn">📄 PDF / arquivo<input type="file" id="tnP" accept="application/pdf,.pdf,.doc,.docx,.xls,.xlsx" multiple hidden></label></div>
+   <div id="tnPrev" class="trAnx"></div>
+   <div class="row" style="justify-content:flex-end;gap:8px;margin-top:14px"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="tnOk">Adicionar cartão</button></div>`);
+  setTimeout(() => $('#tnT')?.focus(), 50);
+  const arqs = [];
+  const prev = () => { $('#tnPrev').innerHTML = arqs.map((f, i) => /^image\//.test(f.type) ? `<div class="trAx"><img src="${URL.createObjectURL(f)}" alt=""><button class="mini axX" data-i="${i}">✕</button></div>` : `<div class="trAx pdf"><a><span>📄</span><small>${esc(f.name)}</small></a><button class="mini axX" data-i="${i}">✕</button></div>`).join('');
+    document.querySelectorAll('#tnPrev .axX').forEach(b => b.onclick = () => { arqs.splice(+b.dataset.i, 1); prev(); }); };
+  ['#tnI', '#tnP'].forEach(k => $(k).onchange = e => { arqs.push(...e.target.files); e.target.value = ''; prev(); });
+  $('#tnOk').onclick = async () => { const tit = $('#tnT').value.trim(); if (!tit) { $('#tnT').focus(); return toast('Coloque o nome do negócio'); }
+    const loc = $('#tnL').value.trim(); if (loc && !/^https?:\/\//.test(loc)) return toast('O link de localização deve começar com http');
+    const b = $('#tnOk'); b.disabled = true; b.textContent = arqs.length ? 'Enviando arquivos…' : 'Salvando…';
+    try { const id = uid(), anexos = await trSubir(id, arqs);
+      await trSalvar(x => { const ord = Math.max(0, ...x.cards.filter(c => c.lista === lst).map(c => c.ord || 0)) + 1;
+        x.cards.push({ id, lista: lst, ord, titulo: tit, resp: $('#tnR').value.trim() || null, fone: $('#tnF').value.trim() || null, loc: loc || null, desc: $('#tnD').value.trim() || '', anexos, criado_em: new Date().toISOString(), por: S.eu.id, membros: [S.eu.id] }); }, `criou "${tit}"`);
+      fecharModal(); telaTrello(); } catch (e) { b.disabled = false; b.textContent = 'Adicionar cartão'; erro(/bucket|not found|row-level/i.test(e.message) ? new Error('Arquivo não enviado: ' + e.message + ' (rode o 036_notas_compra.sql no Supabase)') : e); } };
 }
 function modalTrEtiquetas() {
   const t = trDados();
@@ -1715,6 +1760,9 @@ function modalTrCard(id) {
    <input id="tcT" class="trMt" value="${esc(c.titulo)}"><small style="color:var(--soft)">na lista <b>${esc(l?.nome || '—')}</b>${c.arquivado ? ' · <b style="color:var(--t-bad)">arquivado</b>' : ''} · criado por ${esc(nomeDe(c.por).split(' ')[0])} em ${dstr(c.criado_em)}</small>
    <div class="trMg"><div>
     <h4>Negócio</h4>${p ? `<div class="row" style="gap:6px;align-items:center"><b>🏪 ${esc(p.nome)}</b><small>${esc(etapa(p.etapa).n)}${p.cidade ? ' · ' + esc(p.cidade) : ''}</small><button class="mini" id="tcAbre">Abrir</button><button class="mini" id="tcSolta">✕</button></div>` : `<input id="tcPdv" list="tcPdvL" placeholder="Ligar a um negócio do app (buscar nome)…" style="width:100%"><datalist id="tcPdvL">${S.pdvs.slice(0, 3000).map(x => `<option value="${esc(x.nome)}${x.cidade ? ' · ' + esc(x.cidade) : ''}">`).join('')}</datalist>`}
+    <h4>Contato</h4><div class="trMg2"><input id="tcR" placeholder="Responsável" value="${esc(c.resp || '')}"><div class="row" style="gap:4px"><input id="tcF" type="tel" placeholder="Número" value="${esc(c.fone || '')}" style="flex:1">${c.fone ? `<a class="mini" href="https://wa.me/${trFone(c.fone)}" target="_blank" rel="noopener" title="Abrir WhatsApp">💬</a>` : ''}</div></div>
+    <div class="row" style="gap:4px;margin-top:6px"><input id="tcLoc" placeholder="Link de localização (Google Maps)" value="${esc(c.loc || '')}" style="flex:1">${c.loc ? `<a class="mini" href="${esc(c.loc)}" target="_blank" rel="noopener">📍 Abrir</a>` : ''}</div>
+    <h4>Anexos</h4>${trAnexosHtml(c.anexos, true)}<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"><label class="btn">🖼 Imagem<input type="file" id="tcI" accept="image/*" multiple hidden></label><label class="btn">📄 PDF / arquivo<input type="file" id="tcPf" accept="application/pdf,.pdf,.doc,.docx,.xls,.xlsx" multiple hidden></label></div>
     <h4>Descrição</h4><textarea id="tcD" rows="4" placeholder="Rede, número de lojas, quem decide, volume estimado…" style="width:100%">${esc(c.desc || '')}</textarea>
     <h4>Checklist</h4><div id="tcCk">${(c.checklist || []).map(lst => { const its = lst.itens || [], ok = its.filter(i => i.ok).length;
       return `<div class="trCk" data-l="${lst.id}"><div class="row" style="justify-content:space-between"><b>${esc(lst.nome)}</b><span><small>${ok}/${its.length}</small> <button class="mini ckDel" data-l="${lst.id}">✕</button></span></div><div class="prog"><i style="width:${its.length ? ok / its.length * 100 : 0}%;background:var(--t-ok)"></i></div>
@@ -1734,7 +1782,7 @@ function modalTrCard(id) {
     <div style="display:grid;gap:6px;margin-top:14px">${p ? '' : `<button class="btn" id="tcCad">🗺 Cadastrar no mapa</button>`}<button class="btn" id="tcArq">${c.arquivado ? '↺ Desarquivar' : '🗄 Arquivar'}</button>${c.arquivado ? '<button class="btn" id="tcDel" style="color:var(--t-bad)">Apagar de vez</button>' : ''}</div>
    </div></div>
    <div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn" onclick="fecharModal()">Fechar</button><button class="btn pri" id="tcOk">Salvar</button></div></div>`);
-  const lerCampos = k => { k.titulo = $('#tcT').value.trim() || k.titulo; k.desc = $('#tcD').value; k.prazo = $('#tcP').value || null; k.prazo_ok = $('#tcPok').checked; k.valor = $('#tcV').value === '' ? null : +$('#tcV').value;
+  const lerCampos = k => { k.titulo = $('#tcT').value.trim() || k.titulo; k.resp = $('#tcR').value.trim() || null; k.fone = $('#tcF').value.trim() || null; k.loc = $('#tcLoc').value.trim() || null; k.desc = $('#tcD').value; k.prazo = $('#tcP').value || null; k.prazo_ok = $('#tcPok').checked; k.valor = $('#tcV').value === '' ? null : +$('#tcV').value;
     k.membros = [...document.querySelectorAll('.tcMb:checked')].map(i => i.value); k.etiquetas = [...document.querySelectorAll('.tcEt:checked')].map(i => i.value); };
   $('#tcOk').onclick = () => { const nl = $('#tcL').value, mud = nl !== c.lista; salva((k, x) => { lerCampos(k); if (mud) { k.lista = nl; k.ord = Math.max(0, ...x.cards.filter(q => q.lista === nl && q.id !== id).map(q => q.ord || 0)) + 1; } }, mud ? `moveu "${c.titulo}" para ${t.listas.find(x => x.id === nl)?.nome}` : null, false).then(() => fecharModal()); };
   document.querySelectorAll('.trCor').forEach(b => b.onclick = () => salva(k => { lerCampos(k); k.capa = b.dataset.c || null; }));
@@ -1751,6 +1799,9 @@ function modalTrCard(id) {
   document.querySelectorAll('.lkX').forEach(b => b.onclick = () => salva(k => { lerCampos(k); k.links.splice(+b.dataset.i, 1); }));
   $('#tcCmA').onclick = () => { const v = $('#tcCm').value.trim(); if (v) salva(k => { lerCampos(k); (k.comentarios = k.comentarios || []).unshift({ id: uid(), quem: S.eu.id, em: new Date().toISOString(), t: v }); }, `comentou em "${c.titulo}"`); };
   document.querySelectorAll('.cmX').forEach(b => b.onclick = () => salva(k => { lerCampos(k); k.comentarios = k.comentarios.filter(q => q.id !== b.dataset.c); }));
+  trPreencher(document.querySelector('.trM'));
+  ['#tcI', '#tcPf'].forEach(q => $(q).onchange = async e => { const fs = [...e.target.files]; if (!fs.length) return; toast('Enviando…'); try { const novos = await trSubir(id, fs); salva(k => { lerCampos(k); k.anexos = [...(k.anexos || []), ...novos]; }, `anexou ${novos.length} arquivo(s) em "${c.titulo}"`); } catch (er) { erro(er); } });
+  document.querySelectorAll('.trM .axX').forEach(b => b.onclick = () => { if (confirm('Tirar este anexo do cartão?')) salva(k => { lerCampos(k); k.anexos = (k.anexos || []).filter(a => a.id !== b.dataset.a); }); });
   $('#tcArq').onclick = () => salva(k => { lerCampos(k); k.arquivado = !k.arquivado; }, `${c.arquivado ? 'desarquivou' : 'arquivou'} "${c.titulo}"`, false).then(() => fecharModal());
   if ($('#tcDel')) $('#tcDel').onclick = async () => { if (!confirm(`Apagar de vez o cartão "${c.titulo}"?`)) return; try { await trSalvar(x => { x.cards = x.cards.filter(k => k.id !== id); }, `apagou "${c.titulo}"`); fecharModal(); telaTrello(); } catch (e) { erro(e); } };
 }
