@@ -1417,7 +1417,7 @@ async function telaTarefas() {
   const dIso = n => isoDe(new Date(Date.now() + n * DIA));
   let tar = [], atras = [];
   // administrador vê as tarefas de qualquer pessoa do time (ou de todos)
-  if (!ehAdmin()) FT.quem = S.eu.id; const quem = FT.quem || S.eu.id, time = (S.perfisTime || []).filter(x => x.ativo !== false), donos = quem === 'todos' ? time.map(x => x.id) : [quem];
+  if (!ehAdmin()) FT.quem = S.eu.id; else if (!FT.quem) FT.quem = 'todos'; const quem = FT.quem || S.eu.id, time = (S.perfisTime || []).filter(x => x.ativo !== false), donos = quem === 'todos' ? time.map(x => x.id) : [quem];
   const junta = async f => (await Promise.all(donos.map(f))).flat();
   let perd = [];
   const carregaDia = FT.dia === 'atrasadas' || FT.dia === 'perdidas' ? [] : FT.dia === 'todas' ? junta(d => db.tarefasTodas(d, FT.feitas)) : junta(d => db.listarTarefas(d, FT.dia, FT.dia));
