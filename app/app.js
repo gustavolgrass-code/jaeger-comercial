@@ -1412,7 +1412,10 @@ async function telaTarefas() {
   $('#main').innerHTML = '<section class="view on"><div class="loading">Carregando as tarefas…</div></section>';
   const dIso = n => isoDe(new Date(Date.now() + n * DIA));
   let tar = [], atras = [];
-  try { [tar, atras] = await Promise.all([FT.dia === 'atrasadas' ? [] : db.listarTarefas(S.eu.id, FT.dia, FT.dia), db.tarefasAbertasAte(S.eu.id, dIso(-1))]); } catch (e) { return erro(e); }
+  // administrador vê as tarefas de qualquer pessoa do time (ou de todos)
+  if (!ehAdmin()) FT.quem = S.eu.id; const quem = FT.quem || S.eu.id, time = (S.perfisTime || []).filter(x => x.ativo !== false), donos = quem === 'todos' ? time.map(x => x.id) : [quem];
+  const junta = async f => (await Promise.all(donos.map(f))).flat();
+  try { [tar, atras] = await Promise.all([FT.dia === 'atrasadas' ? [] : junta(d => db.listarTarefas(d, FT.dia, FT.dia)), junta(d => db.tarefasAbertasAte(d, dIso(-1)))]); } catch (e) { return erro(e); }
   const base = FT.dia === 'atrasadas' ? atras : tar;
   S.tarefas = Object.fromEntries([...tar, ...atras].map(t => [t.id, t]));
   const lista = base.filter(t => (!FT.tipo || t.tipo === FT.tipo) && (FT.feitas || !t.concluida)).sort((a, b) => (a.concluida - b.concluida) || String(a.data).localeCompare(String(b.data)) || String(a.hora || '99').localeCompare(String(b.hora || '99')));
@@ -1426,7 +1429,7 @@ async function telaTarefas() {
     const fone = soDig(ct?.whatsapp || ct?.telefone || '');
     return `<div class="tcardx ${t.concluida ? 'feita' : ''} ${atr ? 'atr' : ''}" data-tk="${t.id}" style="--tc:${tp.c}">
       <div class="tcx-top"><span class="tcx-hora">${hm || 'Sem hora'}</span><span class="tcx-tipo">${esc(tp.n)}</span>${/🎙️/.test(t.descricao || '') ? '<span class="tcx-tag">🎙️ voz</span>' : ''}${atr ? `<span class="tcx-tag atr">⏰ ${String(t.data) < h ? 'atrasada · ' + dstr(t.data + 'T12:00') : 'passou da hora'}</span>` : ''}${tarNaRota(t) ? '<span class="tcx-tag">✓🚗 na rota</span>' : ''}</div>
-      <div class="tcx-tit">${esc(t.titulo || 'Tarefa')}</div>
+      <div class="tcx-tit">${esc(t.titulo || 'Tarefa')}</div>${quem !== S.eu.id ? `<div class="tcx-dono">👤 ${esc(nomeDe(t.dono))}</div>` : ''}
       ${p ? `<div class="tcx-neg">${esc(p.nome)}${p.bairro ? ' · ' + esc(p.bairro) : ''}</div>` : ''}
       ${desc.length ? `<div class="tcx-desc">${desc.map(esc).join('<br>')}</div>` : ''}
       <div class="tcx-acoes">
@@ -1438,12 +1441,14 @@ async function telaTarefas() {
   $('#main').innerHTML = `<section class="view on"><div class="dash tarefas-v">
     <div class="pfiltros"><div><h2>${esc(tituloDia)}</h2><small>${FT.dia === 'atrasadas' ? `${atras.length} em aberto de dias anteriores` : `${abertasN} em aberto · ${feitasN} feita${feitasN === 1 ? '' : 's'}`}</small></div>
       <div class="row" style="gap:8px">${'Notification' in window && Notification.permission === 'granted' ? '' : '<button class="btn" id="tkAvisos" title="Receber um aviso 5 minutos antes de cada tarefa">🔔 Ativar lembretes</button>'}<button class="btn car" id="tkVoz">🎙️ Por voz</button><button class="btn pri" id="tkNova">+ Nova</button></div></div>
+    ${ehAdmin() && time.length > 1 ? `<div class="chipsx" id="tkQuem"><button class="chipx ${quem === S.eu.id ? 'on' : ''}" data-quem="${S.eu.id}">Minhas</button>${time.filter(x => x.id !== S.eu.id).map(x => `<button class="chipx ${quem === x.id ? 'on' : ''}" data-quem="${x.id}">👤 ${esc(x.nome.split(' ')[0])}</button>`).join('')}<button class="chipx ${quem === 'todos' ? 'on' : ''}" data-quem="todos">Todo o time</button></div>` : ''}
     <div class="chipsx" id="tkDias">${dias.map(([k, n]) => `<button class="chipx ${FT.dia === k ? 'on' : ''} ${k === 'atrasadas' && atras.length ? 'alerta' : ''}" data-dia="${k}">${esc(n)}</button>`).join('')}<label class="chipx calx">📅<input type="date" id="tkData" value="${FT.dia === 'atrasadas' ? h : FT.dia}"></label></div>
     <div class="chipsx" id="tkTipos"><button class="chipx ${!FT.tipo ? 'on' : ''}" data-tipo="">Todos os tipos</button>${Object.entries(TIPOS).map(([k, v]) => `<button class="chipx ${FT.tipo === k ? 'on' : ''}" data-tipo="${k}" style="--tc:${v.c}"><i class="pto"></i>${esc(v.n)}</button>`).join('')}
       <label class="chipx"><input type="checkbox" id="tkFeitas" ${FT.feitas ? 'checked' : ''} style="width:auto;min-height:0;margin:0 4px 0 0">Mostrar feitas</label></div>
     <div class="tgrid">${lista.length ? lista.map(card).join('') : `<div class="vazio-tk">${FT.dia === 'atrasadas' ? 'Nenhuma tarefa atrasada 🎉' : 'Nenhuma tarefa ' + (FT.tipo ? 'desse tipo ' : '') + 'neste dia.'}<br><button class="btn pri" id="tkNova2" style="margin-top:12px">+ Nova tarefa</button></div>`}</div>
   </div></section>`;
-  const nova = () => modalTarefa({ data: FT.dia === 'atrasadas' ? h : FT.dia });
+  const nova = () => modalTarefa({ data: FT.dia === 'atrasadas' ? h : FT.dia, ...(quem !== 'todos' && quem !== S.eu.id ? { dono: quem } : {}) });
+  document.querySelectorAll('[data-quem]').forEach(b => b.onclick = () => { FT.quem = b.dataset.quem; telaTarefas(); });
   if ($('#tkAvisos')) $('#tkAvisos').onclick = async () => { await pedirNotificacao(); telaTarefas(); };
   $('#tkNova').onclick = nova; if ($('#tkNova2')) $('#tkNova2').onclick = nova; $('#tkVoz').onclick = () => visitaPorVoz();
   document.querySelectorAll('#tkDias [data-dia]').forEach(b => b.onclick = () => { FT.dia = b.dataset.dia; telaTarefas(); });
