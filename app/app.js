@@ -3385,14 +3385,14 @@ async function passarCliente(id, para) {
   await salvarRotaDia({ tirar: [...new Set([...R.tirar, id])], incluir: R.incluir.filter(x => x !== id), paradas: (R.paradas || []).filter(x => x.id !== id) }, `${p?.nome || 'Cliente'} foi para a rota de ${quem}`);
   desenharRota();
 }
-function linksMaps(base, ordem, de = null, pulo = 0, aqui = null) { // aqui: localização atual do celular (o trajeto sai dela) e termina na última parada // de: última parada concluída (o trajeto sai dela); pulo: quantas já foram feitas, para numerar
-  const pto = p => { const hex = (String(p.link_maps || '').match(/(0x[0-9a-f]+:0x[0-9a-f]+)/i) || [])[1];
-    return hex ? { seg: encodeURIComponent(p.nome || 'Parada').replace(/%20/g, '+'), blk: `!1m5!1m1!1s${hex}!2m2!1d${(+p.lng).toFixed(6)}!2d${(+p.lat).toFixed(6)}`, n: 6, ficha: true }
-      : { seg: `${(+p.lat).toFixed(5)},${(+p.lng).toFixed(5)}`, blk: '!1m0', n: 1, ficha: false }; };
-  const o = pto({ lat: base.lat, lng: base.lng }), o0 = aqui ? pto(aqui) : de ? pto(de) : o, pts = ordem.map(s => pto(s.p)), out = [];
+function linksMaps(base, ordem, de = null, pulo = 0, aqui = null) { // aqui: o trajeto sai da localização atual do celular; de: última parada concluída; pulo: quantas já foram feitas
+  // formato oficial do Google (api=1): abre certo no app do iPhone e do Android, sempre de carro. Até 9 paradas por link
+  const c = p => `${(+p.lat).toFixed(6)},${(+p.lng).toFixed(6)}`, pts = ordem.map(s => s.p), out = [];
   for (let i = 0; i < pts.length; i += 9) { const tr = pts.slice(i, i + 9), fimTr = i + 9 >= pts.length;
-    const lista = [i ? pts[i - 1] : o0, ...tr, ...(fimTr && !aqui ? [o] : [])], dentro = lista.reduce((a, x) => a + x.n, 0) + 1;
-    out.push({ n: `${pulo + i + 1}–${pulo + i + tr.length}`, fichas: tr.filter(x => x.ficha).length, url: `https://www.google.com/maps/dir/${lista.map(x => x.seg).join('/')}/data=!4m${dentro + 1}!4m${dentro}${lista.map(x => x.blk).join('')}!3e0` }); }
+    const ori = i ? pts[i - 1] : aqui ? null : de || base; // sem origem = o Maps sai de onde você está
+    const dest = fimTr && !aqui ? base : tr[tr.length - 1], ways = fimTr && !aqui ? tr : tr.slice(0, -1);
+    const q = ['api=1', ori ? 'origin=' + c(ori) : '', 'destination=' + c(dest), ways.length ? 'waypoints=' + ways.map(c).join('%7C') : '', 'travelmode=driving'].filter(Boolean).join('&');
+    out.push({ n: `${pulo + i + 1}–${pulo + i + tr.length}`, fichas: 0, url: `https://www.google.com/maps/dir/?${q}` }); }
   return out;
 }
 async function salvarRotaDia(patch, msg) {
