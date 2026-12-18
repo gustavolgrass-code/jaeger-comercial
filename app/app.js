@@ -5062,7 +5062,7 @@ async function novaConta(tipo, pre) {
    <div class="row" style="gap:10px;flex-wrap:wrap"><div><label>Valor total</label><input type="number" step="0.01" min="0" id="ncV" style="width:120px"></div><div><label>Parcelas</label><input type="number" min="1" max="48" id="ncN" value="1" style="width:70px"></div><div><label id="ncVenL">Vencimento</label><input type="date" id="ncVen" value="${hojeISO()}"></div><div id="ncIntB" hidden><label>A cada (dias)</label><input type="number" min="1" id="ncInt" value="30" style="width:80px"></div><div><label>Competência</label><input type="date" id="ncComp" value="${hojeISO()}"></div><div><label>Nº documento</label><input id="ncDoc" style="width:120px"></div></div>
    <div id="ncParc"></div>
    <label>Categoria</label><select id="ncCat">${opcoes(catsDo(tipo), '', '— escolha —')}</select>
-   <div class="row" style="gap:10px;flex-wrap:wrap"><div style="flex:1"><label>Conta financeira</label><select id="ncPort">${opcoes(FIN.contas || [], '', '— opcional —')}</select></div><div style="flex:1"><label>Forma de pagamento</label><select id="ncForma">${opcoes(FIN.formas || [], '', '— opcional —')}</select></div></div>
+   <div class="row" style="gap:10px;flex-wrap:wrap"><div style="flex:1"><label>Conta financeira</label><select id="ncPort">${opcoes(FIN.contas || [], pre?.conta || '', '— opcional —')}</select></div><div style="flex:1"><label>Forma de pagamento</label><select id="ncForma">${opcoes(FIN.formas || [], pre?.forma || '', '— opcional —')}</select></div></div>
    <label>Histórico</label><input id="ncH" style="width:100%" placeholder="${rec ? 'Ex.: venda balcão' : 'Ex.: compra Baccaro, aluguel, combustível'}">
    <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="ncOk">Lançar no Bling</button></div>`);
   let tmr; $('#ncQ').oninput = () => { clearTimeout(tmr); $('#ncId').value = ''; const q = $('#ncQ').value.trim(); if (q.length < 2) { $('#ncS').style.display = 'none'; return; }
@@ -7119,7 +7119,8 @@ function lerXmlNfe(txt) { const x = new DOMParser().parseFromString(txt, 'text/x
   const itens = [...x.getElementsByTagName('det')].map(d => { const pr = d.getElementsByTagName('prod')[0]; return { descricao: g(pr, 'xProd'), codigo: g(pr, 'cProd'), qtd: +g(pr, 'qCom'), un: g(pr, 'uCom'), vUnit: +g(pr, 'vUnCom'), vTotal: Math.round((+g(pr, 'vProd') - (+g(pr, 'vDesc') || 0) + (+g(pr, 'vFrete') || 0) + (+g(pr, 'vOutro') || 0)) * 100) / 100 }; });
   if (!emit || !itens.length) throw new Error('Esse arquivo não é o XML de uma NF-e');
   const dups = [...x.getElementsByTagName('dup')].map(d => ({ n: g(d, 'nDup'), venc: g(d, 'dVenc').slice(0, 10), valor: +g(d, 'vDup') })).filter(d => d.venc && d.valor > 0);
-  return { fonte: 'xml', chave: (x.getElementsByTagName('infNFe')[0]?.getAttribute('Id') || '').replace(/\D/g, ''), emitente: { nome: g(emit, 'xNome'), cnpj: g(emit, 'CNPJ') || g(emit, 'CPF') }, numero: g(ide, 'nNF'), data: (g(ide, 'dhEmi') || g(ide, 'dEmi')).slice(0, 10), itens, desconto: 0, total: +g(tot, 'vNF'), dups }; }
+  const pag = [...x.getElementsByTagName('detPag')].map(d => ({ t: g(d, 'tPag'), v: +g(d, 'vPag') || 0 })).filter(d => d.t);
+  return { pag, fonte: 'xml', chave: (x.getElementsByTagName('infNFe')[0]?.getAttribute('Id') || '').replace(/\D/g, ''), emitente: { nome: g(emit, 'xNome'), cnpj: g(emit, 'CNPJ') || g(emit, 'CPF') }, numero: g(ide, 'nNF'), data: (g(ide, 'dhEmi') || g(ide, 'dEmi')).slice(0, 10), itens, desconto: 0, total: +g(tot, 'vNF'), dups }; }
 async function lerQRFoto(file) {
   const img = await createImageBitmap(file);
   if ('BarcodeDetector' in window) { try { const r = await new BarcodeDetector({ formats: ['qr_code'] }).detect(img); if (r[0]?.rawValue) return r[0].rawValue; } catch (e) { } }
@@ -7143,7 +7144,8 @@ function importarNotaConta() {
     const forn = await fornecedorDaNota(nota.emitente || {}); const total = Math.round((+nota.total || nota.itens.reduce((a, i) => a + (+i.vTotal || 0), 0) - (nota.desconto || 0)) * 100) / 100;
     const cats = catsDo('pagar'), cat = cats.find(c => /insumo|mat[eé]ria|compra|mercadoria/i.test(c.descricao || c.nome || ''))?.id || '';
     const dups = (nota.dups || []).length ? nota.dups : [{ venc: nota.fonte === 'xml' ? (nota.data || hojeISO()) : hojeISO(), valor: total }];
-    novaConta('pagar', { contato: forn, valor: total, parcelas: dups, doc: nota.numero ? 'NF ' + nota.numero : '', comp: nota.data || hojeISO(), hist: `NF ${nota.numero || ''} · ${nota.emitente?.nome || ''}`.trim(), cat, chave: nota.chave || (nota.emitente?.cnpj || '') + '|' + (nota.numero || ''),
+    const pgN = pagtoDaNota(nota, forn?.id);
+    novaConta('pagar', { contato: forn, valor: total, parcelas: dups, forma: pgN.forma, conta: pgN.conta, doc: nota.numero ? 'NF ' + nota.numero : '', comp: nota.data || hojeISO(), hist: `NF ${nota.numero || ''} · ${nota.emitente?.nome || ''}`.trim(), cat, chave: nota.chave || (nota.emitente?.cnpj || '') + '|' + (nota.numero || ''),
       aviso: `📄 Nota ${esc(String(nota.numero || ''))} de ${esc(nota.emitente?.nome || '')} · ${nota.data ? dstr(nota.data + 'T12:00') : ''} · ${brl(total)}${(nota.dups || []).length ? ` · ${nota.dups.length} parcela(s) da nota` : ' · a nota não traz parcelas: confira o vencimento'}${forn ? '' : ' · <b style="color:var(--t-bad)">fornecedor não cadastrado: escolha ou cadastre</b>'}` }); };
   const porLink = async link => { msg('Buscando a nota na Sefaz…'); try { const r = await db.bling('nfce', { url: link }); if (r?.erro) throw new Error(r.erro); await usar(r); } catch (e) { msg('Não deu para ler pela Sefaz: ' + esc(e.message) + '. Tente de novo, ou use o XML.', true); } };
   $('#inXml').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { await usar(lerXmlNfe(await f.text())); } catch (er) { msg(esc(er.message), true); } };
@@ -7200,6 +7202,7 @@ async function revisarNota(nota, foto) {
     return { it, ign: mem?.cod === 'x', p, fat, qtd: p && fat ? Math.round(it.qtd * fat * 1000) / 1000 : '', dep: p ? depPadraoDe(p) : '', memo: !!mem }; });
   const opP = sel => `<option value="">— escolha o produto —</option><option value="x" ${sel === 'x' ? 'selected' : ''}>✕ não é estoque (ignorar)</option>${EB.prods.filter(p => grupoCod(p.cod) !== 'Produtos para venda').map(p => `<option value="${p.id}" ${String(sel) === String(p.id) ? 'selected' : ''}>${esc(p.cod + ' · ' + p.nome)} (${unidCod(p.cod)})</option>`).join('')}`;
   const somaItens = () => ls.filter(x => !x.ign).reduce((a, x) => a + x.it.vTotal, 0);
+  const pgNota = pagtoDaNota(nota, forn?.id);
   const pcFake = { id: 'novo', numero: nota.numero, total: Math.max(0, somaItens() - (nota.desconto || 0)), fornecedor: { id: forn?.id }, data: nota.data };
   modal(`<h3 style="margin-top:0">Nota ${esc(String(nota.numero || ''))} · ${esc(forn?.nome || nota.emitente?.nome || '')}</h3>
    <p class="psub" style="margin-top:0">${nota.data ? dstr(nota.data + 'T12:00') : ''} · total da nota <b>${brl(nota.total || 0)}</b>${nota.desconto ? ` · desconto ${brl(nota.desconto)}` : ''} · ${nota.fonte === 'xml' ? 'lida do XML' : 'lida da Sefaz (QR code)'}${foto ? ' · 📎 foto anexada' : ''}${forn ? '' : ' · <b style="color:var(--t-bad)">sem fornecedor cadastrado</b>'}</p>
@@ -7209,11 +7212,12 @@ async function revisarNota(nota, foto) {
      <td><select class="nfD"><option value="">—</option>${optDeps(x.dep)}</select></td></tr>`).join('')}</table></div>
    <p id="nfSoma" style="text-align:right;margin:6px 0"></p>
    <label class="chkcomp"><input type="checkbox" id="nfRec" checked> Dar entrada no estoque agora (cada item no depósito escolhido)</label>
-   ${blocoPagtoPC(pcFake)}
+   ${blocoPagtoPC(pcFake, pgNota.modo, pgNota)}
    <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="nfOk" ${forn ? '' : 'disabled title="Cadastre o fornecedor"'}>Lançar no Bling</button></div>`, true);
   ligarPagtoPC(); if (nota.data) $('#pgD').value = nota.data;
   const soma = () => { const t = Math.max(0, somaItens() - (nota.desconto || 0)), ign = ls.filter(x => x.ign).reduce((a, x) => a + x.it.vTotal, 0);
-    $('#nfSoma').innerHTML = `Pedido de compra: <b>${brl(t)}</b>${ign ? ` · ignorados ${brl(ign)}` : ''}${Math.abs(t + ign - (nota.total || 0)) > 0.05 && nota.total ? ` · <span style="color:var(--car-d)">a nota diz ${brl(nota.total)}</span>` : ''}`; if ($('#pgV')) $('#pgV').value = (t + 0).toFixed(2); };
+    $('#nfSoma').innerHTML = `Pedido de compra: <b>${brl(t)}</b>${ign ? ` · ignorados ${brl(ign)}` : ''}${Math.abs(t + ign - (nota.total || 0)) > 0.05 && nota.total ? ` · <span style="color:var(--car-d)">a nota diz ${brl(nota.total)}</span>` : ''}`; const sd = Math.round(pgNota.parcelas.reduce((a, x) => a + x.valor, 0) * 100) / 100; // duplicatas da nota = o que realmente se paga (inclui IPI/ST/frete)
+    if ($('#pgV')) { $('#pgV').value = (sd && !ign ? sd : t).toFixed(2); somaParc(); } };
   document.querySelectorAll('#modalBox tr[data-k]').forEach(tr => { const x = ls[+tr.dataset.k];
     tr.querySelector('.nfP').onchange = e => { const v = e.target.value; x.ign = v === 'x'; x.p = x.ign ? null : EB.prods.find(p => String(p.id) === v) || null; x.fat = x.p ? fatorNota(x.p, x.it) : null;
       tr.querySelector('.nfQ').value = x.p && x.fat ? Math.round(x.it.qtd * x.fat * 1000) / 1000 : ''; tr.querySelector('.nfU').textContent = x.p ? unidCod(x.p.cod) : ''; if (x.p) tr.querySelector('.nfD').value = depPadraoDe(x.p) || ''; soma(); };
@@ -7224,6 +7228,8 @@ async function revisarNota(nota, foto) {
     const usa = ls.filter(x => !x.ign), sem = usa.filter(x => !x.p || !(x.qtd > 0)); if (sem.length) return toast(`Escolha o produto e a quantidade de ${sem.length} item(ns), ou marque "não é estoque"`);
     const rec = $('#nfRec').checked; if (rec && usa.some(x => !x.dep)) return toast('Escolha o depósito de cada item (ou desmarque a entrada no estoque)');
     let pg; try { pg = lerPagtoPC(); } catch (e) { return toast(e.message); } $('#nfOk').disabled = true; $('#nfOk').textContent = 'Lançando…';
+    // lembra como esse fornecedor costuma ser pago (para a próxima nota)
+    if (pg.modo !== 'nada' && forn?.id) { const mp = { ...(S.base.regras.nf_pagto || {}), [forn.id]: { modo: pg.modo, forma: pg.forma || '', conta: pg.conta || '', cat: pg.cat || '' } }; db.salvarRegra('nf_pagto', mp).then(() => S.base.regras.nf_pagto = mp).catch(() => { }); }
     // memória: o que cada descrição desse fornecedor é no estoque (e quanto vale 1 unidade da nota)
     const mem = { ...(S.base.regras.nf_depara || {}) }; ls.forEach(x => { mem[chaveIt(x.it)] = x.ign ? { cod: 'x' } : { cod: x.p.cod, fator: x.it.qtd ? Math.round(x.qtd / x.it.qtd * 1e6) / 1e6 : 1 }; });
     db.salvarRegra('nf_depara', mem).then(() => S.base.regras.nf_depara = mem).catch(() => { });
@@ -7330,22 +7336,51 @@ const recebidoPC = (id, prod) => pcRecebs(id).reduce((a, r) => a + (+r.itens?.[p
 async function idSituacaoPC(re, padrao) { const sits = await finUm('/situacoes/modulos').then(ms => (Array.isArray(ms) ? ms : ms?.data || []).find(m => /compra/i.test(m.nome + m.descricao))).then(m => m ? finUm('/situacoes/modulos/' + m.id) : []).catch(() => []);
   return (Array.isArray(sits) ? sits : sits?.data || []).find(x => re.test(x.nome))?.id || padrao; }
 const totalPC = o => +o.total || +o.totalProdutos || (o.itens || []).reduce((a, i) => a + (+i.quantidade || 0) * (+i.valor || 0), 0);
-function blocoPagtoPC(o, modoPadrao) {
+// forma de pagamento da NF-e (tPag) → forma do Bling; sem tPag útil, nota com duplicatas = boleto
+const TPAG = { '01': /dinheiro/i, '02': /cheque/i, '03': /cr[eé]dito/i, '04': /d[eé]bito/i, '05': /cr[eé]dito.*loja|credi[aá]rio/i, '15': /boleto/i, '16': /dep[oó]sito|transfer/i, '17': /pix/i, '18': /transfer|ted|doc/i };
+function pagtoDaNota(nota, fornId) {
+  const mem = (S.base.regras.nf_pagto || {})[fornId] || {}, fs = formasAtivas(), achar = re => fs.find(f => re.test(f.descricao || f.nome || ''))?.id || '';
+  const t = (nota.pag || []).map(x => x.t).find(x => TPAG[x]); let forma = t ? achar(TPAG[t]) : '';
+  if (!forma && (nota.dups || []).length) forma = achar(/boleto/i);
+  if (!forma) forma = mem.forma || '';
+  const aPrazo = (nota.dups || []).length > 0 || ['05', '15'].includes(t) || (!t && mem.modo === 'aberto');
+  return { forma, conta: mem.conta || '', cat: mem.cat || '', modo: aPrazo ? 'aberto' : t ? 'pago' : mem.modo || 'aberto', parcelas: (nota.dups || []).map(d => ({ venc: d.venc, valor: d.valor })) };
+}
+const linhaParc = (x, k) => `<tr class="pgPc"><td class="pcN">${k + 1}</td><td><input type="date" class="pcVenc" value="${x.venc || ''}"></td><td><input type="number" step="0.01" min="0" class="pcVal" value="${(+x.valor || 0).toFixed(2)}" style="width:110px"></td><td><button class="mini pcX" type="button" title="Tirar esta parcela">✕</button></td></tr>`;
+function blocoPagtoPC(o, modoPadrao, pre = {}) {
   const pago = pagoPC(o.id), saldo = saldoPC(o), mp = modoPadrao || 'pago';
-  const cats = catsDo('pagar'), catSug = cats.find(c => /insumo|mat[eé]ria|compra|mercadoria/i.test(c.descricao || c.nome || ''))?.id || '';
+  const cats = catsDo('pagar'), catSug = pre.cat || cats.find(c => /insumo|mat[eé]ria|compra|mercadoria/i.test(c.descricao || c.nome || ''))?.id || '';
+  const valIni = pago > 0 ? saldo : totalPC(o), parcs = pre.parcelas?.length ? pre.parcelas : [{ venc: o.dataPrevista && o.dataPrevista !== '0000-00-00' && o.dataPrevista >= hojeISO() ? o.dataPrevista : isoDe(new Date(Date.now() + 30 * DIA)), valor: valIni }];
   return `<div style="margin-top:12px;padding:10px;border:1px solid var(--line);border-radius:10px"><b>💸 Pagamento</b>${pago > 0 ? `<div style="font-size:13px;color:var(--soft);margin-top:4px">Total ${brl(totalPC(o))} · já lançado ${brl(pago)} · <b>falta ${brl(saldo)}</b>. Pode lançar só uma parte: o resto continua a pagar.</div>` : `<div style="font-size:13px;color:var(--soft);margin-top:4px">Pode lançar só uma parte (ex.: sinal de 50%): o resto continua a pagar.</div>`}
    <div class="row" style="gap:12px;flex-wrap:wrap;margin-top:6px">${[['pago', 'Já paguei (sai em Caixas e bancos)'], ['aberto', 'Fica a pagar (conta em aberto)'], ['nada', 'Não lançar (já lancei)']].map(([v, t], k) => `<label class="chkcomp" style="margin:0"><input type="radio" name="pgM" value="${v}" ${v === mp ? 'checked' : ''}> ${t}</label>`).join('')}</div>
-   <div class="row pgCampos" style="gap:10px;flex-wrap:wrap"><div><label>Valor (R$)</label><input type="number" step="0.01" min="0" id="pgV" value="${(pago > 0 ? saldo : totalPC(o)).toFixed(2)}" style="width:110px"></div><div><label id="pgDl">Data do pagamento</label><input type="date" id="pgD" value="${hojeISO()}"></div>
-    <div style="flex:1;min-width:160px"><label>Conta financeira</label><select id="pgC">${opcoes(FIN.contas || [], '', '— escolha —')}</select></div>
-    <div style="flex:1;min-width:140px"><label>Forma</label><select id="pgF">${opcoes(formasAtivas(), '', '— forma —')}</select></div>
+   <div class="row pgCampos" style="gap:10px;flex-wrap:wrap"><div><label>Valor (R$)</label><input type="number" step="0.01" min="0" id="pgV" value="${(pago > 0 ? saldo : totalPC(o)).toFixed(2)}" style="width:110px"></div><div class="pgSoPago"><label id="pgDl">Data do pagamento</label><input type="date" id="pgD" value="${hojeISO()}"></div>
+    <div style="flex:1;min-width:160px"><label>Conta financeira</label><select id="pgC">${opcoes(FIN.contas || [], pre.conta || '', '— escolha —')}</select></div>
+    <div style="flex:1;min-width:140px"><label>Forma de pagamento</label><select id="pgF">${opcoes(formasAtivas(), pre.forma || '', '— forma —')}</select></div>
     <div style="flex:1;min-width:200px"><label>Categoria</label><select id="pgCat">${opcoes(cats, catSug, '— sem categoria —')}</select></div></div>
+   <div class="pgCampos pgSoAberto" style="margin-top:8px"><div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap"><b style="margin-right:4px">Parcelas</b>${pre.parcelas?.length ? `<small style="color:var(--soft)">(${pre.parcelas.length} vinda${pre.parcelas.length > 1 ? 's' : ''} da nota)</small>` : ''}
+     <div><label>Quantas</label><input type="number" min="1" max="24" id="pgN" value="${parcs.length}" style="width:64px"></div><div><label>A cada (dias)</label><input type="number" min="1" id="pgInt" value="30" style="width:70px"></div><div><label>1º vencimento</label><input type="date" id="pgV1" value="${parcs[0].venc || ''}"></div><button class="mini" type="button" id="pgDiv">↻ Dividir o valor</button></div>
+    <table class="dped" style="margin-top:6px;max-width:420px"><tr><th>#</th><th>Vencimento</th><th>Valor (R$)</th><th></th></tr><tbody id="pgPcs">${parcs.map(linhaParc).join('')}</tbody></table>
+    <div class="row" style="gap:8px;align-items:center;margin-top:4px"><button class="mini" type="button" id="pgPcAdd">+ parcela</button><small id="pgPcSoma"></small><button class="mini" type="button" id="pgAjus" hidden>Ajustar as parcelas ao valor</button></div></div>
    <div id="pgPartes" class="pgCampos"></div>
    <div class="pgCampos pgSoPago" style="margin-top:6px"><button class="mini" type="button" id="pgMaisP">+ pagar parte com outra conta/forma</button> <small id="pgSomaP" style="color:var(--soft)"></small></div>
    <div id="pgResto" data-saldo="${(pago > 0 ? saldo : totalPC(o)).toFixed(2)}" class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px" hidden><label class="chkcomp" style="margin:0"><input type="checkbox" id="pgRestoOn" checked> Lançar o que falta (<b id="pgRestoV"></b>) em Contas a pagar, vencendo em</label><input type="date" id="pgVR" value="${o.dataPrevista && o.dataPrevista !== '0000-00-00' && o.dataPrevista >= hojeISO() ? o.dataPrevista : isoDe(new Date(Date.now() + 7 * DIA))}"></div></div>`;
 }
 // pagamento dividido: cada parte sai de uma conta (Caixa, PagBank…) e forma diferentes, e vira um lançamento próprio em Caixas e bancos
 const valorPartes = () => [...document.querySelectorAll('#pgPartes .pgParte')].reduce((a, r) => a + (+r.querySelector('.ppV').value || 0), 0);
-function ligarPagtoPC() { const muda = () => { const m = document.querySelector('[name=pgM]:checked')?.value; document.querySelectorAll('.pgCampos').forEach(el => el.style.display = m === 'nada' ? 'none' : ''); document.querySelectorAll('.pgSoPago').forEach(el => el.style.display = m === 'pago' ? '' : 'none'); if (m !== 'pago' && $('#pgPartes')) $('#pgPartes').innerHTML = ''; $('#pgDl').textContent = m === 'aberto' ? 'Vencimento' : 'Data do pagamento';
+const lerParcs = () => [...document.querySelectorAll('#pgPcs .pgPc')].map(tr => ({ venc: tr.querySelector('.pcVenc').value, valor: Math.round((+tr.querySelector('.pcVal').value || 0) * 100) / 100 }));
+function somaParc() { const el = $('#pgPcSoma'); if (!el) return; const ps = lerParcs(), s = Math.round(ps.reduce((a, x) => a + x.valor, 0) * 100) / 100, v = Math.round((+$('#pgV').value || 0) * 100) / 100, ok = Math.abs(s - v) < 0.011;
+  document.querySelectorAll('#pgPcs .pcN').forEach((td, k) => td.textContent = k + 1);
+  el.innerHTML = `${ps.length} parcela${ps.length > 1 ? 's' : ''} · soma <b style="color:${ok ? 'inherit' : 'var(--t-bad)'}">${brl(s)}</b>${ok ? '' : ` (valor ${brl(v)})`}`; $('#pgAjus').hidden = ok || !s; }
+function ligarParcelas() { if (!$('#pgPcs')) return;
+  const ligaLinhas = () => { document.querySelectorAll('#pgPcs input').forEach(i => i.oninput = somaParc); document.querySelectorAll('#pgPcs .pcX').forEach(b => b.onclick = () => { if (document.querySelectorAll('#pgPcs .pgPc').length > 1) b.closest('tr').remove(); somaParc(); }); somaParc(); };
+  const dividir = () => { const n = Math.max(1, Math.min(24, +$('#pgN').value || 1)), v = Math.round((+$('#pgV').value || 0) * 100), it = +$('#pgInt').value || 30, d0 = $('#pgV1').value || isoDe(new Date(Date.now() + 30 * DIA)), base = Math.floor(v / n);
+    $('#pgPcs').innerHTML = Array.from({ length: n }, (_, k) => linhaParc({ venc: isoDe(new Date(new Date(d0 + 'T12:00').getTime() + k * it * DIA)), valor: (base + (k === n - 1 ? v - base * n : 0)) / 100 }, k)).join(''); ligaLinhas(); };
+  $('#pgDiv').onclick = dividir; $('#pgN').onchange = dividir;
+  $('#pgPcAdd').onclick = () => { const ps = lerParcs(), ult = ps[ps.length - 1]?.venc, it = +$('#pgInt').value || 30; $('#pgPcs').insertAdjacentHTML('beforeend', linhaParc({ venc: ult ? isoDe(new Date(new Date(ult + 'T12:00').getTime() + it * DIA)) : '', valor: 0 }, ps.length)); ligaLinhas(); };
+  $('#pgAjus').onclick = () => { const ps = lerParcs(), s = ps.reduce((a, x) => a + x.valor, 0), v = Math.round((+$('#pgV').value || 0) * 100); if (!s) return; let acc = 0;
+    document.querySelectorAll('#pgPcs .pcVal').forEach((i, k, all) => { const c = k === all.length - 1 ? v - acc : Math.round(ps[k].valor / s * v); acc += c; i.value = (c / 100).toFixed(2); }); somaParc(); };
+  $('#pgV').addEventListener('input', somaParc); ligaLinhas(); }
+function ligarPagtoPC() { ligarParcelas(); const muda = () => { const m = document.querySelector('[name=pgM]:checked')?.value; document.querySelectorAll('.pgCampos').forEach(el => el.style.display = m === 'nada' ? 'none' : ''); document.querySelectorAll('.pgSoPago').forEach(el => el.style.display = m === 'pago' ? '' : 'none'); document.querySelectorAll('.pgSoAberto').forEach(el => el.style.display = m === 'aberto' ? '' : 'none'); somaParc(); if (m !== 'pago' && $('#pgPartes')) $('#pgPartes').innerHTML = ''; $('#pgDl').textContent = m === 'aberto' ? 'Vencimento' : 'Data do pagamento';
     const nP = document.querySelectorAll('#pgPartes .pgParte').length, totP = Math.round(((+$('#pgV').value || 0) + valorPartes()) * 100) / 100; if ($('#pgSomaP')) $('#pgSomaP').innerHTML = nP ? `Total pago: <b>${brl(totP)}</b> em ${nP + 1} partes` : '';
     // pagamento parcial: o que falta vira conta a pagar em aberto
     const bx = $('#pgResto'); if (bx) { const falta = Math.round((+bx.dataset.saldo - (+$('#pgV').value || 0) - valorPartes()) * 100) / 100; bx.hidden = !(m === 'pago' && falta > 0.009 && +$('#pgV').value > 0); $('#pgRestoV').textContent = brl(Math.max(0, falta)); } };
@@ -7357,7 +7392,10 @@ function ligarPagtoPC() { const muda = () => { const m = document.querySelector(
     const r = [...document.querySelectorAll('#pgPartes .pgParte')].pop(); r.querySelector('.ppV').addEventListener('input', muda); r.querySelector('.ppX').onclick = () => { r.remove(); muda(); }; muda(); };
   muda(); }
 function lerPagtoPC() { const modo = document.querySelector('[name=pgM]:checked')?.value || 'nada'; if (modo === 'nada') return { modo };
-  const v = +$('#pgV').value; if (!(v > 0)) throw new Error('Coloque o valor do pagamento'); if (modo === 'pago' && !$('#pgC').value) throw new Error('Escolha a conta financeira de onde saiu o pagamento');
+  const v = +$('#pgV').value; if (!(v > 0)) throw new Error('Coloque o valor do pagamento');
+  if (modo === 'aberto' && $('#pgPcs')) { const ps = lerParcs(); if (ps.some(x => !x.venc || !(x.valor > 0))) throw new Error('Cada parcela precisa de vencimento e valor');
+    const s = Math.round(ps.reduce((a, x) => a + x.valor, 0) * 100) / 100; if (Math.abs(s - Math.round(v * 100) / 100) > 0.011) throw new Error(`A soma das parcelas (${brl(s)}) não bate com o valor (${brl(v)}). Use "Ajustar as parcelas ao valor".`);
+    return { modo, valor: s, data: ps[0].venc, conta: $('#pgC').value, forma: $('#pgF')?.value || '', cat: $('#pgCat').value, parcelas: ps }; } if (modo === 'pago' && !$('#pgC').value) throw new Error('Escolha a conta financeira de onde saiu o pagamento');
   const bx = $('#pgResto'), resto = bx && !bx.hidden && $('#pgRestoOn').checked ? $('#pgVR').value || isoDe(new Date(Date.now() + 7 * DIA)) : null;
   const partes = [{ valor: Math.round(v * 100) / 100, conta: $('#pgC').value, forma: $('#pgF')?.value || '' }];
   if (modo === 'pago') document.querySelectorAll('#pgPartes .pgParte').forEach(r => { const pv = Math.round((+r.querySelector('.ppV').value || 0) * 100) / 100; if (!(pv > 0)) return; const c = r.querySelector('.ppC').value; if (!c) throw new Error('Escolha a conta financeira de cada parte do pagamento'); partes.push({ valor: pv, conta: c, forma: r.querySelector('.ppF').value }); });
@@ -7370,7 +7408,8 @@ async function acharNoCaixa(valor, data, conta) { const d = new Date((data || ho
 async function lancarPagtoPC(o, pg) {
   if (!pg || pg.modo === 'nada') return null; const faltaAntes = saldoPC(o);
   // dividido em partes (contas/formas diferentes): um lançamento por parte
-  let cid0 = null; if (pg.partes?.length > 1) { for (const pt of pg.partes) { const c = await lancarPagtoPC0(o, { ...pg, valor: pt.valor, conta: pt.conta, forma: pt.forma }); cid0 = cid0 || c; } } else cid0 = await lancarPagtoPC0(o, pg);
+  let cid0 = null; if (pg.modo === 'aberto' && pg.parcelas?.length > 1) { for (const [k, pc] of pg.parcelas.entries()) { const c = await lancarPagtoPC0(o, { ...pg, valor: pc.valor, data: pc.venc, nParc: `${k + 1}/${pg.parcelas.length}` }); cid0 = cid0 || c; } return cid0; }
+  if (pg.partes?.length > 1) { for (const pt of pg.partes) { const c = await lancarPagtoPC0(o, { ...pg, valor: pt.valor, conta: pt.conta, forma: pt.forma }); cid0 = cid0 || c; } } else cid0 = await lancarPagtoPC0(o, pg);
   // pagamento parcial: o que falta vai para Contas a pagar (em aberto), no vencimento escolhido
   const falta = Math.round((faltaAntes - pg.valor) * 100) / 100;
   if (pg.modo === 'pago' && pg.vencResto && falta > 0.009) await lancarPagtoPC0(o, { modo: 'aberto', valor: falta, data: pg.vencResto, conta: pg.conta, cat: pg.cat });
@@ -7380,7 +7419,7 @@ async function lancarPagtoPC0(o, pg) {
   if (pg.modo === 'pago') { const dup = await acharNoCaixa(pg.valor, pg.data, pg.conta);
     if (dup.length && confirm(`Já existe em Caixas e bancos uma saída de ${brl(pg.valor)} em ${dstr(String(dup[0].data).slice(0, 10) + 'T12:00')}${dup[0].observacoes || dup[0].historico ? ` (${String(dup[0].observacoes || dup[0].historico).slice(0, 60)})` : ''}.\n\nÉ este pagamento?\nOK: usa esse lançamento e não lança de novo\nCancelar: lança um pagamento novo`)) {
       await registrarPagoPC(o.id, { modo: 'pago', manual: true, caixa: dup[0].id, valor: pg.valor, data: pg.data }); return 'caixa'; } } const forn = o.fornecedor?.id || o.contato?.id; if (!forn) throw new Error('O pedido de compra não tem fornecedor');
-  const parc = pagosLista(o.id).filter(x => x.modo !== 'nada').length, hist = `Pedido de compra nº ${o.numero || o.id}${parc || pg.valor < totalPC(o) - 0.01 ? ` (pagamento ${parc + 1})` : ''}`;
+  const parc = pagosLista(o.id).filter(x => x.modo !== 'nada').length, hist = `Pedido de compra nº ${o.numero || o.id}${pg.nParc ? ` (parcela ${pg.nParc})` : parc || pg.valor < totalPC(o) - 0.01 ? ` (pagamento ${parc + 1})` : ''}`;
   const corpoCP = { contato: { id: +forn }, valor: pg.valor, vencimento: pg.data, competencia: pg.data, dataEmissao: o.data && o.data !== '0000-00-00' ? o.data : hojeISO(), numeroDocumento: 'PC ' + (o.numero || o.id) + (parc ? '-' + (parc + 1) : ''), historico: hist,
     ...(pg.cat ? { categoria: { id: +pg.cat } } : {}), ...(pg.conta ? { portador: { id: +pg.conta } } : {}), ...(pg.forma ? { formaPagamento: { id: +pg.forma } } : {}) };
   // forma inativa no Bling (code 84): lança sem a forma em vez de travar o pagamento
