@@ -2137,8 +2137,10 @@ function telaAbertura() {
   // cadastro incompleto só é cobrado na hora de lançar a venda (popup no Salvar), não ao abrir a tela
   if (p) db.precosCliente(p.id).then(pc => { if (S.abPdv !== p.id || !Object.keys(pc || {}).length) return; S.precosCli = pc; const q = {}; document.querySelectorAll('.oq').forEach(i => q[i.dataset.p] = i.value); fill(); document.querySelectorAll('.oq').forEach(i => i.value = q[i.dataset.p] || 0); calc(); toast('Preços combinados com este cliente carregados'); });
   $('#oSave').onclick = async () => {
-    if (p && !$('#oCons')?.checked && !(await exigirFiscal(p.id))) return;
     const t = calc(); if (!t.un) return toast('Coloque os itens do pedido');
+    if (!p) return toast('Escolha o cliente');
+    if (!jaCliente && !(await exigirContato(p))) return;
+    if (p && !$('#oCons')?.checked && !(await exigirFiscal(p.id))) return;
     const div = $('#oDiv').checked && document.querySelectorAll('#oParc .parc').length > 1, parc = div ? lerParc(t.tot) : [];
     if (div && parc.some(x => !(x.valor > 0))) return toast('Cada parcela precisa ter valor, e a soma não pode passar do total');
     const formasP = [...new Set(parc.map(x => x.forma))], f1 = formasP[0];
@@ -4084,6 +4086,25 @@ async function reaverConsignado(p) {
       $('#rvPdf').onclick = e => baixarPedidoPDF(ped.id, p, e.currentTarget); $('#rvFim').onclick = () => { fecharModal(); abrirPerfil(p.id); };
     } catch (e) { $('#rvOk').disabled = false; erro(e); }
   };
+}
+// abertura de cliente: só com um contato ligado (principal ou secundário); senão pede para escolher ou cadastrar na hora
+async function exigirContato(p) {
+  if (p.contato_id && S.contatos.some(c => c.id === p.contato_id)) return true;
+  try { if ((await db.vinculosDoPdv(p.id)).length) return true; } catch (e) { }
+  if (p.contato_id) return true;
+  return new Promise(ok => {
+    modal(`<h3>Contato obrigatório · ${esc(p.nome)}</h3><p style="color:var(--soft);margin-top:0">Para abrir o cliente, ligue um contato já cadastrado ou cadastre agora quem atende / compra.</p>${campoContato()}
+     <p class="msg" id="kMsg"></p><div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn" id="kCanc">Cancelar</button><button class="btn pri" id="kOk">Salvar e continuar</button></div>`);
+    const det = document.querySelector('.box details'); if (det) det.open = true; $('#kComp').checked = true;
+    $('#kCanc').onclick = () => { fecharModal(); ok(false); };
+    $('#kOk').onclick = async () => { const b = $('#kOk'), nome = $('#kNome').value.trim(), tel = soDig($('#kTel').value);
+      if (!$('#kSel').value) { if (!nome) return $('#kMsg').textContent = 'Escolha um contato da busca ou preencha o nome.'; if (tel.length < 10) return $('#kMsg').textContent = 'Coloque o telefone / WhatsApp com DDD.'; }
+      b.disabled = true; b.textContent = 'Salvando…';
+      try { const id = await contatoDoForm(p.nome); if (!id) throw new Error('Contato não salvo');
+        if ($('#kComp').checked && $('#kSel').value) await db.atualizarContato(id, { comprador: true }).catch(() => { });
+        await db.atualizarPdv(p.id, { contato_id: id }); await db.vincularContato(p.id, id).catch(() => { }); p.contato_id = id; await atualizarUm(p.id);
+        fecharModal(); toast('Contato ligado ao cliente'); ok(true); } catch (e) { b.disabled = false; b.textContent = 'Salvar e continuar'; erro(e); } };
+  });
 }
 async function exigirFiscal(id) { const p = S.pdvs.find(x => x.id === id); if (!p || !faltasFiscais(p).length) return true; return cadastroFiscal(p); }
 
