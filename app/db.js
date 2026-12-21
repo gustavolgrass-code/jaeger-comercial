@@ -426,8 +426,3 @@ export async function enviarArquivo(caminho, blob) { const { error } = await sb.
 export async function linksArquivos(caminhos) { if (!caminhos.length) return []; const { data, error } = await sb.storage.from('notas').createSignedUrls(caminhos, 6 * 3600); if (error) throw error; return data; }
 export async function tarefasTodas(dono, feitas) { let q = sb.from('tarefas').select('*').eq('dono', dono); if (!feitas) q = q.eq('concluida', false); return ok(await q.order('data').order('hora', { nullsFirst: true }).limit(1000)); }
 export async function tarefasPerdidas(dono) { return ok(await sb.from('tarefas').select('*').eq('dono', dono).like('descricao', '❌ Perdido%').order('data', { ascending: false }).limit(500)); }
-// quem abriu cada negócio: a primeira abertura (visita) ou, sem ela, o primeiro pedido
-export async function aberturasPor() {
-  const [vs, ps] = await Promise.all([tudo(() => sb.from('visitas').select('pdv_id, usuario_id, em').eq('tipo', 'abertura').order('em')), tudo(() => sb.from('pedidos').select('pdv_id, criado_por, criado_em').order('criado_em'))]);
-  const m = {}; vs.forEach(v => { if (v.usuario_id && !m[v.pdv_id]) m[v.pdv_id] = v.usuario_id; }); ps.forEach(p => { if (p.criado_por && !m[p.pdv_id]) m[p.pdv_id] = p.criado_por; }); return m;
-}
