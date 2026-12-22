@@ -5150,6 +5150,9 @@ async function baixarConta(tipo, id, c) {
       if (!vp) await marcarBaixa([id]); fecharModal(); toast(`${rec ? 'Recebimento' : 'Pagamento'} de ${brl(totPg)} baixado no Bling${notaJM ? ' (' + notaJM + ')' : ''}${restoTxt}`, 6000); telaContas(tipo); }
     catch (e) { $('#bxOk').disabled = false; modal(`<h3>O Bling recusou a baixa</h3><p style="font-size:13px;color:var(--t-bad)">${esc(e.message)}</p><div class="row" style="justify-content:flex-end"><button class="btn pri" onclick="fecharModal()">Ok</button></div>`); } };
 }
+// memória da categoria de cada item de nota, por fornecedor (a mesma usada na entrada de nota do estoque)
+const ncChaveIt = (pre, it) => (pre.docForn || '') + '|' + (it.codigo || nrmN(it.descricao || ''));
+const ncMemCat = (pre, it) => (S.base.regras.nf_cat || {})[ncChaveIt(pre, it)] || '';
 async function novaConta(tipo, pre) {
   modal('<div class="loading">Carregando cadastros do Bling…</div>'); try { await finCadastros(); } catch (e) { } const rec = tipo === 'receber';
   modal(`<h3 style="margin-top:0">Nova conta a ${tipo}</h3>
@@ -5160,6 +5163,9 @@ async function novaConta(tipo, pre) {
    <div class="row" style="gap:10px;flex-wrap:wrap"><div><label>Valor total</label><input type="number" step="0.01" min="0" id="ncV" style="width:120px"></div><div><label>Parcelas</label><input type="number" min="1" max="48" id="ncN" value="1" style="width:70px"></div><div><label id="ncVenL">Vencimento</label><input type="date" id="ncVen" value="${hojeISO()}"></div><div id="ncIntB" hidden><label>A cada (dias)</label><input type="number" min="1" id="ncInt" value="30" style="width:80px"></div><div><label>Competência</label><input type="date" id="ncComp" value="${hojeISO()}"></div><div><label>Nº documento</label><input id="ncDoc" style="width:120px"></div></div>
    <div id="ncParc"></div>
    <label>Categoria</label><select id="ncCat">${opcoes(catsDo(tipo), '', '— escolha —')}</select>
+   ${!rec && pre?.itens?.length ? `<details ${pre.itens.length > 1 ? 'open' : ''} style="margin-top:8px"><summary style="cursor:pointer"><b>Itens da nota</b> <small style="color:var(--mute)">· categoria de cada item: o pagamento é dividido entre elas pelo valor</small></summary>
+    <div style="overflow-x:auto;max-height:300px"><table class="dped"><tr><th>Item</th><th style="text-align:right">Valor</th><th>Categoria</th></tr>${pre.itens.map((it, k) => `<tr><td><small>${esc(it.descricao || '')}</small></td><td style="text-align:right">${brl(+it.vTotal || 0)}</td><td><select class="ncItCat" data-k="${k}" style="max-width:220px">${opcoes(catsDo('pagar', ncMemCat(pre, it)), ncMemCat(pre, it), '= a da conta')}</select></td></tr>`).join('')}</table></div>
+    <div id="ncRat" style="font-size:13px;color:var(--soft);margin-top:4px"></div></details>` : ''}
    <div class="row" style="gap:10px;flex-wrap:wrap"><div style="flex:1"><label>Conta financeira</label><select id="ncPort">${opcoes(FIN.contas || [], pre?.conta || '', '— opcional —')}</select></div><div style="flex:1"><label>Forma de pagamento</label><select id="ncForma">${opcoes(FIN.formas || [], pre?.forma || '', '— opcional —')}</select></div></div>
    <label>Histórico</label><input id="ncH" style="width:100%" placeholder="${rec ? 'Ex.: venda balcão' : 'Ex.: compra Baccaro, aluguel, combustível'}">
    <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="ncOk">Lançar no Bling</button></div>`);
@@ -5183,6 +5189,12 @@ async function novaConta(tipo, pre) {
     if (pre.cat) $('#ncCat').value = pre.cat; const ps = (pre.parcelas || []).filter(x => x.venc && x.valor > 0);
     if (ps.length) { $('#ncN').value = ps.length; $('#ncVen').value = ps[0].venc; montar(); if (ps.length > 1) { ps.forEach((x, k) => { parc[k].venc = x.venc; parc[k].valor = Math.round(x.valor * 100) / 100; const d = document.querySelector(`.npD[data-k="${k}"]`), v = document.querySelector(`.npV[data-k="${k}"]`); if (d) d.value = x.venc; if (v) { v.value = parc[k].valor.toFixed(2); v.dispatchEvent(new Event('input')); } }); } }
     else montar(); if (pre.aviso) $('#modalBox h3').insertAdjacentHTML('afterend', `<p class="psub" style="margin-top:0">${pre.aviso}</p>`); }
+  // itens da nota: rateio do valor da conta entre as categorias (no Bling vai a categoria de maior valor; a divisão fica no app)
+  const ratNC = () => { if (!pre?.itens?.length || rec) return null; const base = $('#ncCat').value || '', por = {}; let tot = 0;
+    document.querySelectorAll('.ncItCat').forEach(sl => { const it = pre.itens[+sl.dataset.k], v = +it.vTotal || 0, c = sl.value || base || '-'; por[c] = (por[c] || 0) + v; tot += v; }); return { por, tot }; };
+  const pintaNC = () => { const el = $('#ncRat'); if (!el) return; const r = ratNC(), ks = Object.keys(r.por), v = +$('#ncV').value || 0; if (ks.length < 2 || !r.tot) { el.innerHTML = ''; return; }
+    el.innerHTML = '⚖️ Rateio: ' + ks.sort((a, b) => r.por[b] - r.por[a]).map(c => `${esc(c === '-' ? 'sem categoria' : nomeCatBling(c) || 'Categoria ' + c)} <b>${brl(v * r.por[c] / r.tot)}</b>`).join(' · ') + '<br><small>No Bling vai um lançamento só (com a categoria de maior valor); a divisão fica no app, no DRE e nos indicadores.</small>'; };
+  document.querySelectorAll('.ncItCat').forEach(sl => sl.onchange = pintaNC); if ($('#ncRat')) { $('#ncCat').addEventListener('change', pintaNC); $('#ncV').addEventListener('input', pintaNC); pintaNC(); }
   // cadastrar fornecedor/cliente sem sair daqui
   $('#ncNovoC').onclick = () => { $('#ncCad').hidden = !$('#ncCad').hidden; if (!$('#ncCad').hidden) { $('#ncCN').value = $('#ncQ').value.trim(); $('#ncCN').focus(); } };
   $('#ncCOk').onclick = async () => { const nome = $('#ncCN').value.trim(), doc = $('#ncCD').value.replace(/\D/g, ''); if (!nome) return toast('Coloque o nome'); if (doc && ![11, 14].includes(doc.length)) return toast('CPF tem 11 números e CNPJ 14');
@@ -5192,11 +5204,18 @@ async function novaConta(tipo, pre) {
   $('#ncOk').onclick = async () => { const v = +$('#ncV').value; if (!$('#ncId').value) return toast('Escolha o ' + (rec ? 'cliente' : 'fornecedor') + ' na lista ou cadastre'); if (!(v > 0)) return toast('Coloque o valor');
     const n = parc.length, ls = n > 1 ? parc : [{ venc: $('#ncVen').value, valor: v, forma: $('#ncForma').value }];
     if (n > 1 && Math.abs(ls.reduce((a, x) => a + x.valor, 0) - v) > 0.004) return toast('A soma das parcelas não bate com o total'); if (ls.some(x => !(x.valor > 0) || !x.venc)) return toast('Confira o valor e o vencimento de cada parcela');
-    const doc = $('#ncDoc').value.trim(), hist = $('#ncH').value.trim(); $('#ncOk').disabled = true; let feitas = 0;
+    const doc = $('#ncDoc').value.trim(), hist = $('#ncH').value.trim();
+    const rt = ratNC(), rtKs = rt ? Object.keys(rt.por) : [], rateado = rtKs.length > 1 && rt.tot > 0;
+    if (rateado && rt.por['-']) return toast('Escolha a categoria da conta ou de todos os itens para dividir o pagamento');
+    if (rateado) $('#ncCat').value = rtKs.sort((a, b) => rt.por[b] - rt.por[a])[0];
+    if (pre?.itens?.length && !rec) { const mc = { ...(S.base.regras.nf_cat || {}) }; let mud = false; document.querySelectorAll('.ncItCat').forEach(sl => { const k = ncChaveIt(pre, pre.itens[+sl.dataset.k]); if ((mc[k] || '') !== sl.value) { if (sl.value) mc[k] = sl.value; else delete mc[k]; mud = true; } }); if (mud) db.salvarRegra('nf_cat', mc).then(() => S.base.regras.nf_cat = mc).catch(() => { }); }
+    const criadas = []; $('#ncOk').disabled = true; let feitas = 0;
     try { for (const [k, x] of ls.entries()) {
         const corpo = { contato: { id: +$('#ncId').value }, valor: x.valor, vencimento: x.venc, competencia: $('#ncComp').value || undefined, dataEmissao: pre?.comp || hojeISO(), numeroDocumento: doc ? doc + (n > 1 ? `/${k + 1}` : '') : undefined, historico: (hist + (n > 1 ? ` (parcela ${k + 1}/${n})` : '')).trim() || undefined,
           ...($('#ncCat').value ? { categoria: { id: +$('#ncCat').value } } : {}), ...($('#ncPort').value ? { portador: { id: +$('#ncPort').value } } : {}), ...(x.forma ? { formaPagamento: { id: +x.forma } } : {}) };
-        await finEsc('POST', `/contas/${tipo}`, corpo); feitas++; }
+        const rr = await finEsc('POST', `/contas/${tipo}`, corpo); feitas++; if (rr?.data?.id) criadas.push(rr.data.id); }
+      if (rateado && criadas.length) { const fr = Object.fromEntries(rtKs.map(c => [c, Math.round(rt.por[c] / rt.tot * 1e6) / 1e6])), t = { ...(S.base.regras.fin_rateio || {}) };
+        criadas.forEach(c => t[String(c)] = { p: fr, nf: pre.nfNum || doc, forn: $('#ncQ').value || '' }); try { await db.salvarRegra('fin_rateio', t); S.base.regras.fin_rateio = t; } catch (e) { toast('Conta lançada, mas o rateio não foi guardado: ' + e.message); } }
       if (pre?.chave) { const t = { ...(S.base.regras.nf_contas || {}), [pre.chave]: { em: new Date().toISOString(), valor: v, doc } }; S.base.regras.nf_contas = t; await db.salvarRegra('nf_contas', t).catch(() => { }); }
       fecharModal(); toast(n > 1 ? `${n} parcelas a ${tipo} (${brl(v)}) lançadas no Bling` : `Conta a ${tipo} de ${brl(v)} lançada no Bling`); telaContas(tipo); }
     catch (e) { $('#ncOk').disabled = false; toast((feitas ? `${feitas} de ${ls.length} parcelas lançadas; ` : '') + 'o Bling recusou: ' + e.message.slice(0, 160)); } };
@@ -7292,7 +7311,7 @@ function importarNotaConta() {
     const cats = catsDo('pagar'), cat = cats.find(c => /insumo|mat[eé]ria|compra|mercadoria/i.test(c.descricao || c.nome || ''))?.id || '';
     const dups = (nota.dups || []).length ? nota.dups : [{ venc: nota.fonte === 'xml' ? (nota.data || hojeISO()) : hojeISO(), valor: total }];
     const pgN = pagtoDaNota(nota, forn?.id);
-    novaConta('pagar', { contato: forn, valor: total, parcelas: dups, forma: pgN.forma, conta: pgN.conta, doc: nota.numero ? 'NF ' + nota.numero : '', comp: nota.data || hojeISO(), hist: `NF ${nota.numero || ''} · ${nota.emitente?.nome || ''}`.trim(), cat, chave: nota.chave || (nota.emitente?.cnpj || '') + '|' + (nota.numero || ''),
+    novaConta('pagar', { itens: nota.itens || [], docForn: String(nota.emitente?.cnpj || '').replace(/\D/g, ''), nfNum: nota.numero || '', contato: forn, valor: total, parcelas: dups, forma: pgN.forma, conta: pgN.conta, doc: nota.numero ? 'NF ' + nota.numero : '', comp: nota.data || hojeISO(), hist: `NF ${nota.numero || ''} · ${nota.emitente?.nome || ''}`.trim(), cat, chave: nota.chave || (nota.emitente?.cnpj || '') + '|' + (nota.numero || ''),
       aviso: `📄 Nota ${esc(String(nota.numero || ''))} de ${esc(nota.emitente?.nome || '')} · ${nota.data ? dstr(nota.data + 'T12:00') : ''} · ${brl(total)}${(nota.dups || []).length ? ` · ${nota.dups.length} parcela(s) da nota` : ' · a nota não traz parcelas: confira o vencimento'}${forn ? '' : ' · <b style="color:var(--t-bad)">fornecedor não cadastrado: escolha ou cadastre</b>'}` }); };
   const porLink = async link => { msg('Buscando a nota na Sefaz…'); try { const r = await db.bling('nfce', { url: link }); if (r?.erro) throw new Error(r.erro); await usar(r); } catch (e) { msg('Não deu para ler pela Sefaz: ' + esc(e.message) + '. Tente de novo, ou use o XML.', true); } };
   $('#inXml').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { await usar(lerXmlNfe(await f.text())); } catch (er) { msg(esc(er.message), true); } };
