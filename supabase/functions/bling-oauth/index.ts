@@ -775,7 +775,9 @@ async function resolverLinkMaps(url: string) {
   const de = (s: string) => s.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || s.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || s.match(/[?&](?:q|query|ll|center)=(-?\d+\.\d+)(?:,|%2C)\s*(-?\d+\.\d+)/i);
   let m = de(u) || de(decodeURIComponent(u)); if (!m && corpo) m = corpo.match(/center=(-?\d+\.\d+)%2C(-?\d+\.\d+)/) || corpo.match(/\[null,null,(-?\d+\.\d{4,}),(-?\d+\.\d{4,})\]/) || de(corpo);
   const nm = decodeURIComponent((u.match(/\/place\/([^\/@?]+)/) || [])[1] || '').replace(/\+/g, ' ');
-  return { url: u, ...(m ? { lat: +m[1], lng: +m[2] } : {}), nome: nm || null };
+  // endereço do lugar, quando a página traz no padrão do Google ("R. X, 123 - Bairro, Cidade - UF, 00000-000")
+  const em = (corpo || '').replace(/\\u0026/g, '&').match(/([A-ZÀ-Ú][^"\\<>\[\]]{2,80}?,\s*\d+[^"\\<>\[\]]{0,80}?-\s*[A-Z]{2},\s*\d{5}-\d{3})/);
+  return { url: u, ...(m ? { lat: +m[1], lng: +m[2] } : {}), nome: nm || null, endereco: em ? em[1] : null };
 }
 
 // NFC-e (cupom de supermercado): lê a consulta pública da Sefaz pelo link do QR code (portal SVRS, usado pelo RS) e devolve os itens

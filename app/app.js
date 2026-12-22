@@ -979,6 +979,13 @@ function lerEndGoogle(t) {
   if (m) return { rua: exp(m[1]), num: 'S/N', bairro: m[2].trim(), cidade: m[3].trim(), uf: m[4].toUpperCase(), cep };
   return null;
 }
+// endereço no padrão do Google dentro de um texto ou link ("Nome, R. X, 123 - Bairro, Cidade - UF, CEP"): tira o nome da frente
+function endDeTexto(t) {
+  let s = String(t || '').replace(/\+/g, ' '); try { s = decodeURIComponent(s); } catch (e) { }
+  const seg = s.match(/\/place\/([^\/@?]+)/); if (seg) s = seg[1];
+  for (let k = 0; k < 4 && s; k++) { const a = lerEndGoogle(s); if (a && a.num && a.num !== 'S/N' && /\d/.test(a.num)) { if (a.rua.includes(',')) a.rua = a.rua.split(',').pop().trim().replace(/^R\.\s*/i, 'Rua ').replace(/^Av\.\s*/i, 'Avenida '); return a; }
+    const i = s.indexOf(','); if (i < 0) break; s = s.slice(i + 1).trim(); }
+  return null; }
 function abrirCadastro(loc, etapaIni) {
   let pos = loc; if (etapaIni !== undefined) S.cadEtapa = etapaIni; const et0 = ETAPAS_CAD.includes(S.cadEtapa) ? S.cadEtapa : 'mapeado';
   modal(`<h3>${et0 === 'mapeado' ? 'Novo ponto de venda' : 'Novo negócio'}</h3>
@@ -4325,7 +4332,7 @@ async function telaPerfil() {
     ${(() => { const sp = separarRua(p); return `<div class="row"><div style="flex:3"><label>Rua</label><input id="eEnd" value="${esc(sp.rua)}" placeholder="Av. Benjamin Constant"></div><div style="flex:1"><label>Número</label><input id="eNum" value="${esc(sp.num)}" inputmode="numeric"></div></div>
     <div class="row"><div style="flex:2"><label>Bairro</label><input id="eBai" value="${esc(p.bairro || '')}"></div><div style="flex:2"><label>Cidade</label><input id="eCid" value="${esc(p.cidade || '')}"></div><div style="flex:.8"><label>UF</label><input id="eUf" value="${esc(p.uf || (p.cidade ? 'RS' : ''))}" maxlength="2" style="text-transform:uppercase"></div><div style="flex:1.4"><label>CEP</label><input id="eCep" value="${esc(p.cep || '')}" inputmode="numeric" placeholder="00000-000"></div></div>
     <small id="eEndTxt" style="color:var(--mute)"></small>`; })()}
-    <label>Link do Google Maps <small style="color:var(--mute);font-weight:400">(opcional: cole o link do lugar e o pino vai para lá)</small></label><input id="eLink" value="${esc(/^https?:/.test(p.link_maps || '') ? p.link_maps : '')}" placeholder="https://www.google.com/maps/place/…"><div class="linkmsg" id="eLinkMsg"></div>
+    <label>Link ou endereço do Google Maps <small style="color:var(--mute);font-weight:400">(cole o link do lugar e o pino vai para lá, ou o endereço copiado do Google)</small></label><input id="eLink" value="${esc(/^https?:/.test(p.link_maps || '') ? p.link_maps : '')}" placeholder="https://www.google.com/maps/place/…"><div class="linkmsg" id="eLinkMsg"></div>
     <div class="row"><div style="flex:1"><label>Classe</label><select id="eCla"><option value="">—</option>${['A', 'B', 'C', 'D'].map(x => `<option ${x === p.classe ? 'selected' : ''}>${x}</option>`).join('')}</select></div><div style="flex:1"><label>Potencial</label>${campoPot('ePot', p.potencial)}</div></div>
     <label>Expositor</label><select id="eExp"><option value="">— sem expositor —</option>${S.base.expositores.map(x => `<option value="${x.id}" ${x.id === p.expositor_id ? 'selected' : ''}>${esc(x.nome)} · ${x.capacidade} un.</option>`).join('')}</select>
     <label class="chkbox" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="eCF" style="width:auto" ${p.consumidor_final ? 'checked' : ''}> Consumidor final <small style="color:var(--mute)">(não gera reposição automática; dá para pôr na rota à mão)</small></label>
@@ -4344,11 +4351,17 @@ async function telaPerfil() {
     const lerLink = u => { const m = u.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || u.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || u.match(/[?&](?:q|query|ll)=(-?\d+\.\d+),\s*(-?\d+\.\d+)/); return m ? { lat: +m[1], lng: +m[2] } : null; };
     const msgLink = (t, okk) => { const m = $('#eLinkMsg'); m.style.display = t ? 'block' : 'none'; m.style.background = okk ? 'var(--bg-ok)' : 'var(--bg-warn)'; m.style.color = okk ? '#1F5A37' : '#7A4A16'; m.innerHTML = t; };
     $('#eLink').oninput = async () => { const u = $('#eLink').value.trim(); if (!u || u === p.link_maps) return msgLink('');
+      // colou o endereço do Google (texto), não o link: preenche rua, número, bairro, cidade, UF e CEP
+      if (!/^https?:\/\//i.test(u)) { const a = endDeTexto(u); if (a) { pore({ ...a, cep: a.cep ? a.cep.slice(0, 5) + '-' + a.cep.slice(5) : '' }); $('#eLink').value = ''; return msgLink('📍 Endereço preenchido a partir do texto colado. Para mudar o pino, cole o <b>link</b> do lugar.', true); } }
+      let endL = endDeTexto(u);
       let g = lerLink(u);
-      if (!g && /maps\.app\.goo\.gl|goo\.gl\/maps|g\.co\/kgs/.test(u)) { msgLink('Link do celular: abrindo no Google Maps…', true); try { const r = await db.bling('resolver_link', { url: u.match(/https?:\/\/\S+/)?.[0] || u }); if (r?.lat != null) g = { lat: +r.lat, lng: +r.lng }; } catch (e) { } } if (!g) return msgLink('Não achei a localização nesse link. Copie o link da página do lugar no Google Maps.', false);
+      if (!g && /maps\.app\.goo\.gl|goo\.gl\/maps|g\.co\/kgs/.test(u)) { msgLink('Link do celular: abrindo no Google Maps…', true); try { const r = await db.bling('resolver_link', { url: u.match(/https?:\/\/\S+/)?.[0] || u }); if (r?.lat != null) g = { lat: +r.lat, lng: +r.lng }; endL = endL || endDeTexto(r?.endereco || '') || endDeTexto(r?.url || ''); } catch (e) { } } if (!g) return msgLink('Não achei a localização nesse link. Copie o link da página do lugar no Google Maps.', false);
       msgLink(`Localização do link: ${g.lat.toFixed(5)}, ${g.lng.toFixed(5)} · buscando o endereço…`, true);
       // o mapa aberto (OpenStreetMap) às vezes pega o vizinho: bairro, cidade e UF entram sozinhos; rua, número e CEP ficam como sugestão para você confirmar
-      const r = await enderecoDoPonto(g.lat, g.lng); if (r) pore({ bairro: r.bairro, cidade: r.cidade, uf: r.uf });
+      // o link é de um endereço (ou a página tem o endereço): preenche tudo, inclusive o número
+      if (!endL) { try { const rl = await db.bling('resolver_link', { url: u.match(/https?:\/\/\S+/)?.[0] || u }); endL = endDeTexto(rl?.endereco || '') || endDeTexto(rl?.url || ''); } catch (e) { } }
+      if (endL) { pore({ ...endL, cep: endL.cep ? endL.cep.slice(0, 5) + '-' + endL.cep.slice(5) : '' }); return msgLink(`📍 O pino vai para o lugar do link e o endereço veio do Google: <b>${esc(linhaEndereco({ ...endL, cep: endL.cep }))}</b>`, true); }
+      const r = await enderecoDoPonto(g.lat, g.lng); if (r) pore({ bairro: r.bairro, cidade: r.cidade, uf: r.uf, ...(r.num ? { rua: r.rua, num: r.num } : {}) });
       const sug = r && (r.rua || r.cep) ? linhaEndereco(r) : '';
       msgLink(`📍 O pino vai para o lugar do link.${sug ? `<br><small>Endereço que o mapa achou nesse ponto: <b>${esc(sug)}</b> · <a href="#" id="eUsaSug">usar</a></small>` : ''}<br><small>Para o endereço exato: digite o <b>CEP</b> (preenche a rua) e o número, ou use <b>Buscar</b> no CNPJ.</small>`, true);
       if ($('#eUsaSug')) $('#eUsaSug').onclick = e => { e.preventDefault(); pore(r); }; };
