@@ -376,7 +376,7 @@ export async function enviarFotoNota(caminho, blob) { const { error } = await sb
 export async function linkFotoNota(caminho) { const { data, error } = await sb.storage.from('notas').createSignedUrl(caminho, 3600); if (error) throw error; return data.signedUrl; }
 
 // pedido do app pelo número do Bling (para mostrar o negócio na conta a receber)
-export async function pedidoPorNumeroBling(num) { const { data } = await sb.from('pedidos').select('id, numero, pdv_id, bling_pedido_id').eq('bling_pedido_id', String(num)).limit(1); return data?.[0] || null; }
+export async function pedidoPorNumeroBling(num) { const { data } = await sb.from('pedidos').select('id, numero, pdv_id, bling_pedido_id, criado_por').eq('bling_pedido_id', String(num)).limit(1); return data?.[0] || null; }
 
 /* ---------- acessos e time (SQL 038) ---------- */
 export async function perfisTime() { return ok(await sb.from('perfis').select('*').order('nome')); }

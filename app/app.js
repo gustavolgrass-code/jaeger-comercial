@@ -2057,6 +2057,8 @@ function telaAbertura() {
   <div id="oConsInfo" class="esteira" hidden style="margin-top:8px"><b>Abertura em consignado.</b> Nada é cobrado nem vai para o Bling agora. O cliente entra no funil em <b>Consignado</b> e na rota; na próxima visita você conta o que sobrou, cobra só o vendido (aí sim vira pedido no Bling) e ele passa a ser cliente normal. <b id="oConsV"></b></div>`}
   <div id="oPagWrap"><h3 style="margin:16px 0 6px">Pagamento</h3><div class="row" style="flex-wrap:wrap;gap:14px;align-items:flex-end"><div class="pay" style="margin:0">${FORMAS.map((c, i) => `<label><input type="radio" name="oc" value="${c}" ${i === 0 ? 'checked' : ''}> ${c}</label>`).join('')}</div>
    <label class="chkcomp" style="margin:0"><input type="checkbox" id="oPago"> <b>Pago</b>, já recebi (dá baixa no Bling)</label><select id="oPagoC" hidden title="Conta onde o pagamento caiu" style="width:auto;max-width:190px"></select>
+   <div id="oPgDBox" hidden><label class="lb">Data do pagamento</label><input id="oPgD" type="date" value="${hojeISO()}" max="${hojeISO()}"></div>
+   <div><label class="lb">Data da venda</label><input id="oDtV" type="date" value="${hojeISO()}" max="${hojeISO()}" title="Data de abertura do pedido (mude se a venda foi feita antes)"></div>
    <label class="chkcomp" style="margin:0"><input type="checkbox" id="oNf" ${p && nfCliente(p.id) ? 'checked' : ''}> 🧾 <b>Pediu NF</b></label>
    <div id="oVencBox"><label class="lb">Vencimento</label><div class="row" style="gap:6px;flex-wrap:nowrap"><input id="oVenc" type="date" value="${vencPadrao(FORMAS[0])}">${atalhoPrazo('oprz')}</div></div>
    <div id="oNBol"><label class="lb">Boletos</label><div class="nbol">${[1, 2, 3, 4].map(n => `<button type="button" data-nbol="${n}" class="${n === 1 ? 'on' : ''}">${n}×</button>`).join('')}</div></div></div>
@@ -2155,7 +2157,8 @@ function telaAbertura() {
     $('#oEnt').checked = false; $('#oEntBox').hidden = true; calc();
     $('#main .panel').insertAdjacentHTML('afterbegin', `<div class="esteira" style="margin:0 0 12px"><b>📦 Venda para entrega${encV.data ? ' em ' + dstr(encV.data + 'T12:00') : ''}${entregaTxt(encV) ? ' · ' + esc(entregaTxt(encV)) : ''}</b><p style="margin:4px 0 0">Itens e pagamento já preenchidos. Confira e toque em <b>Lançar venda</b>. <a href="#" id="encVDesc">descartar a entrega</a></p></div>`);
     $('#encVDesc').onclick = async e => { e.preventDefault(); await apagarEncomenda(p.id); toast('Entrega descartada'); telaAbertura(); }; }
-  const cpO = $('#oPago') ? ligarContaPago($('#oPago'), $('#oPagoC'), cond) : null; document.querySelectorAll('input[name=oc]').forEach(x => x.addEventListener('change', () => cpO?.forma()));
+  const cpO = $('#oPago') ? ligarContaPago($('#oPago'), $('#oPagoC'), cond) : null;
+  if ($('#oPago')) $('#oPago').addEventListener('change', () => { $('#oPgDBox').hidden = !$('#oPago').checked; }); document.querySelectorAll('input[name=oc]').forEach(x => x.addEventListener('change', () => cpO?.forma()));
   const entO = ligarEntrega('o', on => { $('#oSave').textContent = on ? '📦 Salvar para entrega' : 'Lançar venda'; });
   atualizaPix();
   // cadastro incompleto só é cobrado na hora de lançar a venda (popup no Salvar), não ao abrir a tela
@@ -2174,7 +2177,9 @@ function telaAbertura() {
     if (!(await checarPrecoMin(itens.map(i => ({ pid: i.produto_id, preco: i.preco_unit, q: i.quantidade })), p?.id))) return;
     if (!(await checarLimites({ cons: $('#oCons')?.checked ? itens.reduce((a, i) => a + i.quantidade, 0) : 0 }))) return;
     const novosPrecos = {}; document.querySelectorAll('.opr').forEach(i => { if (Math.abs((+i.value || 0) - +i.dataset.tab) > 0.001) novosPrecos[i.dataset.p] = +(+i.value).toFixed(2); });
-    const hoje = new Date(), venc = div ? parc.map(x => x.vencimento).filter(Boolean).sort().pop() || null : ($('#oVenc').value || null), mandar = $('#oBling').checked, guardar = $('#oPadrao').checked;
+    const dtV = $('#oDtV')?.value && $('#oDtV').value < hojeISO() ? $('#oDtV').value : null, dtCri = dtV ? { criado_em: dtV + 'T12:00:00-03:00' } : {};
+    const dataPg = $('#oPago')?.checked && $('#oPgD')?.value && $('#oPgD').value < hojeISO() ? $('#oPgD').value : null;
+    const hoje = dtV ? new Date(dtV + 'T12:00') : new Date(), venc = div ? parc.map(x => x.vencimento).filter(Boolean).sort().pop() || null : ($('#oVenc').value || null), mandar = $('#oBling').checked, guardar = $('#oPadrao').checked;
     // abertura em consignado: registra o que foi deixado (contagem), sem pedido, sem cobrança e sem Bling
     if ($('#oCons')?.checked) { const dx = itens.filter(i => i.quantidade); if (!dx.length) return toast('Coloque o que vai ficar no expositor');
       $('#oSave').disabled = true;
@@ -2193,17 +2198,17 @@ function telaAbertura() {
       const q = {}, precos = {}; itens.forEach(i => { if (i.quantidade) q[i.produto_id] = i.quantidade; precos[i.produto_id] = i.preco_unit; });
       $('#oSave').disabled = true;
       let adiant = encVenda(p.id)?.adiant || null;
-      if ($('#oPago')?.checked && !adiant) { try { adiant = await lancarAdiantamento(p, t.tot, cpO?.valor(), e.data); } catch (er) { toast('Adiantamento não lançado em Caixas e bancos: ' + msgBling(er)); } }
+      if ($('#oPago')?.checked && !adiant) { try { adiant = await lancarAdiantamento(p, t.tot, cpO?.valor(), e.data, dataPg); } catch (er) { toast('Adiantamento não lançado em Caixas e bancos: ' + msgBling(er)); } }
       try { await salvarEncomenda(p.id, { tipo: 'venda', adiant, q, precos, pago: $('#oPago')?.checked, pediuNf: $('#oNf')?.checked, obsV: $('#oObs')?.value || '', forma: div ? f1 : c, vencimento: venc, exp: $('#oExp').value ? +$('#oExp').value : null, min: +$('#oMin').value || null, ...e });
         toast(`📦 Venda para entrega salva para ${dstr(e.data + 'T12:00')}: entra na rota desse dia${adiant ? ' · pagamento já lançado em Caixas e bancos' : ''}`); S.abPdv = null; const volta = S.vendaVolta; S.vendaVolta = null;
         if (volta?.aba === 'perfil') abrirPerfil(p.id); else if (volta?.aba === 'mapa') { S.sel = p.id; irPara('mapa'); } else if (volta?.aba === 'rota') irPara('rota'); else telaAbertura(); } catch (er) { erro(er); $('#oSave').disabled = false; } return; }
     $('#oSave').disabled = true;
     try {
       const reg = jaCliente
-        ? await db.registrarVenda({ pdvId: p.id, usuarioId: S.eu.id, pedido: { tipo: 'reposicao', condicao: c, unidades: t.un, valor: t.tot, pago_na_hora: c === 'Dinheiro', vencimento: venc, ...pagExtra }, itens, patch: div ? null : { condicao: c } })
+        ? await db.registrarVenda({ pdvId: p.id, usuarioId: S.eu.id, pedido: { tipo: 'reposicao', condicao: c, unidades: t.un, valor: t.tot, pago_na_hora: c === 'Dinheiro', vencimento: venc, ...pagExtra, ...dtCri }, itens, patch: div ? null : { condicao: c } })
         : await db.registrarAbertura({ pdvId: p.id, usuarioId: S.eu.id, observacao: $('#oObs').value || null,
         contagens: itens.filter(i => i.quantidade).map(i => ({ produto_id: i.produto_id, deixado_anterior: 0, encontrado: 0, troca: 0, reposto: i.quantidade })),
-        pedido: { tipo: 'abertura', condicao: c, unidades: t.un, valor: t.tot, pago_na_hora: c === 'Dinheiro', vencimento: venc, ...pagExtra },
+        pedido: { tipo: 'abertura', condicao: c, unidades: t.un, valor: t.tot, pago_na_hora: c === 'Dinheiro', vencimento: venc, ...pagExtra, ...dtCri },
         itens,
         patch: { etapa: 'avaliacao', avaliacao_inicio: hoje.toISOString().slice(0, 10), expositor_id: $('#oExp').value ? +$('#oExp').value : null, condicao: div ? f1 : c, pedido_minimo: +$('#oMin').value || 150, cadencia_dias: $('#oCad').value ? +$('#oCad').value : null } });
       if (!jaCliente && $('#oExp').value) registrarExpositor(p.id, +$('#oExp').value, 'primeira venda');
@@ -2213,7 +2218,7 @@ function telaAbertura() {
       if (guardar && JSON.stringify(novosPrecos) !== JSON.stringify(S.precosCli || {})) { try { await db.salvarPrecos(p.id, novosPrecos); } catch (e) { toast('Venda salva, mas os preços do cliente não foram guardados: rode o SQL 015'); } }
       setNfCliente(p.id, $('#oNf')?.checked);
       if ($('#oNf')?.checked && reg?.pedido?.id) await salvarPedFin(reg.pedido.id, { pediu_nf: true });
-      if (mandar && reg?.pedido?.id) await enviarAoBling(reg.pedido.id, p.nome, $('#oPago')?.checked, true, adiantV?.conta || cpO?.valor()); S.abPdv = null;
+      if (mandar && reg?.pedido?.id) await enviarAoBling(reg.pedido.id, p.nome, $('#oPago')?.checked, true, adiantV?.conta || cpO?.valor(), adiantV?.data || dataPg); S.abPdv = null;
       if (adiantV) { if (mandar && $('#oPago')?.checked) { fecharAdiantamento(adiantV, reg?.pedido?.id); } else toast('⚠️ Esta entrega tinha adiantamento lançado em Caixas e bancos: confira se não ficou em dobro.'); }
       const volta = S.vendaVolta; S.vendaVolta = null;
       if (S.prosp) { PZ.visHoje[p.id] = 'fechou'; PZ.aberto = null; irPara('mapa'); }
@@ -3315,7 +3320,13 @@ function calcularRota() {
   // quem já está na rota do outro no mesmo dia não entra sozinho nesta
   const doOutro = new Set((RT.outras || []).flatMap(r => [...(r.paradas || []).map(s => s.id), ...(r.incluir || [])]));
   const encs = S.base.regras.encomendas || {};
-  const entra = x => { if (tira.has(x.p.id)) return false; if (incl.has(x.p.id)) return true; if (doOutro.has(x.p.id)) return false; if (encDoDia(encs[x.p.id], R.data)) return true; if (R.tipo === 'prospeccao') return false;
+  // quem já fez reposição neste ciclo (antes do dia da rota) começa um ciclo novo: sai da rota, mesmo se estava incluído ou na ordem salva
+  if (RT.ultRepDe !== RT.raw) { RT.ultRepDe = RT.raw; RT.ultRep = {}; const encPed = new Set(Object.values(encs).map(e => e.pedido_id).filter(Boolean)), poe = (id, em) => { const d = isoDe(new Date(em)); if (!RT.ultRep[id] || d > RT.ultRep[id]) RT.ultRep[id] = d; };
+    (RT.raw?.pedidos || []).forEach(o => { if (!encPed.has(o.id)) poe(o.pdv_id, o.criado_em); }); (RT.raw?.contagens || []).forEach(c => c.visitas && poe(c.visitas.pdv_id, c.visitas.em)); }
+  const jaRepos = id => { if (encDoDia(encs[id], R.data)) return false; const u = RT.ultRep?.[id]; if (!u || u >= R.data) return false; const p = S.pdvs.find(q => q.id === id); if (!p || PROSP_ETAPAS.includes(p.etapa)) return false;
+    return (new Date(R.data + 'T12:00') - new Date(u + 'T12:00')) / DIA < Math.max(3, Math.round((+p.cadencia_dias || 7) * 0.6)); };
+  RT.jaRepos = jaRepos;
+  const entra = x => { if (tira.has(x.p.id) || jaRepos(x.p.id)) return false; if (incl.has(x.p.id)) return true; if (doOutro.has(x.p.id)) return false; if (encDoDia(encs[x.p.id], R.data)) return true; if (R.tipo === 'prospeccao') return false;
     if (!atendeHoje(x.p)) return false; if (ehCanoas(x.p) && !moises && x.urg !== 'ruptura') return false; const m = motivoRota(x.p, x, R.data); x.motivo = m.motivo; x.espera = m.espera; x.encaixavel = m.encaixavel; return m.entra; };
   const reps = fila.filter(entra).map(x => ({ id: x.p.id, tipo: 'rep', p: x.p, urg: x.urg, jan: jan(x.p), temJan: !!x.p.janela_periodo, serv: c.tempo_rep, livre: incl.has(x.p.id), motivo: incl.has(x.p.id) ? '' : x.motivo }));
   // encaixe oportunista: quem ainda pode esperar o dia da região, mas está pertinho de uma parada de hoje
@@ -3329,7 +3340,7 @@ function calcularRota() {
     prosps = perto.sort((a, b) => (b.potencial || 0) - (a.potencial || 0)).slice(0, 25).map(p => ({ id: p.id, tipo: 'prosp', p, urg: 'espera', jan: jan(p), serv: c.tempo_prosp, livre: incl.has(p.id) }));
   }
   // clientes colocados à mão na rota (qualquer um, mesmo sem urgência ou consumidor final)
-  [...R.incluir, ...Object.keys(encs).filter(id => !doOutro.has(id) && encDoDia(encs[id], R.data) && noMapa(S.pdvs.find(q => q.id === id) || {}))].forEach(id => { if (tira.has(id) || reps.some(x => x.id === id) || prosps.some(x => x.id === id)) return; const p = S.pdvs.find(q => q.id === id); if (!p || !p.lat) return;
+  [...R.incluir, ...Object.keys(encs).filter(id => !doOutro.has(id) && encDoDia(encs[id], R.data) && noMapa(S.pdvs.find(q => q.id === id) || {}))].forEach(id => { if (tira.has(id) || jaRepos(id) || reps.some(x => x.id === id) || prosps.some(x => x.id === id)) return; const p = S.pdvs.find(q => q.id === id); if (!p || !p.lat) return;
     const pr = PROSP_ETAPAS.includes(p.etapa) && !encs[id]; (pr ? prosps : reps).push({ id, tipo: pr ? 'prosp' : 'rep', p, urg: RT.prev[id]?.urg || 'espera', jan: jan(p), temJan: !!p.janela_periodo, serv: pr ? c.tempo_prosp : c.tempo_rep, livre: true }); });
   // entregas marcadas para hoje: prioridade (não saem da rota) e no período combinado
   reps.forEach(x => { const e = encs[x.id]; if (!encDoDia(e, R.data)) return; x.urg = 'ruptura'; x.livre = true; x.enc = e; if (e.periodo && e.periodo !== 'dia_todo' && JANELAS[e.periodo]) { x.jan = [JANELAS[e.periodo]]; x.temJan = true; } });
@@ -3343,7 +3354,7 @@ function calcularRota() {
   RT.visitas.filter(v => feitos.has(v.pdv_id)).forEach(v => { if (fixos.some(f => f.id === v.pdv_id)) return; const p = S.pdvs.find(q => q.id === v.pdv_id); if (!p || !p.lat) return;
     const s = { id: p.id, tipo: v.tipo === 'reposicao' ? 'rep' : 'prosp', p, urg: RT.prev[p.id]?.urg || 'espera', jan: jan(p), serv: v.tipo === 'reposicao' ? c.tempo_rep : c.tempo_prosp }; if (doTipo(s)) fixos.push(s); });
   // paradas que já estavam na rota salva continuam nela, mesmo que tenham deixado de ser urgentes
-  ordemSalva.filter(s => !feito(s) && !tira.has(s.id) && doTipo(s) && (incl.has(s.id) || !doOutro.has(s.id))).forEach(s => { if (s.tipo === 'rep' && !reps.some(x => x.id === s.id)) reps.push(s); if (s.tipo === 'prosp' && !prosps.some(x => x.id === s.id)) prosps.push(s); });
+  ordemSalva.filter(s => !feito(s) && !tira.has(s.id) && !jaRepos(s.id) && doTipo(s) && (incl.has(s.id) || !doOutro.has(s.id))).forEach(s => { if (s.tipo === 'rep' && !reps.some(x => x.id === s.id)) reps.push(s); if (s.tipo === 'prosp' && !prosps.some(x => x.id === s.id)) prosps.push(s); });
   [...reps, ...prosps].filter(s => feitos.has(s.id) && !fixos.some(f => f.id === s.id)).forEach(s => fixos.push(s));
   const ehHoje = R.data === hoje(), agoraMin = new Date().getHours() * 60 + new Date().getMinutes();
   const emAndamento = fixos.length && ehHoje && agoraMin > ini && agoraMin < fim; // fora do horário (ex.: testando à noite) a rota parte da casa
@@ -3757,10 +3768,10 @@ const encDoDia = (e, d) => !!e && (!e.data || e.data <= d);
 async function salvarEncomenda(pdvId, obj) { const todas = { ...(S.base.regras.encomendas || {}), [pdvId]: { ...obj, em: new Date().toISOString(), por: S.eu.nome || '' } }; await db.salvarRegra('encomendas', todas); S.base.regras.encomendas = todas; }
 // encomenda paga antes da entrega: o dinheiro entra já em Caixas e bancos (adiantamento); na entrega, a baixa do pedido
 // faz o lançamento definitivo e o adiantamento é apagado, para não contar duas vezes
-async function lancarAdiantamento(p, valor, conta, dataEnt) {
-  if (!conta || !(valor > 0)) return null; const hoje = hojeISO();
+async function lancarAdiantamento(p, valor, conta, dataEnt, dataPg) {
+  if (!conta || !(valor > 0)) return null; const hoje = dataPg && dataPg <= hojeISO() ? dataPg : hojeISO();
   const cat = (FIN.cats || []).find(c => /venda/i.test(c.descricao || '') && [2, 4].includes(+c.tipo))?.id || 14749581471;
-  const r = await finEsc('POST', '/caixas', { data: hoje, competencia: hoje, valor: Math.round(valor * 100) / 100, debCred: 'C', idContaContabil: +conta, contaFinanceira: { id: +conta }, categoria: { id: +cat }, observacoes: `Adiantamento · encomenda de ${p.nome}${dataEnt ? ' · entrega ' + dstr(dataEnt + 'T12:00') : ''} (o app apaga este lançamento quando a entrega for baixada)` });
+  const r = await finEsc('POST', '/caixas', { data: hoje, competencia: hoje, valor: Math.round(valor * 100) / 100, debCred: 'C', idContaContabil: +conta, contaFinanceira: { id: +conta }, categoria: { id: +cat }, observacoes: `Adiantamento · encomenda de ${p.nome}${dataEnt ? ' · entrega ' + dstr(dataEnt + 'T12:00') : ''} (na entrega o app troca por a baixa do pedido, com esta mesma data)` });
   FIN.saldos = null; return { caixaId: r?.data?.id || r?.id || null, conta: +conta, valor, data: hoje };
 }
 async function fecharAdiantamento(adiant, pedidoId) {
@@ -3800,8 +3811,9 @@ async function telaReposicao() {
   let l = '';
   S.base.produtos.forEach(pr => { if (pr.linha !== l) { l = pr.linha; h += `<div class="lingrp">${esc(l)}</div>`; }
     const a = ant[pr.id] ?? 0, rc = reC[pr.id];
-    h += `<div class="lin" data-p="${pr.id}" data-ant="${a}" data-alvo="${alvo(ex.id, pr.id)}" data-pre="${preco(pr)}">
-     <div class="sab"><b>${esc(pr.sabor)}</b><small>deixado: ${a}${precos[pr.id] != null ? ` · ${brl(preco(pr))}` : ''}</small></div>
+    const pu = encL[pr.id]?.pre ?? preco(pr);
+    h += `<div class="lin" data-p="${pr.id}" data-ant="${a}" data-alvo="${alvo(ex.id, pr.id)}" data-pre="${pu}">
+     <div class="sab"><b>${esc(pr.sabor)}</b><small>deixado: ${a}</small><label class="rpreL" title="Preço unitário (dá para mudar só nesta reposição)">R$ <input class="rpre" type="number" step="0.01" min="0" inputmode="decimal" value="${(+pu).toFixed(2)}"></label></div>
      <div class="cel"><small>Encontrado</small>${stepper('enc', rc ? rc.encontrado : encL[pr.id]?.enc != null ? encL[pr.id].enc : a)}</div>
      <div class="cel"><small>Troca</small>${stepper('trc', rc ? rc.troca : encL[pr.id]?.trc || 0, true)}</div>
      <div class="cel"><small>Repor</small>${stepper('rep', rc ? Math.max(0, rc.reposto - rc.troca - (reB[pr.id] || 0)) : encL[pr.id] ? encL[pr.id].rep || 0 : 0, false, rc || enc || rasc ? 'data-mexeu="1"' : '')}</div>
@@ -3837,7 +3849,10 @@ async function telaReposicao() {
     if (cons) { val = vc; $('#tCons').textContent = brl(vc); }
     valItens = val; $('#tUn').textContent = un + ' un.'; $('#tSo').textContent = so + ' un.'; $('#tTr').textContent = tr; $('#tBon').textContent = bo + ' un.';
     const fr = pag ? pag.ler().frete : { v: 0 }; $('#tVal').textContent = brl(val + (fr.cobrado ? fr.v : 0)); pag?.resto(); return { un, so, tr, val, bo }; };
-  $('#ct').addEventListener('input', e => { if (e.target.classList.contains('rep')) e.target.dataset.mexeu = 1; calc(); });
+  $('#ct').addEventListener('input', e => { if (e.target.classList.contains('rep')) e.target.dataset.mexeu = 1;
+    // preço editado na linha: vira a base do desconto (se houver) e o preço cobrado
+    if (e.target.classList.contains('rpre')) { const r = e.target.closest('.lin'), v = Math.max(0, +e.target.value || 0); r.dataset.pre0 = v; if ($('#rDescV')?.value) { aplicandoDescR = true; aplicaDescR(); aplicandoDescR = false; } else r.dataset.pre = v; }
+    calc(); });
   $('#ct').addEventListener('click', e => { const a = e.target.closest('[data-sug]'); if (!a) return; e.preventDefault(); const i = a.closest('.lin').querySelector('.rep'); i.value = a.dataset.sug; i.dataset.mexeu = 1; calc(); });
   ligarSteppers($('#ct')); calc();
   document.querySelectorAll('[data-kit]').forEach(b => b.onclick = () => { const i = +b.dataset.kit, k = KITS[i];
@@ -3873,7 +3888,7 @@ async function telaReposicao() {
   // salvar edição: guarda o que está na tela sem fechar a reposição (na entrega agendada, atualiza a entrega e o pedido já criado)
   if ($('#rascDesc')) $('#rascDesc').onclick = async e => { e.preventDefault(); const t = { ...(S.base.regras.rascunhos_rep || {}) }; delete t[p.id]; await db.salvarRegra('rascunhos_rep', t).catch(() => { }); S.base.regras.rascunhos_rep = t; telaReposicao(); };
   $('#bSalvarEd').onclick = async () => {
-    const g = pag.ler(), ln = {}, b = $('#bSalvarEd'); linhas().forEach(r => { const v = c => r.querySelector('.' + c).value, en = v('enc'); ln[r.dataset.p] = { rep: +v('rep') || 0, bon: +v('bon') || 0, trc: +v('trc') || 0, enc: en === '' ? null : +en }; });
+    const g = pag.ler(), ln = {}, b = $('#bSalvarEd'); linhas().forEach(r => { const v = c => r.querySelector('.' + c).value, en = v('enc'); ln[r.dataset.p] = { rep: +v('rep') || 0, bon: +v('bon') || 0, trc: +v('trc') || 0, enc: en === '' ? null : +en, pre: +r.dataset.pre }; });
     const pagE = { forma: g.forma, vencimento: g.vencimento, parcelas: g.parcelas, frete: g.frete, pago: g.pago, pediuNf: g.pediuNf }, mandar = $('#rBling')?.checked;
     b.disabled = true; b.textContent = 'Salvando…';
     try {
@@ -3895,7 +3910,7 @@ async function telaReposicao() {
     if (!g.ok) return toast('Cada parcela precisa ter valor, e a soma não pode passar do total');
     if (!(await checarPrecoMin(linhas().map(r => ({ pid: r.dataset.p, preco: +r.dataset.pre, q: +r.querySelector('.rep').value || 0 })), p.id))) return;
     if (!(await checarLimites({ bon: t.bo || 0, cons: p.etapa === 'consignado' ? t.un || 0 : 0 }))) return;
-    if (ent?.on()) { const e = ent.ler(), ln = {}; linhas().forEach(r => { const v = c => r.querySelector('.' + c).value, rp = +v('rep') || 0, bn = +v('bon') || 0, en = v('enc'), tr = +v('trc') || 0; ln[r.dataset.p] = { rep: rp, bon: bn, trc: tr, enc: en === '' ? null : +en }; });
+    if (ent?.on()) { const e = ent.ler(), ln = {}; linhas().forEach(r => { const v = c => r.querySelector('.' + c).value, rp = +v('rep') || 0, bn = +v('bon') || 0, en = v('enc'), tr = +v('trc') || 0; ln[r.dataset.p] = { rep: rp, bon: bn, trc: tr, enc: en === '' ? null : +en, pre: +r.dataset.pre }; });
       if (!Object.values(ln).some(x => x.rep || x.bon)) return toast('Coloque os itens do pedido em Repor'); if (!e.data) return toast('Escolha a data da entrega');
       $('#fechar').disabled = true;
       try { let pedId = enc?.pedido_id || null, blingTxt = '';
@@ -3942,7 +3957,7 @@ async function telaReposicao() {
         if (jaNoBling) (antes !== agora || enc.pag?.forma !== g.forma ? db.bling('atualizar_pedido', { pedido_id: enc.pedido_id }).then(() => toast('Pedido atualizado no Bling')).catch(er => toast('Pedido não atualizado no Bling: ' + er.message)) : Promise.resolve())
           .then(() => estoqueBling(enc.pedido_id, 'relancar')).then(() => estoqueBling(enc.pedido_id, 'lancar')); // entrega feita: agora sai do estoque
         if (jaNoBling && !g.pago) db.bling('contas_pedido', { pedido_id: enc.pedido_id }).then(c => salvarPedFin(enc.pedido_id, { contas: c.contas })).catch(er => toast('Conta a receber não lançada no Bling: ' + msgBling(er)));
-        if (jaNoBling && g.pago) baixarNoBling(enc.pedido_id, enc.adiant?.conta || g.pagoConta).then(({ falha }) => { toast(falha.length ? 'Pagamento não baixado no Bling: veja o pedido' : 'Pagamento baixado no Bling ✓'); if (enc.adiant) fecharAdiantamento(enc.adiant, falha.length ? null : enc.pedido_id); }).catch(er => toast('Baixa não feita: ' + msgBling(er)));
+        if (jaNoBling && g.pago) baixarNoBling(enc.pedido_id, enc.adiant?.conta || g.pagoConta, enc.adiant?.data).then(({ falha }) => { toast(falha.length ? 'Pagamento não baixado no Bling: veja o pedido' : 'Pagamento baixado no Bling ✓'); if (enc.adiant) fecharAdiantamento(enc.adiant, falha.length ? null : enc.pedido_id); }).catch(er => toast('Baixa não feita: ' + msgBling(er)));
       } else reg = await db.registrarReposicao({ pdvId: p.id, usuarioId: S.eu.id, contagens, itens, pedido: pedidoNovo });
       if (enc) await apagarEncomenda(p.id);
       if (rasc) { const tr = { ...(S.base.regras.rascunhos_rep || {}) }; delete tr[p.id]; db.salvarRegra('rascunhos_rep', tr).catch(() => { }); S.base.regras.rascunhos_rep = tr; }
@@ -3957,7 +3972,7 @@ async function telaReposicao() {
       S.reabrir = null; await recarregar(); await avaliarRisco(); toast('Reposição registrada.' + extra); voltarDaRep();
       setNfCliente(p.id, g.pediuNf);
       if (g.pediuNf && reg.pedido?.id) await salvarPedFin(reg.pedido.id, { pediu_nf: true });
-      if (mandar && reg.pedido && !jaNoBling && (cons ? t.so : t.un) > 0) enviarAoBling(reg.pedido.id, p.nome, g.pago, !cons, enc?.adiant?.conta || g.pagoConta).then(() => { if (enc?.adiant && g.pago) fecharAdiantamento(enc.adiant, reg.pedido.id); });
+      if (mandar && reg.pedido && !jaNoBling && (cons ? t.so : t.un) > 0) enviarAoBling(reg.pedido.id, p.nome, g.pago, !cons, enc?.adiant?.conta || g.pagoConta, enc?.adiant?.data).then(() => { if (enc?.adiant && g.pago) fecharAdiantamento(enc.adiant, reg.pedido.id); });
       // consignado: o vendido já tinha saído do estoque quando ficou no cliente; sai agora o que foi reposto (fica no cliente) e as bonificações
       if (cons) { const q = {}; contagens.forEach(c => { if (+c.reposto > 0) q[c.produto_id] = (q[c.produto_id] || 0) + +c.reposto; }); itens.forEach(i => { if (+i.bonificado > 0) q[i.produto_id] = (q[i.produto_id] || 0) + +i.bonificado; }); estoqueConsignado(q, `Acerto do consignado · ${p.nome}`); }
     } catch (e) { erro(e); $('#fechar').disabled = false; }
@@ -4904,6 +4919,7 @@ async function telaFinPainel() {
 // contas a receber, contas a pagar e caixas e bancos: leitura direto do Bling; criar conta, baixa total e lançamento no caixa gravam lá
 const FIN = { nomes: (() => { try { return JSON.parse(localStorage.getItem('jg-fin-nomes') || '{}'); } catch (e) { return {}; } })() };
 // classe de cada conta a pagar (para o ponto de equilíbrio e a margem): marcada na conta ou no fornecedor (vale para todas dele)
+const TIPOS_VEND = [['', '—'], ['socio', 'Sócio'], ['autonomo', 'Representante autônomo'], ['pj', 'PJ'], ['clt', 'CLT'], ['distribuidor', 'Distribuidor']];
 const CLASSES_FIN = { fixo: 'Custo fixo', insumo: 'Insumos (produção)', revenda: 'Mercadoria p/ revenda', variavel: 'Outro variável', invest: 'Investimento' };
 // detalhe das contas (categoria, histórico): a lista do Bling não traz; o app lê uma vez e guarda neste aparelho
 const CTDET = (() => { try { return JSON.parse(localStorage.getItem('jg-ctdet') || '{}'); } catch { return {}; } })();
@@ -4928,6 +4944,8 @@ const finLer = (caminho, paginas) => db.bling('fin_listar', { caminho, paginas }
 const finUm = caminho => db.bling('ler', { caminho }).then(r => r?.data || r);
 const finEsc = (metodo, caminho, corpo) => db.bling('fin_escrever', { metodo, caminho, corpo });
 const val = x => +(x ?? 0) || 0;
+// saldo em aberto da conta: o da conta, o lido das parciais ou o valor cheio
+const saldoFin = x => val(x.saldo ?? (FIN.parc?.[x.id] != null && +x.situacao === 3 ? FIN.parc[x.id] : x.valor));
 const nomeContato = c => { if (!c) return '—'; if (c.nome) return c.nome; const p = S.pdvs.find(x => String(x.bling_contato_id) === String(c.id)); return p?.nome || FIN.nomes[c.id] || 'Contato #' + c.id; };
 async function resolverNomes(ls) {
   const faltam = [...new Set(ls.map(x => x.contato?.id).filter(id => id && !ls.find(y => y.contato?.id === id && y.contato?.nome) && !S.pdvs.some(p => String(p.bling_contato_id) === String(id)) && !FIN.nomes[id]))].slice(0, 25);
@@ -4955,6 +4973,11 @@ async function telaContas(tipo) { // tipo: 'receber' | 'pagar'
   const F = finPeriodo(tipo), rec = tipo === 'receber';
   $('#main').innerHTML = `<section class="view on"><div class="dash pnl"><div class="loading">Lendo as contas a ${tipo} no Bling…</div></div></section>`;
   let ls; try { ls = await finLer(`/contas/${tipo}?dataVencimentoInicial=${F.de}&dataVencimentoFinal=${F.ate}`, 20); await resolverNomes(ls); await finCadastros().catch(() => { }); } catch (e) { return $('#main .dash').innerHTML = erroFin(e); }
+  // a lista do Bling demora a refletir a baixa e não traz o saldo das parciais: corrige com o que o app já sabe e lê o saldo das parciais
+  FIN.quit = FIN.quit || {}; FIN.parc = FIN.parc || {};
+  ls.forEach(x => { if ([1, 3].includes(+x.situacao) && FIN.quit[x.id] && Date.now() - FIN.quit[x.id] < 15 * 60000) x.situacao = 2; });
+  const parcFalta = ls.filter(x => +x.situacao === 3 && x.saldo == null && !(x.id in FIN.parc));
+  if (parcFalta.length) Promise.all(parcFalta.slice(0, 15).map(x => finUm(`/contas/${tipo}/${x.id}`).then(d => { FIN.parc[x.id] = d?.saldo != null ? val(d.saldo) : null; if (d && +d.situacao === 2) FIN.quit[x.id] = Date.now(); }).catch(() => { }))).then(() => { if (FIN['ls_' + tipo] === ls) { ls.forEach(x => { if (FIN.quit[x.id] && [1, 3].includes(+x.situacao)) x.situacao = 2; }); desenha(); } });
   FIN['ls_' + tipo] = ls;
   // no Bling a conta a receber só nasce quando o pedido é atendido/lançado; os pedidos em aberto aparecem aqui como "previsto"
   let prev = []; if (rec) { try { prev = (await db.listarPedidos(new Date(Date.now() - 180 * DIA).toISOString(), new Date(Date.now() + DIA).toISOString())).filter(o => o.bling_id && !pedFin(o.id).caixa && /em aberto/i.test(o.bling_situacao || '') && !ls.some(x => String(x.origem?.id) === String(o.bling_id))); } catch (e) { } }
@@ -4970,7 +4993,7 @@ async function telaContas(tipo) { // tipo: 'receber' | 'pagar'
     const ORDF = { venc: x => x.vencimento || '', nome: x => nomeContato(x.contato).toLowerCase(), valor: x => val(x.valor), sit: x => +x.situacao, quando: x => quando(x) || '' };
     F.ord = F.ord || 'venc'; F.dir = F.dir || 1; f.sort((a, b) => { const A = ORDF[F.ord](a), B = ORDF[F.ord](b); return (A < B ? -1 : A > B ? 1 : 0) * F.dir; });
     const thO = (k, n, st = '') => `<th data-ordf="${k}" style="cursor:pointer;white-space:nowrap;${st}">${n}${F.ord === k ? (F.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`;
-    const soma = a => a.reduce((s, x) => s + val(x.saldo ?? x.valor), 0), abertos = ls.filter(aberto);
+    const soma = a => a.reduce((s, x) => s + saldoFin(x), 0), abertos = ls.filter(aberto);
     const venc = abertos.filter(x => x.vencimento < hoje0), prox = abertos.filter(x => x.vencimento >= hoje0 && x.vencimento <= em7), quit = ls.filter(x => +x.situacao === 2);
     $('#finCorpo').innerHTML = `<div class="kpis"><div class="kpi"><small>Em aberto</small><b>${brl(soma(abertos))}</b><small class="sub">${abertos.length} contas no período</small></div>
       <div class="kpi"><small>Vencido</small><b style="color:${venc.length ? 'var(--t-bad)' : 'inherit'}">${brl(soma(venc))}</b><small class="sub">${venc.length} conta${venc.length === 1 ? '' : 's'}</small></div>
@@ -4982,7 +5005,7 @@ async function telaContas(tipo) { // tipo: 'receber' | 'pagar'
        <table class="dped" style="margin-top:8px"><tr><th>Categoria do Bling</th><th>Classe</th></tr>${cats.map(id => `<tr><td>${esc(nomeCatBling(id) || 'Categoria ' + id)}</td><td><select class="fcc" data-cat="${id}">${Object.entries(CLASSES_FIN).map(([k, n]) => `<option value="${k}" ${classeDaCat(id) === k ? 'selected' : ''}>${n}</option>`).join('')}</select>${(S.base.regras.fin_classe_cat || {})[id] ? '' : ' <small style="color:var(--mute)">automática</small>'}</td></tr>`).join('')}</table></details>` : ''; })() : ''}
      ${!rec ? `<div class="kpis k2">${Object.entries(CLASSES_FIN).map(([k, n]) => { const ls2 = ls.filter(x => classeConta(x) === k && +x.situacao !== 4); return ls2.length ? `<div class="kpi"><small>${n}</small><b>${brl(ls2.reduce((a, x) => a + val(x.valor), 0))}</b><small class="sub">${ls2.length} conta${ls2.length === 1 ? '' : 's'} no período</small></div>` : ''; }).join('')}${(() => { const sc = ls.filter(x => !classeConta(x)); return sc.length ? `<div class="kpi"><small>Sem classe</small><b>${brl(sc.reduce((a, x) => a + val(x.valor), 0))}</b><small class="sub">${sc.length} conta${sc.length === 1 ? '' : 's'}: marque na coluna Classe</small></div>` : ''; })()}</div>` : ''}
      <div class="panel" style="overflow-x:auto">${f.length ? `<table class="dped"><tr>${thO('venc', 'Vencimento')}${thO('nome', rec ? 'Cliente' : 'Fornecedor')}${thO('valor', 'Valor')}<th>Forma</th>${thO('sit', 'Situação')}${thO('quando', rec ? 'Recebido em' : 'Pago em')}${rec ? '' : '<th>Categoria (Bling)</th><th title="Classe usada nos indicadores do topo e no Painel financeiro">Classe</th>'}<th></th></tr>${f.map(x => { const atr = aberto(x) && x.vencimento < hoje0;
-       return `<tr class="lnk" data-fid="${x.id}"><td style="${atr ? 'color:var(--t-bad);font-weight:600' : ''}">${dstr(x.vencimento + 'T12:00')}${atr ? `<br><small>${Math.floor((new Date(hoje0) - new Date(x.vencimento)) / DIA)} dias atrasado</small>` : ''}</td><td>${esc(nomeContato(x.contato))}</td><td><b>${brl(val(x.valor))}</b></td>
+       return `<tr class="lnk" data-fid="${x.id}"><td style="${atr ? 'color:var(--t-bad);font-weight:600' : ''}">${dstr(x.vencimento + 'T12:00')}${atr ? `<br><small>${Math.floor((new Date(hoje0) - new Date(x.vencimento)) / DIA)} dias atrasado</small>` : ''}</td><td>${esc(nomeContato(x.contato))}</td><td><b>${brl(val(x.valor))}</b>${+x.situacao === 3 ? (sd => sd != null ? `<br><small style="color:var(--choc)">resta ${brl(sd)}</small>` : '<br><small style="color:var(--mute)">lendo saldo…</small>')(x.saldo ?? FIN.parc?.[x.id]) : ''}</td>
         <td>${(fid => fid ? `<small>${esc(nomeForma(fid))}</small>` : 'forma' in (CTDET[String(x.id)] || {}) ? '<small style="color:var(--mute)">—</small>' : '<small style="color:var(--mute)">lendo…</small>')(x.formaPagamento?.id || CTDET[String(x.id)]?.forma)}</td>
         <td><span class="badge" style="background:${+x.situacao === 2 ? 'var(--bg-ok)' : atr ? 'var(--bg-bad)' : aberto(x) ? 'var(--bg-warn)' : 'var(--sand)'}">${SIT_FIN[tipo][x.situacao] || x.situacao}</span></td>
         <td>${(q => q ? `${dstr(q)} <small style="color:var(--mute)">${new Date(q).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</small>` : +x.situacao === 2 ? '<small style="color:var(--mute)">no Bling</small>' : '—')(quando(x))}</td>
@@ -5084,11 +5107,15 @@ async function baixarConta(tipo, id, c) {
   modal('<div class="loading">Preparando a baixa…</div>');
   try { c = c || await finUm(`/contas/${tipo}/${id}`); await finCadastros(); } catch (e) { fecharModal(); return erro(e); }
   const saldo = val(c.saldo ?? c.valor), rec = tipo === 'receber';
+  // categoria pelo vendedor do pedido (representante, PJ, CLT, distribuidor: Time → categoria das vendas)
+  let catV = null, vendV = null; if (rec && /venda/i.test(c.origem?.tipoOrigem || '') && c.origem?.numero) { const pd = await db.pedidoPorNumeroBling(c.origem.numero).catch(() => null); if (pd?.criado_por) { catV = (S.base.regras.time || {})[pd.criado_por]?.cat || null; vendV = nomeDe(pd.criado_por); } }
+  const catSel = catV || c.categoria?.id;
+  if (saldo <= 0.004 || +c.situacao === 2) { FIN.quit = FIN.quit || {}; FIN.quit[id] = Date.now(); return modal(`<h3 style="margin-top:0">Conta já quitada ✓</h3><p>${esc(nomeContato(c.contato))} · ${brl(val(c.valor))}: o saldo está em <b>R$ 0,00</b>, então não falta nada a ${rec ? 'receber' : 'pagar'}. O Bling às vezes ainda mostra "Parcial" na lista por alguns minutos depois da última baixa.</p><div class="row" style="justify-content:flex-end"><button class="btn pri" id="bxQOk">Ok</button></div>`), $('#bxQOk').onclick = () => { fecharModal(); telaContas(tipo); }; }
   modal(`<h3 style="margin-top:0">${rec ? 'Receber' : 'Pagar'} · ${esc(nomeContato(c.contato))}</h3>
    <p style="margin:0">Saldo de <b>${brl(saldo)}</b> (vencimento ${c.vencimento ? dstr(c.vencimento + 'T12:00') : '—'}).</p>
    <div class="row" style="gap:10px;flex-wrap:wrap"><div><label>Data do ${rec ? 'recebimento' : 'pagamento'}</label><input type="date" id="bxD" value="${hojeISO()}"></div>
     <div style="flex:1;min-width:200px"><label>Conta financeira</label><select id="bxC">${opcoes(FIN.contas || [], c.portador?.id ?? c.contaContabil?.id, '— escolha —')}</select></div></div>
-   <label>Categoria</label><select id="bxCat">${opcoes(catsDo(tipo, c.categoria?.id), c.categoria?.id, '— sem categoria —')}</select>
+   <label>Categoria${catV ? ` <small style="color:var(--soft)">· pela venda de ${esc(vendV)}</small>` : ''}</label><select id="bxCat">${opcoes(catsDo(tipo, catSel), catSel, '— sem categoria —')}</select>
    ${rec ? '' : `<div class="row" style="gap:10px;flex-wrap:wrap"><div><label>Juros por atraso (R$)</label><input type="number" step="0.01" min="0" id="bxJ" value="" placeholder="0,00" style="width:120px"></div><div><label>Multa (R$)</label><input type="number" step="0.01" min="0" id="bxM" value="" placeholder="0,00" style="width:120px"></div><div style="align-self:flex-end;padding-bottom:8px"><small id="bxTot" style="color:var(--soft)"></small></div></div>`}
    <label>Histórico</label><input id="bxH" value="${esc(c.historico || '')}" style="width:100%">
    <div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end"><div><label>Valor ${rec ? 'recebido' : 'pago'} agora (R$)</label><input type="number" step="0.01" min="0.01" id="bxV" value="${saldo.toFixed(2)}" style="width:140px"></div>
@@ -5113,6 +5140,7 @@ async function baixarConta(tipo, id, c) {
         if (dep && +dep.situacao === 2) { const nova = { vencimento: $('#bxRV').value || hojeISO(), valor: resto, contato: { id: c.contato?.id }, ...(c.formaPagamento?.id ? { formaPagamento: { id: c.formaPagamento.id } } : {}), ...(c.categoria?.id ? { categoria: { id: c.categoria.id } } : {}), ...((c.portador?.id || c.contaContabil?.id) ? { portador: { id: c.portador?.id || c.contaContabil?.id } } : {}), dataEmissao: hojeISO(), competencia: hojeISO(), historico: `Saldo restante · ${c.historico || ''}`.trim().slice(0, 200), numeroDocumento: c.numeroDocumento || '' };
           try { await finEsc('POST', `/contas/${tipo}`, nova); restoTxt = ` · restante ${brl(resto)} lançado em aberto para ${dstr(nova.vencimento + 'T12:00')}`; } catch (e2) { restoTxt = ` · ⚠️ não consegui lançar o restante (${brl(resto)}): ${msgBling(e2)}`; } }
         else restoTxt = ` · fica em aberto ${brl(resto)}`; }
+      FIN.quit = FIN.quit || {}; FIN.parc = FIN.parc || {}; if (!vp) FIN.quit[id] = Date.now(); else FIN.parc[id] = Math.round((saldo - vp) * 100) / 100;
       if (!vp) await marcarBaixa([id]); fecharModal(); toast(`${rec ? 'Recebimento' : 'Pagamento'} de ${brl(totPg)} baixado no Bling${notaJM ? ' (' + notaJM + ')' : ''}${restoTxt}`, 6000); telaContas(tipo); }
     catch (e) { $('#bxOk').disabled = false; modal(`<h3>O Bling recusou a baixa</h3><p style="font-size:13px;color:var(--t-bad)">${esc(e.message)}</p><div class="row" style="justify-content:flex-end"><button class="btn pri" onclick="fecharModal()">Ok</button></div>`); } };
 }
@@ -5690,7 +5718,9 @@ function tmPessoas(D, mes) {
      ${barraMeta(k.fat, mf, `Faturamento ${brl(k.fat)} de ${mf ? brl(mf) : '—'}`)}${barraMeta(k.vDia, t.visitas_dia, `Visitas por dia ${um(k.vDia)} de ${t.visitas_dia || '—'}`)}${barraMeta(k.abSem, t.aberturas_semana, `Aberturas por semana ${um(k.abSem)} de ${t.aberturas_semana || '—'}`)}
      <div class="tmG"><label class="lb">Meta faturamento/mês (R$)<input type="number" step="100" min="0" class="tmM" data-id="${p.id}" data-k="fat" value="${mf ?? ''}" placeholder="—"></label>
       <label class="lb">Meta visitas/dia<input type="number" step="1" min="0" class="tmM" data-id="${p.id}" data-k="visitas_dia" value="${t.visitas_dia ?? ''}" placeholder="—"></label>
-      <label class="lb">Meta aberturas/semana<input type="number" step="1" min="0" class="tmM" data-id="${p.id}" data-k="aberturas_semana" value="${t.aberturas_semana ?? ''}" placeholder="—"></label></div>
+      <label class="lb">Meta aberturas/semana<input type="number" step="1" min="0" class="tmM" data-id="${p.id}" data-k="aberturas_semana" value="${t.aberturas_semana ?? ''}" placeholder="—"></label>
+      <label class="lb">Tipo de vendedor<select class="tmTipo" data-id="${p.id}">${TIPOS_VEND.map(([k, n]) => `<option value="${k}" ${(t.tipo || (a ? 'socio' : '')) === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <label class="lb">Categoria financeira das vendas<select class="tmCat" data-id="${p.id}" data-cat="${t.cat || ''}"><option value="">${t.cat ? 'Categoria ' + t.cat : '— padrão (Regras do Bling) —'}</option></select></label></div>
      <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:12px"><button class="btn pri tmDet" data-id="${p.id}">📋 Detalhes</button><button class="btn tmRp" data-id="${p.id}">🗺 Rota de prospecção</button><button class="btn tmPass" data-id="${p.id}" ${cart.length ? '' : 'disabled'}>⇄ Passar carteira</button></div></div>`; }).join('')}</div>`;
   const salvaR = async (k, v, msg) => { try { await db.salvarRegra(k, v); S.base.regras[k] = v; toast(msg); } catch (e) { erro(e); } };
   document.querySelectorAll('.tmPap').forEach(sl => sl.onchange = async () => { try { await db.atualizarPerfil(sl.dataset.id, { papel: sl.value }); toast('Perfil salvo: vale na próxima vez que a pessoa abrir o app'); TM.cache = {}; telaTime(); } catch (e) { erro(e); } });
@@ -5700,6 +5730,16 @@ function tmPessoas(D, mes) {
   document.querySelectorAll('.tmM').forEach(i => i.onchange = async () => { const id = i.dataset.id, k = i.dataset.k, v = i.value === '' ? null : +i.value;
     if (k === 'fat') { const M = JSON.parse(JSON.stringify(metasV2())); M.meses[mes] = M.meses[mes] || {}; M.meses[mes][id] = { ...(M.meses[mes][id] || {}), fat: v }; return salvaR('metas_v2', M, 'Meta de ' + mesNome(mes) + ' salva'); }
     const t = JSON.parse(JSON.stringify(S.base.regras.time || {})); t[id] = { ...(t[id] || {}), [k]: v }; salvaR('time', t, 'Meta salva'); });
+  const salvaT = (id, o, msg) => { const t = JSON.parse(JSON.stringify(S.base.regras.time || {})); t[id] = { ...(t[id] || {}), ...o }; salvaR('time', t, msg); };
+  // categoria das vendas de cada vendedor: o pedido e a baixa no Bling já saem com ela (sem ela, a categoria padrão das Regras do Bling)
+  finCadastros().then(() => { const cats = catsDo('receber').filter(c => tipoCat((FIN.cats || []).find(y => String(y.id) === String(c.id)) || {}) === 2);
+    document.querySelectorAll('.tmCat').forEach(sl => { sl.innerHTML = opcoes(cats, sl.dataset.cat, '— padrão (Regras do Bling) —'); }); }).catch(() => { });
+  document.querySelectorAll('.tmCat').forEach(sl => sl.onchange = () => salvaT(sl.dataset.id, { cat: sl.value ? +sl.value : null }, 'Categoria das vendas salva'));
+  document.querySelectorAll('.tmTipo').forEach(sl => sl.onchange = () => { const id = sl.dataset.id, o = { tipo: sl.value };
+    // sugere a categoria pelo tipo (ex.: "Representante autônomo" → categoria com "autônomo"); dá para trocar
+    const csl = document.querySelector(`.tmCat[data-id="${id}"]`), pal = { autonomo: /aut[oô]nom|representante/i, pj: /\bpj\b|representante/i, clt: /\bclt\b|vendedor/i, distribuidor: /distribu/i, socio: /venda direta/i }[sl.value];
+    const sug = pal && csl ? [...csl.options].find(op => op.value && pal.test(op.textContent)) : null; if (sug && !csl.value) { csl.value = sug.value; o.cat = +sug.value; }
+    salvaT(id, o, 'Tipo de vendedor salvo' + (sug && o.cat ? ' · categoria sugerida: ' + sug.textContent : '')); });
   document.querySelectorAll('.tmDet').forEach(b => b.onclick = () => { TM.pessoa = b.dataset.id; TM.dia = null; telaTime(); });
   document.querySelectorAll('.tmRp').forEach(b => b.onclick = () => modalRotaProsp(b.dataset.id));
   document.querySelectorAll('.tmPass').forEach(b => b.onclick = () => modalPassarCarteira(ps, b.dataset.id));
@@ -6766,15 +6806,16 @@ function perguntarContaPago(forma) {
     $('#cpN').onclick = () => { fecharModal(); resolve(null); }; $('#cpOk').onclick = () => { const v = $('#cpC').value; fecharModal(); resolve(v || 'padrao'); };
   });
 }
-async function baixarNoBling(pedidoId, portador = null) {
-  const r = await db.bling('baixar_pedido', { pedido_id: pedidoId, ...(portador ? { portador_id: portador } : {}) }), cs = r.contas || [], falha = cs.filter(c => !c.ok), bol = cs.filter(c => c.boleto), auto = cs.filter(c => c.automatico);
-  await salvarPedFin(pedidoId, { pago_hora: new Date().toISOString(), pago: !falha.length && cs.some(c => !c.boleto), pago_auto: auto.length > 0, pix: auto.map(c => c.linkPix).filter(Boolean)[0] || null, pago_erro: falha.length ? falha.map(c => c.erro).join(' · ').slice(0, 400) : null, pago_em: hojeISO() });
+async function baixarNoBling(pedidoId, portador = null, dataBx = null) {
+  if (dataBx && dataBx >= hojeISO()) dataBx = null;
+  const r = await db.bling('baixar_pedido', { pedido_id: pedidoId, ...(portador ? { portador_id: portador } : {}), ...(dataBx ? { data_baixa: dataBx } : {}) }), cs = r.contas || [], falha = cs.filter(c => !c.ok), bol = cs.filter(c => c.boleto), auto = cs.filter(c => c.automatico);
+  await salvarPedFin(pedidoId, { pago_hora: new Date().toISOString(), pago: !falha.length && cs.some(c => !c.boleto), pago_auto: auto.length > 0, pix: auto.map(c => c.linkPix).filter(Boolean)[0] || null, pago_erro: falha.length ? falha.map(c => c.erro).join(' · ').slice(0, 400) : null, pago_em: dataBx || hojeISO() });
   await marcarBaixa(cs.filter(c => c.ok && !c.boleto && !c.ja).map(c => c.id));
   return { r, falha, bol, auto };
 }
 // depois da baixa: procura o lançamento em Caixas e bancos (o Bling demora alguns segundos) e guarda no pedido
 async function conferirCaixaPedido(o, portador) {
-  const num = String(o.bling_pedido_id || ''), alvo = Math.round((+o.valor || 0) * 100), hoje = hojeISO(), ini = isoDe(new Date(Date.now() - 3 * DIA));
+  const num = String(o.bling_pedido_id || ''), alvo = Math.round((+o.valor || 0) * 100), hoje = hojeISO(), ini = isoDe(new Date(Date.now() - 40 * DIA));
   for (const espera of [2500, 4000, 6000]) {
     await new Promise(r => setTimeout(r, espera));
     try { const ls = await finLer(`/caixas?dataInicial=${ini}&dataFinal=${hoje}`, 5);
@@ -6874,12 +6915,12 @@ async function estoqueConsignado(qtds /* {produto_id: q} */, motivo, op = 'S') {
     if (movs.length) await lancarEB(movs, motivo); }
   catch (e) { toast('Estoque do consignado não lançado no Bling: ' + (e.message || e)); }
 }
-async function enviarAoBling(pedidoId, nome, pago, estoque = true, portador = null) {
+async function enviarAoBling(pedidoId, nome, pago, estoque = true, portador = null, dataPg = null) {
   toast('Criando o pedido no Bling…');
   try { const r = await db.bling('enviar_pedido', { pedido_id: pedidoId });
     if (estoque) estoqueBling(pedidoId, 'lancar');
     let pagoTxt = ''; if (!pago) db.bling('contas_pedido', { pedido_id: pedidoId }).then(c => salvarPedFin(pedidoId, { contas: c.contas })).catch(er => console.warn('contas a receber', er));
-    if (pago) { try { const { falha, bol, auto } = await baixarNoBling(pedidoId, portador); pagoTxt = falha.length ? `<p style="color:var(--t-bad)">⚠️ Pagamento não baixado no Bling: ${esc(falha[0].erro || '')}. Dá para tentar de novo nos detalhes do pedido.</p>` : `<p style="color:var(--t-ok)">✅ Pagamento registrado: conta a receber lançada no Bling e baixada${bol.length ? ' (o boleto ficou em aberto)' : ''}.</p><p id="cxConf" class="psub">Conferindo em Caixas e bancos…</p>`;
+    if (pago) { try { const { falha, bol, auto } = await baixarNoBling(pedidoId, portador, dataPg); pagoTxt = falha.length ? `<p style="color:var(--t-bad)">⚠️ Pagamento não baixado no Bling: ${esc(falha[0].erro || '')}. Dá para tentar de novo nos detalhes do pedido.</p>` : `<p style="color:var(--t-ok)">✅ Pagamento registrado: conta a receber lançada no Bling e baixada${bol.length ? ' (o boleto ficou em aberto)' : ''}.</p><p id="cxConf" class="psub">Conferindo em Caixas e bancos…</p>`;
         if (!falha.length) { const oP = (await db.detalhePedido(pedidoId).catch(() => null))?.pedido; if (oP) conferirCaixaPedido(oP, portador).then(cx => { const el = document.getElementById('cxConf'); if (el) el.innerHTML = cx ? `✓ Entrou em <b>Caixas e bancos</b>: ${brl(cx.valor)} em ${esc(nomeContaFin(cx.conta))}` : 'Ainda não apareceu em Caixas e bancos (o Bling pode demorar): confira daqui a pouco.'; else toast(cx ? `✓ Em Caixas e bancos: ${brl(cx.valor)} em ${nomeContaFin(cx.conta)}` : 'Pagamento ainda não apareceu em Caixas e bancos'); }); } } catch (e) { await salvarPedFin(pedidoId, { pago_erro: msgBling(e).slice(0, 400) }); pagoTxt = `<p style="color:var(--t-bad)">⚠️ Pagamento não baixado no Bling: ${esc(msgBling(e))}</p>`; } }
     modal(`<h3>Pedido criado no Bling ✓</h3><p>${esc(nome)} · <b>pedido nº ${esc(r.numero || r.bling_id)}</b>, situação Em aberto.</p>${pagoTxt}<p style="color:var(--soft)">O Moisés já encontra o pedido no Bling para conferir e emitir a nota.</p>${r.frete?.criada ? `<p style="color:var(--t-ok)">🚚 Conta a pagar do frete (${brl(r.frete.valor)}) lançada no Bling.</p>` : r.frete?.aviso ? `<p style="color:var(--car-d);font-size:13px">🚚 ${esc(r.frete.aviso)}</p>` : ''}${(r.alertas || []).length ? `<p style="color:var(--car-d);font-size:13px">Avisos do Bling: ${esc(JSON.stringify(r.alertas))}</p>` : ''}<div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn pri" onclick="fecharModal()">Ok</button></div>`);
   } catch (e) { modal(`<h3>O Bling não aceitou o pedido</h3><p style="color:var(--soft)">A venda ficou salva no app. Corrija o que o Bling pediu e reenvie pelo perfil do cliente.</p><p style="font-size:13px;color:var(--t-bad)">${esc(e.message)}</p><div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn pri" onclick="fecharModal()">Ok</button></div>`); }
