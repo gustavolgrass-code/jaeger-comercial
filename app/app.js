@@ -2051,6 +2051,7 @@ function telaAbertura() {
    <div><label class="lb">Pedido mínimo combinado (R$)</label><input id="oMin" type="number" step="10" value="150" style="width:100%"></div>
    <div><label class="lb">Repor a cada</label><select id="oCad" style="width:100%"><option value="">${cadPadrao().avaliacao || 7} dias (padrão da avaliação)</option><option value="10">10 dias</option><option value="14">14 dias</option></select></div></div></div>
   <div class="row" style="justify-content:space-between;flex-wrap:wrap;margin:16px 0 6px"><h3 style="margin:0">Itens do pedido</h3></div><div id="oItens" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:8px 18px"></div><small style="color:var(--mute)">O preço ao lado de cada linha vale para todos os sabores dela. Em laranja: diferente da tabela do Bling.</small>
+  ${campoDesconto('o')}
   <div class="row" style="justify-content:space-between;margin-top:14px;flex-wrap:wrap"><div><b id="oUn">0</b> unidades · <span id="oInfo" style="color:var(--soft)"></span></div><div style="text-align:right"><small id="oDesc" style="display:block;color:var(--soft);font-size:12.5px"></small><div style="font-family:var(--fh);font-size:26px" id="oTot">R$ 0,00</div></div></div>
   ${jaCliente || !pode('consignar') ? '' : `<label class="chkcomp oconsl" style="margin-top:16px"><input type="checkbox" id="oCons"> 🤝 <b>Consignado</b>: deixar no cliente sem cobrar agora; na 1ª reposição cobra só o que vendeu</label>
   <div id="oConsInfo" class="esteira" hidden style="margin-top:8px"><b>Abertura em consignado.</b> Nada é cobrado nem vai para o Bling agora. O cliente entra no funil em <b>Consignado</b> e na rota; na próxima visita você conta o que sobrou, cobra só o vendido (aí sim vira pedido no Bling) e ele passa a ser cliente normal. <b id="oConsV"></b></div>`}
@@ -2071,12 +2072,21 @@ function telaAbertura() {
   const fill = () => { const e = +$('#oExp').value; let l = ''; $('#oItens').innerHTML = S.base.produtos.map(pr => { const pc = S.precosCli?.[pr.id], v = pc != null ? Number(pc) : Number(pr.preco);
     const h = pr.linha !== l ? `<div class="linha-h"><span>${esc(l = pr.linha)}</span><label class="preco" title="Tabela: ${brl(pr.preco)} · vale para todos os sabores da linha">R$ <input type="number" step="0.05" min="0" class="olp" data-linha="${esc(pr.linha)}" data-tab="${pr.preco}" value="${v.toFixed(2)}"></label><small>por unidade</small></div>` : '';
     return h + `<div class="item-v"><span>${esc(pr.sabor)}</span><input type="hidden" class="opr" data-p="${pr.id}" data-linha="${esc(pr.linha)}" data-tab="${pr.preco}" value="${v.toFixed(2)}">${stepper('oq', 0, false, `data-p="${pr.id}"`)}</div>`; }).join('');
-    document.querySelectorAll('.olp').forEach(i => i.oninput = () => { document.querySelectorAll('.opr').forEach(o => { if (o.dataset.linha === i.dataset.linha) o.value = i.value; }); calc(); }); ligarSteppers($('#oItens')); calc(); };
+    document.querySelectorAll('.olp').forEach(i => i.oninput = () => { i.dataset.base = i.value; if ($('#oDescV').value) { $('#oDescV').value = ''; $('#oDescI').textContent = 'desconto zerado: você mudou o preço à mão'; } document.querySelectorAll('.opr').forEach(o => { if (o.dataset.linha === i.dataset.linha) o.value = i.value; }); calc(); }); ligarSteppers($('#oItens')); calc(); };
+  // desconto: parte do preço "base" de cada linha (o de antes do desconto)
+  let aplicandoDesc = false;
+  const aplicaDescO = () => { const olps = [...document.querySelectorAll('.olp')]; olps.forEach(i => { if (i.dataset.base == null) i.dataset.base = i.value; });
+    const baseL = l => +(olps.find(x => x.dataset.linha === l)?.dataset.base) || 0, sub = [...document.querySelectorAll('.oq')].reduce((a, i) => { const o = document.querySelector(`.opr[data-p="${i.dataset.p}"]`); return a + (+i.value || 0) * baseL(o?.dataset.linha); }, 0);
+    const f = fatorDesc('o', sub);
+    olps.forEach(i => { const np = (Math.round(+i.dataset.base * (1 - f) * 100) / 100).toFixed(2); i.value = np; document.querySelectorAll('.opr').forEach(o => { if (o.dataset.linha === i.dataset.linha) o.value = np; }); });
+    $('#oDescI').textContent = f ? `${(f * 100).toFixed(1).replace('.', ',')}% · − ${brl(sub * f)} (repartido no preço de cada sabor)` : ''; };
+  ['#oDescV', '#oDescU'].forEach(q => $(q).addEventListener('input', () => { aplicandoDesc = true; aplicaDescO(); aplicandoDesc = false; calc(); }));
   const cond = () => document.querySelector('input[name=oc]:checked').value;
   const freteAtual = () => { const on = $('#oFrete')?.checked, v = on ? Math.round((+$('#oFreteV').value || 0) * 100) / 100 : 0; return { v, cobrado: on && v > 0 && document.querySelector('input[name=ofq]:checked')?.value === '1' }; };
   const precoDe = pid => +(document.querySelector(`.opr[data-p="${pid}"]`)?.value) || 0;
   const tabDe = pid => +(document.querySelector(`.opr[data-p="${pid}"]`)?.dataset.tab) || 0;
-  const calc = () => { const qs = [...document.querySelectorAll('.oq')], un = qs.reduce((a, i) => a + (+i.value || 0), 0); let tot = qs.reduce((a, i) => a + (+i.value || 0) * precoDe(i.dataset.p), 0), c = cond();
+  const calc = () => { if (!aplicandoDesc && $('#oDescV')?.value && $('#oDescU').value === 'R$') { aplicandoDesc = true; aplicaDescO(); aplicandoDesc = false; }
+    const qs = [...document.querySelectorAll('.oq')], un = qs.reduce((a, i) => a + (+i.value || 0), 0); let tot = qs.reduce((a, i) => a + (+i.value || 0) * precoDe(i.dataset.p), 0), c = cond();
     const desc = qs.reduce((a, i) => a + (+i.value || 0) * Math.max(0, tabDe(i.dataset.p) - precoDe(i.dataset.p)), 0), acima = qs.reduce((a, i) => a + (+i.value || 0) * Math.max(0, precoDe(i.dataset.p) - tabDe(i.dataset.p)), 0);
     $('#oDesc').innerHTML = desc > 0.004 || acima > 0.004 ? `Tabela ${brl(tot + desc - acima)}${desc > 0.004 ? ` · <b style="color:var(--t-ok)">desconto − ${brl(desc)}</b>` : ''}${acima > 0.004 ? ` · <b style="color:var(--car-d)">acima da tabela + ${brl(acima)}</b>` : ''}` : '';
     document.querySelectorAll('.olp').forEach(i => i.parentElement.classList.toggle('custom', Math.abs((+i.value || 0) - +i.dataset.tab) > 0.001));
@@ -3782,6 +3792,7 @@ async function telaReposicao() {
      <div class="cel"><small>Bonificação</small>${stepper('bon', rc ? reB[pr.id] || 0 : encL[pr.id]?.bon || 0, true)}</div>
      <div class="res"><small>sell-out</small><b class="so">0</b><small class="val">—</small></div></div>`; });
   h += `</div><div class="panel totpanel"><div class="row" style="justify-content:space-between;flex-wrap:wrap;margin-top:12px"><div><b id="tUn">0 un.</b> a repor · sell-out <b id="tSo">0 un.</b> · trocas <b id="tTr">0</b> <small style="color:var(--mute)">(repostas sem cobrar)</small> · bonificação <b id="tBon">0</b> <small style="color:var(--mute)">(não cobra; sai do carro)</small></div><div style="font-family:var(--fh);font-size:24px" id="tVal">R$ 0,00</div></div>
+  ${campoDesconto('r')}
   ${cons ? `<div class="esteira" style="margin-top:12px"><b>🤝 ${p.etapa === 'consignado' ? 'Acerto do consignado' : 'Cliente em consignado'}.</b><p>Cobra só o que foi vendido desde a última visita: <b id="tCons">R$ 0,00</b>.${p.etapa === 'consignado' ? ' Ao fechar, vira a primeira venda (vai para o Bling) e o cliente passa a comprar normalmente.' : ''}</p></div>` : ''}
   <h3 style="margin:14px 0 6px">Pagamento</h3>${blocoPag('rp', formaIni, re?.vencimento)}${caixaPix()}
   ${re ? '' : blocoEntrega('rp')}
@@ -3789,9 +3800,16 @@ async function telaReposicao() {
   <div class="row" style="margin-top:12px;flex-wrap:wrap;gap:8px"><button class="btn" id="bVoltar">Voltar</button><button class="btn" id="bSalvarEd">💾 Salvar edição</button><button class="btn pri" id="fechar">Fechar reposição</button></div></div></div></section>`;
   $('#main').innerHTML = h;
   const linhas = () => [...document.querySelectorAll('#ct .lin[data-p]')];
+  ['#rDescV', '#rDescU'].forEach(q => $(q)?.addEventListener('input', () => { aplicandoDescR = true; aplicaDescR(); aplicandoDescR = false; calc(); }));
   const kitsUsados = {};
   let pag = null, valItens = 0;
-  const calc = () => { let un = 0, so = 0, tr = 0, val = 0, vc = 0, bo = 0;
+  let aplicandoDescR = false;
+  const aplicaDescR = () => { const ls = linhas(); ls.forEach(r => { if (r.dataset.pre0 == null) r.dataset.pre0 = r.dataset.pre; });
+    const sub = ls.reduce((a, r) => a + (cons ? Math.max(0, +r.dataset.ant - (+r.querySelector('.enc').value || 0)) : (+r.querySelector('.rep').value || 0)) * +r.dataset.pre0, 0), f = fatorDesc('r', sub);
+    ls.forEach(r => { r.dataset.pre = String(Math.round(+r.dataset.pre0 * (1 - f) * 100) / 100); });
+    $('#rDescI').textContent = f ? `${(f * 100).toFixed(1).replace('.', ',')}% · − ${brl(sub * f)} (repartido no preço de cada sabor)` : ''; };
+  const calc = () => { if (!aplicandoDescR && $('#rDescV')?.value && $('#rDescU').value === 'R$') { aplicandoDescR = true; aplicaDescR(); aplicandoDescR = false; }
+    let un = 0, so = 0, tr = 0, val = 0, vc = 0, bo = 0;
     linhas().forEach(r => { const a = +r.dataset.ant, enc = r.querySelector('.enc').value, t = +r.querySelector('.trc').value || 0, pre = +r.dataset.pre;
       // repor = o que é vendido (cobrado); as trocas são repostas 1 a 1 sem cobrar e não entram aqui
       // Repor começa zerado (só a encomenda vem preenchida); a sugestão para completar o expositor aparece ao lado
@@ -4100,6 +4118,9 @@ async function reaverConsignado(p) {
     } catch (e) { $('#rvOk').disabled = false; erro(e); }
   };
 }
+// campo de desconto (% ou R$): reparte o desconto no preço de cada item, para o total bater no pedido, no PDF e no Bling
+const campoDesconto = pre => `<div class="row descbox" style="gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap"><label class="lb" style="margin:0">Desconto</label><input id="${pre}DescV" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0" style="width:90px"><select id="${pre}DescU" style="width:auto"><option value="%">%</option><option value="R$">R$</option></select><small id="${pre}DescI" style="color:var(--soft)"></small></div>`;
+const fatorDesc = (pre, subBase) => { const v = Math.max(0, +$('#' + pre + 'DescV')?.value || 0); if (!v || !subBase) return 0; return Math.min(0.9, $('#' + pre + 'DescU').value === '%' ? v / 100 : v / subBase); };
 // abertura de cliente: só com um contato ligado (principal ou secundário); senão pede para escolher ou cadastrar na hora
 async function exigirContato(p) {
   if (p.contato_id && S.contatos.some(c => c.id === p.contato_id)) return true;
