@@ -1019,7 +1019,7 @@ Deno.serve(async (req) => {
   const ehAdmin = perf?.papel === 'admin' || (!nAdm && /^(gustavo|mois)/i.test(String(perf?.nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')));
   const corpoReq = await req.json().catch(() => ({}));
   if (!ehAdmin) {
-    const SO_ADMIN = ['sondar_boleto', 'conectar', 'sincronizar', 'criar_depositos', 'contas_detalhes', 'editar_produtos', 'criar_produtos', 'caixa_categoria', 'caixas_categorias', 'fin_escrever', 'atualizar_custos', 'atualizar_precos', 'contatos', 'itens', 'convidar'];
+    const SO_ADMIN = ['sondar_boleto', 'sondar_boleto2', 'cancelar_boleto', 'conectar', 'sincronizar', 'criar_depositos', 'contas_detalhes', 'editar_produtos', 'criar_produtos', 'caixa_categoria', 'caixas_categorias', 'fin_escrever', 'atualizar_custos', 'atualizar_precos', 'contatos', 'itens', 'convidar'];
     const cam = String(corpoReq?.caminho || '');
     const finProibido = ['ler', 'fin_listar'].includes(corpoReq?.acao) && /^\/(contas\/|caixas|borderos|pedidos\/compras|notas-fiscais-entrada|nfe\/entrada)/.test(cam);
     if (SO_ADMIN.includes(corpoReq?.acao) || finProibido) return json({ erro: 'Seu acesso não inclui essa parte' }, 403);
@@ -1043,6 +1043,11 @@ Deno.serve(async (req) => {
     if (acao === 'estoque_pedido') return json(await estoquePedido(String(pedido_id || ''), String(metodo || 'lancar')));
     if (acao === 'criar_depositos') return json(await criarDepositos(itens));
     // teste sem efeito: procura uma rota de cancelamento de boleto mandando pedidos para contas que não existem (id 1)
+    // variações do corpo para POST /contas/receber/boletos/cancelar, só com ids que não existem (nenhum número acima de 1000)
+    if (acao === 'sondar_boleto2') { const token = await tokenValido(), corpos: any[] = Array.isArray(itens) ? itens.slice(0, 20) : [];
+      if (corpos.some(b => (JSON.stringify(b).match(/\d+/g) || []).some(n => Number(n) > 1000))) return json({ erro: 'só ids de teste (até 1000)' }, 400);
+      const out: any[] = []; for (const b of corpos) { const r = await fetchB(`${API}/contas/receber/boletos/cancelar`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json', 'enable-jwt': '1' }, body: JSON.stringify(b) }); out.push({ b, status: r.status, txt: (await r.text()).slice(0, 400) }); await new Promise(r => setTimeout(r, 400)); }
+      return json(out); }
     if (acao === 'sondar_boleto') { const token = await tokenValido(), tenta: [string, string, unknown][] = [
         ['GET', '/contas/receber/1', undefined], ['GET', '/rota-que-nao-existe/1', undefined],
         ['POST', '/contas/receber/1/cancelar', {}], ['PATCH', '/contas/receber/1/cancelar', {}], ['PUT', '/contas/receber/1/cancelar', {}],
