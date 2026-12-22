@@ -2078,7 +2078,8 @@ function telaAbertura() {
   const aplicaDescO = () => { const olps = [...document.querySelectorAll('.olp')]; olps.forEach(i => { if (i.dataset.base == null) i.dataset.base = i.value; });
     const baseL = l => +(olps.find(x => x.dataset.linha === l)?.dataset.base) || 0, sub = [...document.querySelectorAll('.oq')].reduce((a, i) => { const o = document.querySelector(`.opr[data-p="${i.dataset.p}"]`); return a + (+i.value || 0) * baseL(o?.dataset.linha); }, 0);
     const f = fatorDesc('o', sub);
-    olps.forEach(i => { const np = (Math.round(+i.dataset.base * (1 - f) * 100) / 100).toFixed(2); i.value = np; document.querySelectorAll('.opr').forEach(o => { if (o.dataset.linha === i.dataset.linha) o.value = np; }); });
+    const casas = $('#oDescU').value === 'R$' ? 4 : 2; // em R$ o preço leva 4 casas para o total fechar no centavo
+    olps.forEach(i => { const np = String(+(Math.round(+i.dataset.base * (1 - f) * 10 ** casas) / 10 ** casas).toFixed(casas)); i.value = np; document.querySelectorAll('.opr').forEach(o => { if (o.dataset.linha === i.dataset.linha) o.value = np; }); });
     $('#oDescI').textContent = f ? `${(f * 100).toFixed(1).replace('.', ',')}% · − ${brl(sub * f)} (repartido no preço de cada sabor)` : ''; };
   ['#oDescV', '#oDescU'].forEach(q => $(q).addEventListener('input', () => { aplicandoDesc = true; aplicaDescO(); aplicandoDesc = false; calc(); }));
   const cond = () => document.querySelector('input[name=oc]:checked').value;
@@ -3806,7 +3807,7 @@ async function telaReposicao() {
   let aplicandoDescR = false;
   const aplicaDescR = () => { const ls = linhas(); ls.forEach(r => { if (r.dataset.pre0 == null) r.dataset.pre0 = r.dataset.pre; });
     const sub = ls.reduce((a, r) => a + (cons ? Math.max(0, +r.dataset.ant - (+r.querySelector('.enc').value || 0)) : (+r.querySelector('.rep').value || 0)) * +r.dataset.pre0, 0), f = fatorDesc('r', sub);
-    ls.forEach(r => { r.dataset.pre = String(Math.round(+r.dataset.pre0 * (1 - f) * 100) / 100); });
+    const casas = $('#rDescU').value === 'R$' ? 4 : 2; ls.forEach(r => { r.dataset.pre = String(Math.round(+r.dataset.pre0 * (1 - f) * 10 ** casas) / 10 ** casas); });
     $('#rDescI').textContent = f ? `${(f * 100).toFixed(1).replace('.', ',')}% · − ${brl(sub * f)} (repartido no preço de cada sabor)` : ''; };
   const calc = () => { if (!aplicandoDescR && $('#rDescV')?.value && $('#rDescU').value === 'R$') { aplicandoDescR = true; aplicaDescR(); aplicandoDescR = false; }
     let un = 0, so = 0, tr = 0, val = 0, vc = 0, bo = 0;
