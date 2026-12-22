@@ -4981,7 +4981,7 @@ async function telaContas(tipo) { // tipo: 'receber' | 'pagar'
   let ls; try { ls = await finLer(`/contas/${tipo}?dataVencimentoInicial=${F.de}&dataVencimentoFinal=${F.ate}`, 20); await resolverNomes(ls); await finCadastros().catch(() => { }); } catch (e) { return $('#main .dash').innerHTML = erroFin(e); }
   // a lista do Bling demora a refletir a baixa e não traz o saldo das parciais: corrige com o que o app já sabe e lê o saldo das parciais
   FIN.quit = FIN.quit || {}; FIN.parc = FIN.parc || {};
-  ls.forEach(x => { if ([1, 3].includes(+x.situacao) && FIN.quit[x.id] && Date.now() - FIN.quit[x.id] < 15 * 60000) x.situacao = 2; });
+  ls.forEach(x => { if ([1, 3].includes(+x.situacao) && FIN.quit[x.id] && Date.now() - FIN.quit[x.id] < 15 * 60000) x.situacao = 2; if ([1, 3].includes(+x.situacao) && FIN.cancel?.[x.id]) x.situacao = rec ? 5 : 4; });
   const parcFalta = ls.filter(x => +x.situacao === 3 && x.saldo == null && !(x.id in FIN.parc));
   if (parcFalta.length) Promise.all(parcFalta.slice(0, 15).map(x => finUm(`/contas/${tipo}/${x.id}`).then(d => { FIN.parc[x.id] = d?.saldo != null ? val(d.saldo) : null; if (d && +d.situacao === 2) FIN.quit[x.id] = Date.now(); }).catch(() => { }))).then(() => { if (FIN['ls_' + tipo] === ls) { ls.forEach(x => { if (FIN.quit[x.id] && [1, 3].includes(+x.situacao)) x.situacao = 2; }); desenha(); } });
   FIN['ls_' + tipo] = ls;
@@ -5109,6 +5109,26 @@ const opcoes = (ls, sel, vazio) => `<option value="">${vazio}</option>` + ls.map
 const tipoCat = c => { const pai = (c.idCategoriaPai && String(c.idCategoriaPai) !== '0') ? (FIN.cats || []).find(y => String(y.id) === String(c.idCategoriaPai)) : null; return +(c.tipo || pai?.tipo || 0); };
 const catsDo = (tipo, atual) => (FIN.cats || []).filter(c => String(c.id) === String(atual) || (tipo === 'receber' ? [2, 3, 4] : [1, 3, 5]).includes(tipoCat(c)))
   .map(c => ({ id: c.id, descricao: nomeCatBling(c.id) || c.descricao })).sort((a, b) => a.descricao.localeCompare(b.descricao));
+// conta cancelada no Bling (ex.: boleto cancelado porque o cliente pagou por Pix): não aceita baixa.
+// O app cria uma conta nova igual (mesmo cliente, valor e referência ao pedido) com a forma usada e já dá baixa nela
+async function recebimentoDeCancelada(tipo, id, c) {
+  const rec = tipo === 'receber', v0 = val(c.valor); FIN.cancel = FIN.cancel || {}; FIN.cancel[id] = 1;
+  const formaSug = (formasAtivas().find(f => /pix/i.test(f.descricao || '')) || {}).id || '';
+  modal(`<h3 style="margin-top:0">Conta cancelada no Bling</h3>
+   <p style="margin-top:0">${esc(nomeContato(c.contato))} · ${brl(v0)} · venc. ${c.vencimento ? dstr(c.vencimento + 'T12:00') : '—'}${c.numeroDocumento ? ' · doc ' + esc(c.numeroDocumento) : ''}. Ela foi <b>cancelada</b> (o boleto cancelado cancela a conta), então o Bling não aceita baixa nela.</p>
+   <p class="psub">Para registrar o ${rec ? 'recebimento' : 'pagamento'} por outra forma, o app cria uma conta nova igual (mesmo ${rec ? 'cliente' : 'fornecedor'}, valor e referência ao pedido) e já dá baixa. A cancelada fica como está.</p>
+   <div class="row" style="gap:10px;flex-wrap:wrap"><div><label>Valor</label><input type="number" step="0.01" min="0.01" id="rcV" value="${v0.toFixed(2)}" style="width:110px"></div><div><label>Data do ${rec ? 'recebimento' : 'pagamento'}</label><input type="date" id="rcD" value="${hojeISO()}" max="${hojeISO()}"></div>
+    <div style="flex:1;min-width:150px"><label>Forma</label><select id="rcF">${opcoes(formasAtivas(), formaSug, '— forma —')}</select></div><div style="flex:1;min-width:160px"><label>Conta financeira</label><select id="rcC">${opcoes(FIN.contas || [], contaPadraoForma('Pix') || '', '— escolha —')}</select></div></div>
+   <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="rcOk">Lançar e dar baixa</button></div>`);
+  $('#rcOk').onclick = async () => { const v = Math.round((+$('#rcV').value || 0) * 100) / 100, d = $('#rcD').value || hojeISO(), conta = $('#rcC').value; if (!(v > 0)) return toast('Coloque o valor'); if (!conta) return toast('Escolha a conta financeira'); if (!$('#rcF').value) return toast('Escolha a forma');
+    $('#rcOk').disabled = true; const hist = `${(c.historico || '').split(' - INFORMAÇÕES CANCELAMENTO')[0] || 'Conta ' + (c.numeroDocumento || id)} · ${rec ? 'recebido' : 'pago'} por ${(formasAtivas().find(f => String(f.id) === $('#rcF').value)?.descricao || 'outra forma')} (substitui a conta cancelada ${c.numeroDocumento || id})`;
+    let nid; try { const r = await finEsc('POST', `/contas/${tipo}`, { contato: { id: c.contato?.id }, valor: v, vencimento: d, competencia: c.competencia || d, dataEmissao: d, numeroDocumento: (c.numeroDocumento || '') + (c.numeroDocumento ? '-P' : ''), historico: hist, formaPagamento: { id: +$('#rcF').value }, ...(c.categoria?.id ? { categoria: { id: c.categoria.id } } : {}), portador: { id: +conta } }); nid = r?.data?.id; if (!nid) throw new Error('o Bling não devolveu a conta'); }
+    catch (e) { $('#rcOk').disabled = false; return toast('O Bling não aceitou a conta nova: ' + msgBling(e)); }
+    const semPort = /bling conta/i.test((FIN.contas || []).find(x => String(x.id) === conta)?.descricao || '');
+    try { await finEsc('POST', `/contas/${tipo}/${nid}/baixar`, { data: d, valor: v, valorPago: v, valorRecebido: v, ...(semPort ? {} : { portador: { id: +conta } }), ...(c.categoria?.id ? { categoria: { id: c.categoria.id } } : {}), historico: hist });
+      FIN.quit = FIN.quit || {}; FIN.quit[nid] = Date.now(); await marcarBaixa([nid]); fecharModal(); toast(`${rec ? 'Recebimento' : 'Pagamento'} de ${brl(v)} lançado e baixado em ${dstr(d + 'T12:00')}`, 6000); telaContas(tipo); }
+    catch (e) { fecharModal(); toast(`A conta nova foi criada, mas o Bling não deu baixa (${msgBling(e)}). Dê baixa nela em Contas a ${tipo}.`, 8000); telaContas(tipo); } };
+}
 async function baixarConta(tipo, id, c) {
   modal('<div class="loading">Preparando a baixa…</div>');
   try { c = c || await finUm(`/contas/${tipo}/${id}`); await finCadastros(); } catch (e) { fecharModal(); return erro(e); }
@@ -5116,6 +5136,7 @@ async function baixarConta(tipo, id, c) {
   // categoria pelo vendedor do pedido (representante, PJ, CLT, distribuidor: Time → categoria das vendas)
   let catV = null, vendV = null; if (rec && /venda/i.test(c.origem?.tipoOrigem || '') && c.origem?.numero) { const pd = await db.pedidoPorNumeroBling(c.origem.numero).catch(() => null); if (pd?.criado_por) { catV = (S.base.regras.time || {})[pd.criado_por]?.cat || null; vendV = nomeDe(pd.criado_por); } }
   const catSel = catV || c.categoria?.id;
+  if (+c.situacao === 5 || (tipo === 'pagar' && +c.situacao === 4)) return recebimentoDeCancelada(tipo, id, c);
   if (saldo <= 0.004 || +c.situacao === 2) { FIN.quit = FIN.quit || {}; FIN.quit[id] = Date.now(); return modal(`<h3 style="margin-top:0">Conta já quitada ✓</h3><p>${esc(nomeContato(c.contato))} · ${brl(val(c.valor))}: o saldo está em <b>R$ 0,00</b>, então não falta nada a ${rec ? 'receber' : 'pagar'}. O Bling às vezes ainda mostra "Parcial" na lista por alguns minutos depois da última baixa.</p><div class="row" style="justify-content:flex-end"><button class="btn pri" id="bxQOk">Ok</button></div>`), $('#bxQOk').onclick = () => { fecharModal(); telaContas(tipo); }; }
   modal(`<h3 style="margin-top:0">${rec ? 'Receber' : 'Pagar'} · ${esc(nomeContato(c.contato))}</h3>
    <p style="margin:0">Saldo de <b>${brl(saldo)}</b> (vencimento ${c.vencimento ? dstr(c.vencimento + 'T12:00') : '—'}).</p>
@@ -5148,7 +5169,7 @@ async function baixarConta(tipo, id, c) {
         else restoTxt = ` · fica em aberto ${brl(resto)}`; }
       FIN.quit = FIN.quit || {}; FIN.parc = FIN.parc || {}; if (!vp) FIN.quit[id] = Date.now(); else FIN.parc[id] = Math.round((saldo - vp) * 100) / 100;
       if (!vp) await marcarBaixa([id]); fecharModal(); toast(`${rec ? 'Recebimento' : 'Pagamento'} de ${brl(totPg)} baixado no Bling${notaJM ? ' (' + notaJM + ')' : ''}${restoTxt}`, 6000); telaContas(tipo); }
-    catch (e) { $('#bxOk').disabled = false; modal(`<h3>O Bling recusou a baixa</h3><p style="font-size:13px;color:var(--t-bad)">${esc(e.message)}</p><div class="row" style="justify-content:flex-end"><button class="btn pri" onclick="fecharModal()">Ok</button></div>`); } };
+    catch (e) { if (/foi cancelada/i.test(e.message || '')) return recebimentoDeCancelada(tipo, id, { ...c, situacao: 5 }); $('#bxOk').disabled = false; modal(`<h3>O Bling recusou a baixa</h3><p style="font-size:13px;color:var(--t-bad)">${esc(e.message)}</p><div class="row" style="justify-content:flex-end"><button class="btn pri" onclick="fecharModal()">Ok</button></div>`); } };
 }
 // memória da categoria de cada item de nota, por fornecedor (a mesma usada na entrada de nota do estoque)
 const ncChaveIt = (pre, it) => (pre.docForn || '') + '|' + (it.codigo || nrmN(it.descricao || ''));
