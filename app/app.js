@@ -2113,6 +2113,7 @@ function telaAbertura() {
     return ls.map((l, i) => { const ult = i === ls.length - 1, v = ult ? Math.round((tot - soma) * 100) / 100 : Math.round((+l.querySelector('.pv').value || 0) * 100) / 100; soma += v;
       return { forma: l.querySelector('.pf').value, valor: v, vencimento: l.querySelector('.pd').value || null }; }); };
   if ($('#oCons')) $('#oCons').onchange = () => { const on = $('#oCons').checked; $('#oPagWrap').hidden = on; $('#oConsInfo').hidden = !on;
+    document.querySelectorAll('.olp').forEach(i => { if (on && Math.abs(+i.value - +i.dataset.tab) < 0.001) { i.dataset.cons = i.value; i.value = PRECO_CONSIG().toFixed(2); i.dispatchEvent(new Event('input')); } else if (!on && i.dataset.cons != null) { i.value = i.dataset.cons; delete i.dataset.cons; i.dispatchEvent(new Event('input')); } });
     const lb = $('#oBling')?.closest('label'); if (lb) lb.style.display = on ? 'none' : 'flex';
     $('#oSave').textContent = on ? '🤝 Deixar em consignado' : 'Lançar venda'; const t = calc(); if ($('#oConsV')) $('#oConsV').textContent = t.un ? `Deixando ${t.un} un. · ${brl(t.tot)} em mercadoria.` : ''; };
   const abrirDiv = on => { $('#oDiv').checked = on; $('#oDivBox').hidden = !on; document.querySelector('.pay').classList.toggle('apagado', on); $('#oVencBox').classList.toggle('apagado', on); };
@@ -2188,7 +2189,7 @@ function telaAbertura() {
           patch: { etapa: 'consignado', etapa_motivo: 'Abertura em consignado', expositor_id: $('#oExp').value ? +$('#oExp').value : null, condicao: 'Consignado', pedido_minimo: +$('#oMin').value || 150, cadencia_dias: $('#oCad').value ? +$('#oCad').value : 7 } });
         if ($('#oExp').value) registrarExpositor(p.id, +$('#oExp').value, 'consignado');
         estoqueConsignado(Object.fromEntries(dx.map(i => [i.produto_id, i.quantidade])), `Consignado · ${p.nome}`);
-        if (guardar && Object.keys(novosPrecos).length) { try { await db.salvarPrecos(p.id, novosPrecos); } catch (e) { } }
+        if (Object.keys(novosPrecos).length) { try { await db.salvarPrecos(p.id, novosPrecos); } catch (e) { } }
         await atualizarUm(p.id); const n = S.pdvs.find(x => x.id === p.id);
         toast(`🤝 Consignado deixado em ${p.nome}: ${t.un} un. (${brl(t.tot)}). Acerto em ${dstr(n?.proxima_reposicao)}.`); S.abPdv = null;
         const volta = S.vendaVolta; S.vendaVolta = null;
@@ -3789,6 +3790,9 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-copi
 async function registrarExpositor(pdvId, expId, tipo) { const h = { ...(S.base.regras.expositores_hist || {}) }; h[pdvId] = [...(h[pdvId] || []), { expositor_id: expId, tipo, em: new Date().toISOString(), por: S.eu.nome || '' }];
   try { await db.salvarRegra('expositores_hist', h); S.base.regras.expositores_hist = h; } catch (e) { } }
 function voltarDaRep() { const v = S.repVolta; S.repVolta = null; S.contando = null; if (v?.aba === 'pedidos') irPara('pedidos'); else if (v?.aba === 'abertura') irPara('abertura'); else if (v?.aba === 'perfil') abrirPerfil(v.id); else if (v?.aba === 'mapa') { S.sel = v.id; irPara('mapa'); } else irPara('rota'); }
+// preço do consignado: o combinado com o cliente; sem combinado, o padrão do consignado (Regras: preco_consignado, R$ 4,80), não o de tabela
+const PRECO_CONSIG = () => +(S.base.regras.preco_consignado ?? 4.8) || 4.8;
+const precoCons = (precos, pr) => Number((precos || {})[pr.id] ?? PRECO_CONSIG());
 async function telaReposicao() {
   const p = S.pdvs.find(x => x.id === S.contando);
   if (!p) { $('#main').innerHTML = '<section class="view on"><div class="empty">Escolha um cliente no <b>Dia de rota</b> para começar.</div></section>'; return; }
@@ -3800,7 +3804,7 @@ async function telaReposicao() {
   const enc = !re && (S.base.regras.encomendas || {})[p.id], rasc = !re && !enc && (S.base.regras.rascunhos_rep || {})[p.id], encL = enc?.linhas || rasc?.linhas || {};
   if (re) ant = Object.fromEntries(re.contagens.map(c => [c.produto_id, c.deixado_anterior]));
   const ex = expo(p.expositor_id), cons = p.condicao === 'Consignado';
-  const preco = pr => Number(precos[pr.id] ?? pr.preco);
+  const preco = pr => cons ? precoCons(precos, pr) : Number(precos[pr.id] ?? pr.preco);
   const formaIni = re?.condicao && FORMAS.includes(re.condicao) ? re.condicao : FORMAS.includes(p.condicao) ? p.condicao : 'Boleto';
   let h = `<section class="view on"><div class="count"><div class="toolbar"><h2 style="font-family:var(--fh);margin:0">${esc(p.nome)}</h2><span class="badge">Expositor ${esc(ex.nome)} · ${ex.capacidade} un.</span>${re ? '<span class="badge" style="background:var(--bg-warn)">Reabrindo a reposição</span>' : ''}${enc ? `<span class="badge" style="background:var(--bg-ok)">📦 Encomenda de ${dstr(enc.em)}${enc.por ? ' · ' + esc(enc.por) : ''}</span>` : ''}</div>
   <div class="atalhos"><b>Atalhos do pedido</b>${KITS.map((k, i) => `<button class="mini" type="button" data-kit="${i}">+ ${k.n} <b class="kq" data-kq="${i}"></b></button>`).join('')}<span class="atsep"></span><button class="mini" type="button" id="kUlt">↻ Último pedido</button><button class="mini" type="button" id="kZerar">Zerar repor</button><button class="mini" type="button" id="kZerEnc">Zerar encontrados</button><button class="mini" type="button" id="kZerTudo">Zerar tudo</button></div>
@@ -4108,7 +4112,7 @@ function cadastroFiscal(p) {
 async function reaverConsignado(p) {
   modal('<div class="loading">Lendo o que ficou no cliente…</div>');
   let dx, precos = {}, dCons = null; try { [dx, precos, dCons] = await Promise.all([db.ultimoDeixado(p.id), db.precosCliente(p.id).catch(() => ({})), db.dataConsignado(p.id).catch(() => null)]); } catch (e) { fecharModal(); return erro(e); }
-  const prods = S.base.produtos.filter(x => x.ativo !== false && (x.preco > 0 || dx.por[x.id])), preco = x => Number(precos[x.id] ?? x.preco) || 0;
+  const prods = S.base.produtos.filter(x => x.ativo !== false && (x.preco > 0 || dx.por[x.id])), preco = x => precoCons(precos, x) || 0;
   modal(`<h3 style="margin-top:0">Reaver consignado · ${esc(p.nome)}</h3><p class="psub" style="margin-top:0">"Tinha" é o que ficou consignado na última visita${dx.em ? ' (' + dstr(dx.em) + ')' : ''}. Coloque quanto você <b>encontrou</b>: o cliente paga o que vendeu (tinha − encontrou), numa venda separada. Ajuste o "tinha" se precisar.</p>
    <div style="overflow-x:auto"><table class="dped sem-cartao rvTab"><tr><th>Produto</th><th style="text-align:right">Tinha</th><th style="text-align:right">Encontrei</th><th style="text-align:right">Vendeu</th><th style="text-align:right">Preço</th><th style="text-align:right">A pagar</th></tr>
    ${prods.map(x => `<tr class="rvL" data-p="${x.id}"><td>${esc(nomeProd(x))}</td><td style="text-align:right"><input class="rvA" type="number" min="0" step="1" inputmode="numeric" value="${dx.por[x.id] || 0}"></td><td style="text-align:right"><input class="rvE" type="number" min="0" step="1" inputmode="numeric" placeholder="0"></td><td style="text-align:right"><b class="rvS"></b></td><td style="text-align:right"><input class="rvP" type="number" min="0" step="0.01" inputmode="decimal" value="${preco(x).toFixed(2)}"></td><td style="text-align:right" class="rvT"></td></tr>`).join('')}
@@ -4690,7 +4694,7 @@ async function telaPedidos() {
   const nomeP = id => (perfis.find(p => p.id === id)?.nome || '').split(' ')[0];
   // consignados em aberto (não são pedido ainda: o que ficou no cliente até o acerto)
   const prodC = Object.fromEntries(S.base.produtos.map(x => [x.id, x])), cliC = pdvsVisiveis().filter(p => p.etapa === 'consignado');
-  let consT = []; try { consT = (await db.consignadosAbertos(cliC.map(p => p.id))).map(v => { const p = S.pdvs.find(x => x.id === v.pdv_id), its = v.contagens.filter(c => +c.reposto > 0).map(c => { const pr = prodC[c.produto_id], pu = +(p.precos?.[c.produto_id] ?? pr?.preco ?? 0); return { nome: pr ? nomeProd(pr) : 'Produto', q: +c.reposto, pu, v: +c.reposto * pu }; });
+  let consT = []; try { consT = (await db.consignadosAbertos(cliC.map(p => p.id))).map(v => { const p = S.pdvs.find(x => x.id === v.pdv_id), its = v.contagens.filter(c => +c.reposto > 0).map(c => { const pr = prodC[c.produto_id], pu = pr ? precoCons(p.precos, pr) : 0; return { nome: pr ? nomeProd(pr) : 'Produto', q: +c.reposto, pu, v: +c.reposto * pu }; });
     return { v, p, its, un: its.reduce((a, x) => a + x.q, 0), val: its.reduce((a, x) => a + x.v, 0), dias: Math.floor((Date.now() - new Date(v.em)) / DIA) }; }).sort((a, b) => new Date(b.v.em) - new Date(a.v.em)); } catch (e) { }
   const verCons = c => { modal(`<h3>🤝 Consignado · <a href="#" id="vcPerf">${esc(c.p.nome)}</a></h3><p style="color:var(--soft);margin-top:0">Deixado em ${dstr(c.v.em)} · há ${c.dias} dia${c.dias === 1 ? '' : 's'}${c.v.usuario_id ? ' · por ' + esc(nomeP(c.v.usuario_id)) : ''}. Ainda não é venda: nada no Bling.</p>
     <table class="dped"><tr><th>Produto</th><th style="text-align:right">Qtd.</th><th style="text-align:right">Preço</th><th style="text-align:right">Total</th></tr>${c.its.map(x => `<tr><td>${esc(x.nome)}</td><td style="text-align:right">${fmt(x.q)}</td><td style="text-align:right">${brl(x.pu)}</td><td style="text-align:right">${brl(x.v)}</td></tr>`).join('')}<tr><td><b>Total deixado</b></td><td style="text-align:right"><b>${fmt(c.un)}</b></td><td></td><td style="text-align:right"><b>${brl(c.val)}</b></td></tr></table>
