@@ -2192,8 +2192,10 @@ function telaAbertura() {
     if (entO.on()) { const e = entO.ler(); if (!e.data) return toast('Escolha a data da entrega');
       const q = {}, precos = {}; itens.forEach(i => { if (i.quantidade) q[i.produto_id] = i.quantidade; precos[i.produto_id] = i.preco_unit; });
       $('#oSave').disabled = true;
-      try { await salvarEncomenda(p.id, { tipo: 'venda', q, precos, pago: $('#oPago')?.checked, pediuNf: $('#oNf')?.checked, obsV: $('#oObs')?.value || '', forma: div ? f1 : c, vencimento: venc, exp: $('#oExp').value ? +$('#oExp').value : null, min: +$('#oMin').value || null, ...e });
-        toast(`📦 Venda para entrega salva para ${dstr(e.data + 'T12:00')}: entra na rota desse dia`); S.abPdv = null; const volta = S.vendaVolta; S.vendaVolta = null;
+      let adiant = encVenda(p.id)?.adiant || null;
+      if ($('#oPago')?.checked && !adiant) { try { adiant = await lancarAdiantamento(p, t.tot, cpO?.valor(), e.data); } catch (er) { toast('Adiantamento não lançado em Caixas e bancos: ' + msgBling(er)); } }
+      try { await salvarEncomenda(p.id, { tipo: 'venda', adiant, q, precos, pago: $('#oPago')?.checked, pediuNf: $('#oNf')?.checked, obsV: $('#oObs')?.value || '', forma: div ? f1 : c, vencimento: venc, exp: $('#oExp').value ? +$('#oExp').value : null, min: +$('#oMin').value || null, ...e });
+        toast(`📦 Venda para entrega salva para ${dstr(e.data + 'T12:00')}: entra na rota desse dia${adiant ? ' · pagamento já lançado em Caixas e bancos' : ''}`); S.abPdv = null; const volta = S.vendaVolta; S.vendaVolta = null;
         if (volta?.aba === 'perfil') abrirPerfil(p.id); else if (volta?.aba === 'mapa') { S.sel = p.id; irPara('mapa'); } else if (volta?.aba === 'rota') irPara('rota'); else telaAbertura(); } catch (er) { erro(er); $('#oSave').disabled = false; } return; }
     $('#oSave').disabled = true;
     try {
@@ -2205,13 +2207,14 @@ function telaAbertura() {
         itens,
         patch: { etapa: 'avaliacao', avaliacao_inicio: hoje.toISOString().slice(0, 10), expositor_id: $('#oExp').value ? +$('#oExp').value : null, condicao: div ? f1 : c, pedido_minimo: +$('#oMin').value || 150, cadencia_dias: $('#oCad').value ? +$('#oCad').value : null } });
       if (!jaCliente && $('#oExp').value) registrarExpositor(p.id, +$('#oExp').value, 'primeira venda');
-      if (encVenda(p.id)) await apagarEncomenda(p.id);
+      const adiantV = encVenda(p.id)?.adiant || null; if (encVenda(p.id)) await apagarEncomenda(p.id);
       await atualizarUm(p.id); const n = S.pdvs.find(x => x.id === p.id);
       toast(jaCliente ? `Venda lançada para ${p.nome}.` : `Venda lançada para ${p.nome}. Primeira reposição em ${dstr(n.proxima_reposicao)}.`);
       if (guardar && JSON.stringify(novosPrecos) !== JSON.stringify(S.precosCli || {})) { try { await db.salvarPrecos(p.id, novosPrecos); } catch (e) { toast('Venda salva, mas os preços do cliente não foram guardados: rode o SQL 015'); } }
       setNfCliente(p.id, $('#oNf')?.checked);
       if ($('#oNf')?.checked && reg?.pedido?.id) await salvarPedFin(reg.pedido.id, { pediu_nf: true });
-      if (mandar && reg?.pedido?.id) await enviarAoBling(reg.pedido.id, p.nome, $('#oPago')?.checked, true, cpO?.valor()); S.abPdv = null;
+      if (mandar && reg?.pedido?.id) await enviarAoBling(reg.pedido.id, p.nome, $('#oPago')?.checked, true, adiantV?.conta || cpO?.valor()); S.abPdv = null;
+      if (adiantV) { if (mandar && $('#oPago')?.checked) { fecharAdiantamento(adiantV, reg?.pedido?.id); } else toast('⚠️ Esta entrega tinha adiantamento lançado em Caixas e bancos: confira se não ficou em dobro.'); }
       const volta = S.vendaVolta; S.vendaVolta = null;
       if (S.prosp) { PZ.visHoje[p.id] = 'fechou'; PZ.aberto = null; irPara('mapa'); }
       else if (volta?.aba === 'perfil') abrirPerfil(p.id);
@@ -3752,6 +3755,18 @@ const entregaTxt = e => [e.origem ? ORIGENS[e.origem] : null, e.periodo && e.per
 // encomenda vale para o dia da rota quando não tem data ou a data já chegou
 const encDoDia = (e, d) => !!e && (!e.data || e.data <= d);
 async function salvarEncomenda(pdvId, obj) { const todas = { ...(S.base.regras.encomendas || {}), [pdvId]: { ...obj, em: new Date().toISOString(), por: S.eu.nome || '' } }; await db.salvarRegra('encomendas', todas); S.base.regras.encomendas = todas; }
+// encomenda paga antes da entrega: o dinheiro entra já em Caixas e bancos (adiantamento); na entrega, a baixa do pedido
+// faz o lançamento definitivo e o adiantamento é apagado, para não contar duas vezes
+async function lancarAdiantamento(p, valor, conta, dataEnt) {
+  if (!conta || !(valor > 0)) return null; const hoje = hojeISO();
+  const cat = (FIN.cats || []).find(c => /venda/i.test(c.descricao || '') && [2, 4].includes(+c.tipo))?.id || 14749581471;
+  const r = await finEsc('POST', '/caixas', { data: hoje, competencia: hoje, valor: Math.round(valor * 100) / 100, debCred: 'C', idContaContabil: +conta, contaFinanceira: { id: +conta }, categoria: { id: +cat }, observacoes: `Adiantamento · encomenda de ${p.nome}${dataEnt ? ' · entrega ' + dstr(dataEnt + 'T12:00') : ''} (o app apaga este lançamento quando a entrega for baixada)` });
+  FIN.saldos = null; return { caixaId: r?.data?.id || r?.id || null, conta: +conta, valor, data: hoje };
+}
+async function fecharAdiantamento(adiant, pedidoId) {
+  if (!adiant?.caixaId) return; if (pedidoId && !pedFin(pedidoId).pago) return toast('⚠️ A baixa do pedido não confirmou: o adiantamento continua em Caixas e bancos. Confira lá.');
+  try { await finEsc('DELETE', '/caixas/' + adiant.caixaId); FIN.saldos = null; } catch (e) { toast('⚠️ Apague à mão em Caixas e bancos o adiantamento de ' + brl(adiant.valor) + ' (' + dstr(adiant.data + 'T12:00') + '): ' + msgBling(e)); }
+}
 async function apagarEncomenda(pdvId) { const todas = { ...(S.base.regras.encomendas || {}) }; if (!todas[pdvId]) return; delete todas[pdvId]; await db.salvarRegra('encomendas', todas).catch(() => { }); S.base.regras.encomendas = todas; }
 // Pix: mostra a chave para passar ao cliente sempre que Pix estiver escolhido na tela
 const chavePix = () => S.base?.regras?.pix_chave || '51999540937';
@@ -3892,7 +3907,9 @@ async function telaReposicao() {
             try { await db.bling('atualizar_pedido', { pedido_id: pedId }); estoqueBling(pedId, 'relancar'); blingTxt = ' · pedido atualizado no Bling'; } catch (er) { blingTxt = ' · Bling não atualizado: ' + er.message; } }
           else { const ped = await db.criarPedidoEntrega({ pdvId: p.id, usuarioId: S.eu.id, itens: itensE, pedido: { tipo: cons ? 'reposicao_consignado' : 'reposicao', condicao: g.condicao, unidades: t.un, valor: g.total, pago_na_hora: false, vencimento: g.vencimento, ...g.extra } }); pedId = ped.id; }
         }
-        await salvarEncomenda(p.id, { tipo: 'reposicao', linhas: ln, pag: { forma: g.forma, vencimento: g.vencimento, parcelas: g.parcelas, frete: g.frete, pago: g.pago, pediuNf: g.pediuNf }, bling: mandar, pedido_id: pedId, ...e });
+        let adiantR = enc?.adiant || null;
+        if (g.pago && !adiantR) { try { adiantR = await lancarAdiantamento(p, g.total, g.pagoConta, e.data); } catch (er) { toast('Adiantamento não lançado em Caixas e bancos: ' + msgBling(er)); } }
+        await salvarEncomenda(p.id, { tipo: 'reposicao', adiant: adiantR, linhas: ln, pag: { forma: g.forma, vencimento: g.vencimento, parcelas: g.parcelas, frete: g.frete, pago: g.pago, pediuNf: g.pediuNf }, bling: mandar, pedido_id: pedId, ...e });
         if (rasc) { const tr = { ...(S.base.regras.rascunhos_rep || {}) }; delete tr[p.id]; db.salvarRegra('rascunhos_rep', tr).catch(() => { }); S.base.regras.rascunhos_rep = tr; }
         toast(`📦 Entrega salva para ${dstr(e.data + 'T12:00')}: entra na rota desse dia${blingTxt}`); S.contando = null; voltarDaRep();
         setNfCliente(p.id, g.pediuNf);
@@ -3925,7 +3942,7 @@ async function telaReposicao() {
         if (jaNoBling) (antes !== agora || enc.pag?.forma !== g.forma ? db.bling('atualizar_pedido', { pedido_id: enc.pedido_id }).then(() => toast('Pedido atualizado no Bling')).catch(er => toast('Pedido não atualizado no Bling: ' + er.message)) : Promise.resolve())
           .then(() => estoqueBling(enc.pedido_id, 'relancar')).then(() => estoqueBling(enc.pedido_id, 'lancar')); // entrega feita: agora sai do estoque
         if (jaNoBling && !g.pago) db.bling('contas_pedido', { pedido_id: enc.pedido_id }).then(c => salvarPedFin(enc.pedido_id, { contas: c.contas })).catch(er => toast('Conta a receber não lançada no Bling: ' + msgBling(er)));
-        if (jaNoBling && g.pago) baixarNoBling(enc.pedido_id, g.pagoConta).then(({ falha }) => toast(falha.length ? 'Pagamento não baixado no Bling: veja o pedido' : 'Pagamento baixado no Bling ✓')).catch(er => toast('Baixa não feita: ' + msgBling(er)));
+        if (jaNoBling && g.pago) baixarNoBling(enc.pedido_id, enc.adiant?.conta || g.pagoConta).then(({ falha }) => { toast(falha.length ? 'Pagamento não baixado no Bling: veja o pedido' : 'Pagamento baixado no Bling ✓'); if (enc.adiant) fecharAdiantamento(enc.adiant, falha.length ? null : enc.pedido_id); }).catch(er => toast('Baixa não feita: ' + msgBling(er)));
       } else reg = await db.registrarReposicao({ pdvId: p.id, usuarioId: S.eu.id, contagens, itens, pedido: pedidoNovo });
       if (enc) await apagarEncomenda(p.id);
       if (rasc) { const tr = { ...(S.base.regras.rascunhos_rep || {}) }; delete tr[p.id]; db.salvarRegra('rascunhos_rep', tr).catch(() => { }); S.base.regras.rascunhos_rep = tr; }
@@ -3940,7 +3957,7 @@ async function telaReposicao() {
       S.reabrir = null; await recarregar(); await avaliarRisco(); toast('Reposição registrada.' + extra); voltarDaRep();
       setNfCliente(p.id, g.pediuNf);
       if (g.pediuNf && reg.pedido?.id) await salvarPedFin(reg.pedido.id, { pediu_nf: true });
-      if (mandar && reg.pedido && !jaNoBling && (cons ? t.so : t.un) > 0) enviarAoBling(reg.pedido.id, p.nome, g.pago, !cons, g.pagoConta);
+      if (mandar && reg.pedido && !jaNoBling && (cons ? t.so : t.un) > 0) enviarAoBling(reg.pedido.id, p.nome, g.pago, !cons, enc?.adiant?.conta || g.pagoConta).then(() => { if (enc?.adiant && g.pago) fecharAdiantamento(enc.adiant, reg.pedido.id); });
       // consignado: o vendido já tinha saído do estoque quando ficou no cliente; sai agora o que foi reposto (fica no cliente) e as bonificações
       if (cons) { const q = {}; contagens.forEach(c => { if (+c.reposto > 0) q[c.produto_id] = (q[c.produto_id] || 0) + +c.reposto; }); itens.forEach(i => { if (+i.bonificado > 0) q[i.produto_id] = (q[i.produto_id] || 0) + +i.bonificado; }); estoqueConsignado(q, `Acerto do consignado · ${p.nome}`); }
     } catch (e) { erro(e); $('#fechar').disabled = false; }
