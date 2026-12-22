@@ -228,7 +228,7 @@ function telaPrimeiroAcesso(user) {
 const ABAS = {
   comercial: [['mapa', 'Mapa'], ['funil', 'Funil'], ['trello', 'Trello'], ['tarefas', 'Tarefas'], ['agenda', 'Agenda'], ['carteira', 'Negócios'], ['contatos', 'Contatos'], ['abertura', 'Cadastrar venda'], ['painel', 'Painel'], ['uploads', 'Uploads'], ['regras', 'Regras e metas'], ['pedidos', 'Pedidos'], ['time', 'Time'], ['meu', 'Meu desempenho']],
   operacao: [['rota', 'Dia de rota'], ['reposicao', 'Reposição'], ['resumo', 'Resumo do dia'], ['estoque', 'Estoque']],
-  financeiro: [['fpainel', 'Painel financeiro'], ['freceber', 'Contas a receber'], ['fpagar', 'Contas a pagar'], ['fcaixa', 'Caixas e bancos'], ['fficha', 'Ficha do cliente'], ['ffat', 'Faturamento'], ['fdia', 'Controle do dia'], ['fcomis', 'Comissões']] };
+  financeiro: [['fpainel', 'Painel financeiro'], ['freceber', 'Contas a receber'], ['fpagar', 'Contas a pagar'], ['fcaixa', 'Caixas e bancos'], ['fdre', 'DRE'], ['fficha', 'Ficha do cliente'], ['ffat', 'Faturamento'], ['fdia', 'Controle do dia'], ['fcomis', 'Comissões']] };
 let lado = 'comercial';
 // menu lateral: grupos (CRM, Reposição, Ajustes) com ícones; recolhe para só os ícones e lembra a escolha
 const ICO = {
@@ -251,13 +251,13 @@ const ICO = {
   recolher: '<rect x="3" y="3" width="18" height="18"/><path d="M9 3v18M15 9l-3 3 3 3"/>', abrir: '<rect x="3" y="3" width="18" height="18"/><path d="M9 3v18M13 9l3 3-3 3"/>',
   seta: '<path d="m6 9 6 6 6-6"/>', pedidos: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6M9 12h6"/>', estoque: '<path d="M3 21V9l9-6 9 6v12"/><path d="M7 21v-8h10v8M7 17h10"/>', freceber: '<path d="M12 3v14M6 11l6 6 6-6M4 21h16"/>', fpainel: '<path d="M3 3v18h18"/><path d="M7 14l3-3 3 3 5-6"/><circle cx="18" cy="8" r="1.5"/>', fpagar: '<path d="M12 17V3M6 9l6-6 6 6M4 21h16"/>', fcaixa: '<rect x="3" y="6" width="18" height="13"/><path d="M3 10h18M7 15h4"/>', lupa: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>', filtro: '<path d="M4 6h16M7 12h10M10 18h4"/>',
   pino: '<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/>',
-  fficha: '<rect x="4" y="3" width="16" height="18"/><circle cx="12" cy="9" r="2.5"/><path d="M8 16c.6-2 2.1-3 4-3s3.4 1 4 3"/>', ffat: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  fficha: '<rect x="4" y="3" width="16" height="18"/><circle cx="12" cy="9" r="2.5"/><path d="M8 16c.6-2 2.1-3 4-3s3.4 1 4 3"/>', ffat: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>', fdre: '<path d="M5 3h14v18H5z"/><path d="M8 8h8M8 12h8M8 16h5"/>',
   fdia: '<rect x="3" y="6" width="18" height="13"/><circle cx="12" cy="12.5" r="2.5"/><path d="M3 10h2M19 10h2M3 15h2M19 15h2"/>', fcomis: '<path d="M19 5 5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/>',
   meu: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>',
   time: '<circle cx="8" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M2.5 19c.5-3.2 2.7-5 5.5-5s5 1.8 5.5 5M14 14.6c.9-.4 1.9-.6 3-.6 2.4 0 4.2 1.5 4.6 4.5"/>' };
 const ico = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" stroke-linejoin="miter">${ICO[k] || ''}</svg>`;
 const MENU = [{ g: 'CRM', lado: 'comercial', it: ['meu', 'funil', 'trello', 'mapa', 'tarefas', 'agenda', 'carteira', 'contatos', 'abertura', 'pedidos', 'painel', 'uploads'] },
-  { g: 'Reposição', lado: 'operacao', it: ['rota', 'reposicao', 'resumo'] }, { g: 'Estoque', lado: 'operacao', it: ['estoque'] }, { g: 'Financeiro', lado: 'comercial', it: ['fpainel', 'freceber', 'fpagar', 'fcaixa', 'fficha', 'ffat', 'fdia', 'fcomis'] }, { g: 'Ajustes', lado: 'comercial', it: ['regras', 'time'] }];
+  { g: 'Reposição', lado: 'operacao', it: ['rota', 'reposicao', 'resumo'] }, { g: 'Estoque', lado: 'operacao', it: ['estoque'] }, { g: 'Financeiro', lado: 'comercial', it: ['fpainel', 'freceber', 'fpagar', 'fcaixa', 'fdre', 'fficha', 'ffat', 'fdia', 'fcomis'] }, { g: 'Ajustes', lado: 'comercial', it: ['regras', 'time'] }];
 const TABS = [['rota', 'Rota'], ['tarefas', 'Tarefas'], ['abertura', 'Venda'], ['pedidos', 'Pedidos'], ['mais', 'Mais']];
 const nomeAba = k => (Object.values(ABAS).flat().find(([x]) => x === k) || [, k])[1];
 const grupoDe = k => MENU.find(m => m.it.includes(k));
@@ -317,11 +317,11 @@ function restaurarRola(k) { const ls = ROLA[k]; if (!ls?.length) return; let ten
     if (falta && ++tent < 30) setTimeout(vai, 100); };
   requestAnimationFrame(vai); }
 /* ---------- acessos: administrador (vê tudo) e representante (sem financeiro, estoque e ajustes; negócios, pedidos e painel só dele) ---------- */
-const BLOQ_REP = new Set(['estoque', 'regras', 'time', 'uploads', 'fpainel', 'freceber', 'fpagar', 'fcaixa', 'fficha', 'ffat', 'fdia', 'fcomis']);
+const BLOQ_REP = new Set(['estoque', 'regras', 'time', 'uploads', 'fdre', 'fpainel', 'freceber', 'fpagar', 'fcaixa', 'fficha', 'ffat', 'fdia', 'fcomis']);
 // enquanto o SQL 038 não marcar ninguém como administrador, Gustavo e Moisés valem como administradores
 const ehAdmin = () => { const e = S.eu; if (!e) return false; if (e.papel === 'admin') return true; return !S.temAdmin && /^(gustavo|mois)/i.test(semAcento(e.nome || '')); };
 const ehRep = () => !!S.eu && !ehAdmin();
-const NUNCA_REP = new Set(['time', 'regras', 'fpainel', 'freceber', 'fpagar', 'fcaixa', 'fficha', 'ffat', 'fdia', 'fcomis']);
+const NUNCA_REP = new Set(['time', 'regras', 'fdre', 'fpainel', 'freceber', 'fpagar', 'fcaixa', 'fficha', 'ffat', 'fdia', 'fcomis']);
 const podeAba = a => { if (!ehRep()) return true; if (NUNCA_REP.has(a)) return false; const ab = (S.base?.regras?.acessos || {})[S.eu.id]?.abas || {}; return a in ab ? !!ab[a] : !BLOQ_REP.has(a); };
 // negócio "dele": responsável por ele (carteira) ou, sem responsável, cadastrado por ele ou com venda dele
 function dele(p) { if (!ehRep()) return true; if (!p) return false; const eu = S.eu.id; if (p.responsavel) return p.responsavel === eu; return p.criado_por === eu || !!S.meusPdvIds?.has(p.id); }
@@ -342,7 +342,7 @@ function irPara(a, semHist) {
   else if (!semHist && S.aba && !mesmo) { S.hist.push({ aba: S.aba, ...(S.histEnt || {}) }); if (S.hist.length > 40) S.hist.shift(); }
   S.aba = a; S.histEnt = ctx;
   pintarMenu();
-  ({ tarefas: telaTarefas, agenda: telaAgenda, perfil: telaPerfil, contato: telaContato, contatos: telaContatos, uploads: telaUploads, mapa: telaMapa, funil: telaFunil, carteira: telaCarteira, abertura: telaAbertura, painel: telaPainel, regras: telaRegras, rota: telaRota, reposicao: telaReposicao, pedcli: telaPedidosCliente, resumo: telaResumo, carteiramet: telaCarteiraMet, estoque: telaEstoque, pedidos: telaPedidos, fpainel: telaFinPainel, freceber: () => telaContas('receber'), fpagar: () => telaContas('pagar'), fcaixa: telaCaixas, fficha: telaFicha, ffat: telaFaturamento, fdia: telaControleDia, fcomis: telaComissoes, time: telaTime, meu: telaMeu, trello: telaTrello })[a]();
+  ({ tarefas: telaTarefas, agenda: telaAgenda, perfil: telaPerfil, contato: telaContato, contatos: telaContatos, uploads: telaUploads, mapa: telaMapa, funil: telaFunil, carteira: telaCarteira, abertura: telaAbertura, painel: telaPainel, regras: telaRegras, rota: telaRota, reposicao: telaReposicao, pedcli: telaPedidosCliente, resumo: telaResumo, carteiramet: telaCarteiraMet, estoque: telaEstoque, pedidos: telaPedidos, fpainel: telaFinPainel, freceber: () => telaContas('receber'), fpagar: () => telaContas('pagar'), fcaixa: telaCaixas, fdre: telaDRE, fficha: telaFicha, ffat: telaFaturamento, fdia: telaControleDia, fcomis: telaComissoes, time: telaTime, meu: telaMeu, trello: telaTrello })[a]();
   restaurarRola(chaveRola(a, S.histEnt));
 }
 window.irPara = irPara;
@@ -4834,7 +4834,7 @@ async function telaFinPainel() {
   const FC = [['Próximos 30 dias', 0, 30], ['31 a 60 dias', 30, 60], ['61 a 90 dias', 60, 90]].map(([n, a, b]) => ({ n, ...janela(a, b) })); let acum = 0; FC.forEach(x => { acum += x.saldo; x.acum = acum; });
   // 9. ponto de equilíbrio: custo fixo do mês (contas a pagar marcadas como fixo) ÷ margem de contribuição %
   const mRef = new Date(+fim - DIA), mIni = isoDe(new Date(mRef.getFullYear(), mRef.getMonth(), 1)), mFim = isoDe(new Date(mRef.getFullYear(), mRef.getMonth() + 1, 0));
-  const fixoMes = pag.filter(x => classeConta(x) === 'fixo' && +x.situacao !== 4 && x.vencimento >= mIni && x.vencimento <= mFim).reduce((s, x) => s + val(x.valor), 0);
+  const fixoMes = pag.filter(x => +x.situacao !== 4 && x.vencimento >= mIni && x.vencimento <= mFim).reduce((s, x) => s + valorClasse(x, 'fixo'), 0);
   const margemContrib = N.fat ? (N.margem - perdas - freteNosso) / N.fat : null, PE = fixoMes > 0 && margemContrib > 0 ? fixoMes / margemContrib : null;
   const fatMes = numeros(D.pedidos.filter(o => no(o, new Date(mRef.getFullYear(), mRef.getMonth(), 1), new Date(mRef.getFullYear(), mRef.getMonth() + 1, 1)))).fat;
   // 10. custo logístico: km das rotas (linha reta × 1,35, saindo e voltando da base) × custo do km + frete por nossa conta
@@ -4934,6 +4934,12 @@ const CLASSE_AUTO = nome => { const n = norm(nome || ''); if (!n) return ''; ret
   : /aluguel|locac|agua|energia|luz|internet|telefon|software|sistema|contab|consultoria|administrat|pessoal|pro labore|prolabore|salari|seguro|limpeza|assinatura/.test(n) ? 'fixo'
   : /investiment|imobiliz|equipament|maquin|reforma/.test(n) ? 'invest' : 'variavel'; };
 const classeDaCat = id => id ? ((S.base.regras.fin_classe_cat || {})[id] || CLASSE_AUTO(nomeCatBling(id) || '')) : '';
+// rateio de categorias (nota com itens de naturezas diferentes): a conta no Bling tem uma categoria; a divisão fica no app, por conta
+// regras.fin_rateio[contaId] = { p: { catId: fração }, nf, forn }
+const rateioDe = x => (S.base.regras.fin_rateio || {})[String(x?.id ?? x)] || null;
+const partesConta = (x, v = val(x.valor)) => { const r = rateioDe(x); if (!r?.p) return [{ cat: catConta(x), v, cls: classeConta(x) }];
+  const ks = Object.keys(r.p); let acc = 0; return ks.map((c, i) => { const pv = i === ks.length - 1 ? Math.round((v - acc) * 100) / 100 : Math.round(v * r.p[c] * 100) / 100; acc += pv; return { cat: c, v: pv, cls: classeDaCat(c) || classeConta(x) }; }); };
+const valorClasse = (x, k) => partesConta(x).filter(t => t.cls === k).reduce((a, t) => a + t.v, 0);
 const classeConta = x => { const c = S.base.regras.fin_classes || {}; return classeDaCat(catConta(x)) || (c.contas || {})[x.id] || (c.fornecedores || {})[x.contato?.id] || ''; };
 async function marcarClasse(x, v, todasDoFornecedor) { const c = JSON.parse(JSON.stringify(S.base.regras.fin_classes || {})); c.contas = c.contas || {}; c.fornecedores = c.fornecedores || {};
   if (todasDoFornecedor && x.contato?.id) { if (v) c.fornecedores[x.contato.id] = v; else delete c.fornecedores[x.contato.id]; Object.keys(c.contas).forEach(k => { const o = (FIN.ls_pagar || []).find(y => String(y.id) === k); if (o && String(o.contato?.id) === String(x.contato.id)) delete c.contas[k]; }); }
@@ -5003,14 +5009,14 @@ async function telaContas(tipo) { // tipo: 'receber' | 'pagar'
        <table class="dped"><tr><th>Vencimento</th><th>Cliente</th><th>Pedido</th><th>Pagamento</th><th style="text-align:right">Valor</th><th></th></tr>${prev.sort((a, b) => String(a.vencimento || a.criado_em).localeCompare(String(b.vencimento || b.criado_em))).map(o => `<tr class="lnk" data-pprev="${o.id}" data-pdv="${o.pdv_id}"><td>${o.vencimento ? dstr(o.vencimento + 'T12:00') : '<small style="color:var(--mute)">sem vencimento</small>'}</td><td>${esc(o.pdvs?.nome || '—')}</td><td>Bling ${esc(o.bling_pedido_id || '')} · ${new Date(o.criado_em).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}</td><td>${esc(o.condicao || '—')}</td><td style="text-align:right"><b>${brl(+o.valor || 0)}</b></td><td><button class="mini" data-lanc="${o.id}">Lançar conta</button></td></tr>`).join('')}</table></details>` : ''}
      ${!rec ? (() => { const cats = [...new Set(ls.map(catConta).filter(Boolean).map(String))]; return cats.length ? `<details class="panel"><summary style="cursor:pointer"><b>Classe de cada categoria</b> <small style="color:var(--mute)">· define os indicadores abaixo e o ponto de equilíbrio do Painel financeiro</small></summary>
        <table class="dped" style="margin-top:8px"><tr><th>Categoria do Bling</th><th>Classe</th></tr>${cats.map(id => `<tr><td>${esc(nomeCatBling(id) || 'Categoria ' + id)}</td><td><select class="fcc" data-cat="${id}">${Object.entries(CLASSES_FIN).map(([k, n]) => `<option value="${k}" ${classeDaCat(id) === k ? 'selected' : ''}>${n}</option>`).join('')}</select>${(S.base.regras.fin_classe_cat || {})[id] ? '' : ' <small style="color:var(--mute)">automática</small>'}</td></tr>`).join('')}</table></details>` : ''; })() : ''}
-     ${!rec ? `<div class="kpis k2">${Object.entries(CLASSES_FIN).map(([k, n]) => { const ls2 = ls.filter(x => classeConta(x) === k && +x.situacao !== 4); return ls2.length ? `<div class="kpi"><small>${n}</small><b>${brl(ls2.reduce((a, x) => a + val(x.valor), 0))}</b><small class="sub">${ls2.length} conta${ls2.length === 1 ? '' : 's'} no período</small></div>` : ''; }).join('')}${(() => { const sc = ls.filter(x => !classeConta(x)); return sc.length ? `<div class="kpi"><small>Sem classe</small><b>${brl(sc.reduce((a, x) => a + val(x.valor), 0))}</b><small class="sub">${sc.length} conta${sc.length === 1 ? '' : 's'}: marque na coluna Classe</small></div>` : ''; })()}</div>` : ''}
+     ${!rec ? `<div class="kpis k2">${Object.entries(CLASSES_FIN).map(([k, n]) => { const ls2 = ls.filter(x => valorClasse(x, k) > 0 && +x.situacao !== 4); return ls2.length ? `<div class="kpi"><small>${n}</small><b>${brl(ls2.reduce((a, x) => a + valorClasse(x, k), 0))}</b><small class="sub">${ls2.length} conta${ls2.length === 1 ? '' : 's'} no período</small></div>` : ''; }).join('')}${(() => { const sc = ls.filter(x => valorClasse(x, '') > 0); return sc.length ? `<div class="kpi"><small>Sem classe</small><b>${brl(sc.reduce((a, x) => a + valorClasse(x, ''), 0))}</b><small class="sub">${sc.length} conta${sc.length === 1 ? '' : 's'}: marque na coluna Classe</small></div>` : ''; })()}</div>` : ''}
      <div class="panel" style="overflow-x:auto">${f.length ? `<table class="dped"><tr>${thO('venc', 'Vencimento')}${thO('nome', rec ? 'Cliente' : 'Fornecedor')}${thO('valor', 'Valor')}<th>Forma</th>${thO('sit', 'Situação')}${thO('quando', rec ? 'Recebido em' : 'Pago em')}${rec ? '' : '<th>Categoria (Bling)</th><th title="Classe usada nos indicadores do topo e no Painel financeiro">Classe</th>'}<th></th></tr>${f.map(x => { const atr = aberto(x) && x.vencimento < hoje0;
        return `<tr class="lnk" data-fid="${x.id}"><td style="${atr ? 'color:var(--t-bad);font-weight:600' : ''}">${dstr(x.vencimento + 'T12:00')}${atr ? `<br><small>${Math.floor((new Date(hoje0) - new Date(x.vencimento)) / DIA)} dias atrasado</small>` : ''}</td><td>${esc(nomeContato(x.contato))}</td><td><b>${brl(val(x.valor))}</b>${+x.situacao === 3 ? (sd => sd != null ? `<br><small style="color:var(--choc)">resta ${brl(sd)}</small>` : '<br><small style="color:var(--mute)">lendo saldo…</small>')(x.saldo ?? FIN.parc?.[x.id]) : ''}</td>
         <td>${(fid => fid ? `<small>${esc(nomeForma(fid))}</small>` : 'forma' in (CTDET[String(x.id)] || {}) ? '<small style="color:var(--mute)">—</small>' : '<small style="color:var(--mute)">lendo…</small>')(x.formaPagamento?.id || CTDET[String(x.id)]?.forma)}</td>
         <td><span class="badge" style="background:${+x.situacao === 2 ? 'var(--bg-ok)' : atr ? 'var(--bg-bad)' : aberto(x) ? 'var(--bg-warn)' : 'var(--sand)'}">${SIT_FIN[tipo][x.situacao] || x.situacao}</span></td>
         <td>${(q => q ? `${dstr(q)} <small style="color:var(--mute)">${new Date(q).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</small>` : +x.situacao === 2 ? '<small style="color:var(--mute)">no Bling</small>' : '—')(quando(x))}</td>
         ${rec ? '' : `<td>${!(String(x.id) in CTDET) && !x.categoria ? '<small style="color:var(--mute)">lendo…</small>' : `<select class="fcat" data-cid="${x.id}" style="max-width:220px">${opcoes(catsDo('pagar', catConta(x)), catConta(x), '— sem categoria —')}</select>`}</td>
-        <td><small>${CLASSES_FIN[classeConta(x)] || '—'}</small></td>`}
+        <td><small>${rateioDe(x) ? `<span title="${esc(partesConta(x).map(t => (nomeCatBling(t.cat) || t.cat) + ': ' + brl(t.v)).join('\n'))}">⚖️ rateada (${Object.keys(rateioDe(x).p).length})</span>` : CLASSES_FIN[classeConta(x)] || '—'}</small></td>`}
         <td>${aberto(x) ? `<button class="mini" data-baixa="${x.id}">${rec ? 'Receber' : 'Pagar'}</button>` : ''}</td></tr>`; }).join('')}</table>` : '<p class="empty">Nenhuma conta com esses filtros.</p>'}</div>`;
     document.querySelectorAll('[data-ordf]').forEach(th => th.onclick = () => { if (F.ord === th.dataset.ordf) F.dir = -F.dir; else { F.ord = th.dataset.ordf; F.dir = th.dataset.ordf === 'quando' || th.dataset.ordf === 'valor' ? -1 : 1; } telaContas(tipo); });
     document.querySelectorAll('[data-fid]').forEach(tr => tr.onclick = e => { if (e.target.closest('[data-baixa],.fcat')) return; detalheConta(tipo, tr.dataset.fid); });
@@ -5090,7 +5096,7 @@ async function detalheConta(tipo, id) {
    ${ped ? lin('Pedido', `Bling ${esc(String(ped.bling_pedido_id))} · app ${esc(String(ped.numero || ''))} <a href="#" id="dcPed">ver pedido</a>`) : ''}
    ${lin('Situação', SIT_FIN[tipo][c.situacao] || c.situacao)}${lin('Valor', brl(val(c.valor)))}${c.saldo != null ? lin('Saldo', brl(val(c.saldo))) : ''}${lin('Vencimento', c.vencimento ? dstr(c.vencimento + 'T12:00') : '')}
    ${lin('Emissão', c.dataEmissao ? dstr(c.dataEmissao + 'T12:00') : '')}${lin('Competência', c.competencia ? dstr(c.competencia + 'T12:00') : '')}${lin('Documento', esc(c.numeroDocumento || ''))}${lin('Histórico', esc(c.historico || ''))}
-   ${lin('Categoria', esc(nm(FIN.cats, c.categoria)))}${lin('Conta financeira', esc(nm(FIN.contas, c.portador || c.contaContabil)))}${lin('Forma de pagamento', esc(nm(FIN.formas, c.formaPagamento)))}${c.origem?.numero ? lin('Origem', esc((c.origem.tipoOrigem || '') + ' ' + c.origem.numero)) : ''}${c.linkBoleto ? lin('Boleto', `<a href="${esc(c.linkBoleto)}" target="_blank" rel="noopener">abrir ↗</a>`) : ''}${c.linkQRCodePix ? lin('Pix', `<a href="${esc(c.linkQRCodePix)}" target="_blank" rel="noopener">QR Code ↗</a>`) : ''}</table>
+   ${lin('Categoria', esc(nm(FIN.cats, c.categoria)))}${rateioDe(id) ? lin('Rateio (app)', partesConta({ ...c, id }).map(t => `${esc(nomeCatBling(t.cat) || 'Categoria ' + t.cat)}: <b>${brl(t.v)}</b>`).join('<br>') + (rateioDe(id).nf ? `<br><small style="color:var(--mute)">NF ${esc(String(rateioDe(id).nf))} · o DRE do app usa esta divisão</small>` : '')) : ''}${lin('Conta financeira', esc(nm(FIN.contas, c.portador || c.contaContabil)))}${lin('Forma de pagamento', esc(nm(FIN.formas, c.formaPagamento)))}${c.origem?.numero ? lin('Origem', esc((c.origem.tipoOrigem || '') + ' ' + c.origem.numero)) : ''}${c.linkBoleto ? lin('Boleto', `<a href="${esc(c.linkBoleto)}" target="_blank" rel="noopener">abrir ↗</a>`) : ''}${c.linkQRCodePix ? lin('Pix', `<a href="${esc(c.linkQRCodePix)}" target="_blank" rel="noopener">QR Code ↗</a>`) : ''}</table>
    <div class="row" style="margin-top:14px;justify-content:space-between"><span class="row" style="gap:6px">${[1, 3].includes(+c.situacao) ? `<button class="btn car" id="dcBaixa">${tipo === 'receber' ? 'Receber' : 'Pagar'} (baixa total)</button><button class="btn" id="dcEdit">✏️ Editar</button><button class="btn" id="dcDel" style="color:var(--t-bad)">🗑 Excluir</button>` : ''}</span><button class="btn pri" onclick="fecharModal()">Fechar</button></div>`);
   if ($('#dcNeg')) $('#dcNeg').onclick = e => { e.preventDefault(); fecharModal(); abrirPerfil(pdvO.id); };
   if ($('#dcPed')) $('#dcPed').onclick = e => { e.preventDefault(); verPedido(ped.id, pdvO); };
@@ -5949,6 +5955,37 @@ async function telaMeu() {
   ligarRotaProsp($('#main'), () => { });
 }
 
+/* ---------- DRE gerencial: receitas e despesas do mês por categoria (contas pelo vencimento), com o rateio das notas ---------- */
+const DRE = { mes: null };
+async function telaDRE() {
+  DRE.mes = DRE.mes || mesKey(new Date()); const meses = [mesSoma(DRE.mes, -2), mesSoma(DRE.mes, -1), DRE.mes], de = meses[0] + '-01', ate = isoDe(new Date(+DRE.mes.slice(0, 4), +DRE.mes.slice(5, 7), 0));
+  $('#main').innerHTML = `<section class="view on"><div class="dash pnl"><div class="loading">Lendo contas a receber e a pagar no Bling…</div></div></section>`;
+  let rec, pag; try { await finCadastros().catch(() => { }); [rec, pag] = await Promise.all([finLer(`/contas/receber?dataVencimentoInicial=${de}&dataVencimentoFinal=${ate}`, 20), finLer(`/contas/pagar?dataVencimentoInicial=${de}&dataVencimentoFinal=${ate}`, 20)]); } catch (e) { return $('#main .dash').innerHTML = erroFin(e); }
+  rec = rec.filter(x => ![4, 5].includes(+x.situacao)); pag = pag.filter(x => ![4, 5].includes(+x.situacao));
+  const transf = c => c && [3, 4, 5].includes(tipoCat((FIN.cats || []).find(y => String(y.id) === String(c)) || {})), mesDe = x => String(x.vencimento || '').slice(0, 7);
+  const desenha = () => {
+    const R = {}, D = {}; let semCat = 0;
+    rec.forEach(x => { const c = catConta(x); if (transf(c)) return; const k = c || '-'; (R[k] = R[k] || {})[mesDe(x)] = (R[k][mesDe(x)] || 0) + val(x.valor); if (!c && !(String(x.id) in CTDET)) semCat++; });
+    pag.forEach(x => partesConta(x).forEach(t => { if (transf(t.cat)) return; const cls = t.cls || '', k = t.cat || '-'; const g = D[cls] = D[cls] || {}; (g[k] = g[k] || {})[mesDe(x)] = (g[k][mesDe(x)] || 0) + t.v; if (!t.cat && !(String(x.id) in CTDET)) semCat++; }));
+    const somaM = (o, m) => Object.values(o).reduce((a, r) => a + (r[m] || 0), 0), nomeC = k => k === '-' ? 'Sem categoria' : nomeCatBling(k) || 'Categoria ' + k;
+    const totR = Object.fromEntries(meses.map(m => [m, somaM(R, m)])), totD = Object.fromEntries(meses.map(m => [m, Object.values(D).reduce((a, g) => a + somaM(g, m), 0)]));
+    const cel = (v, b) => `<td style="text-align:right;${b ? 'font-weight:700' : ''}">${v ? brl(v) : '<span style="color:var(--mute)">—</span>'}</td>`;
+    const linhas = (o, ind) => Object.keys(o).sort((a, b) => (o[b][DRE.mes] || 0) - (o[a][DRE.mes] || 0)).map(k => `<tr><td style="padding-left:${ind}px">${esc(nomeC(k))}</td>${meses.map(m => cel(o[k][m])).join('')}</tr>`).join('');
+    const ordCls = [...Object.keys(CLASSES_FIN), ''].filter(k => D[k]);
+    const nRat = pag.filter(x => rateioDe(x)).length;
+    $('#dreCorpo').innerHTML = `<div class="kpis"><div class="kpi"><small>Receitas · ${mesNome(DRE.mes)}</small><b style="color:var(--t-ok)">${brl(totR[DRE.mes])}</b></div><div class="kpi"><small>Despesas</small><b style="color:var(--t-bad)">${brl(totD[DRE.mes])}</b></div>
+      <div class="kpi"><small>Resultado</small><b style="color:${totR[DRE.mes] - totD[DRE.mes] >= 0 ? 'var(--t-ok)' : 'var(--t-bad)'}">${brl(totR[DRE.mes] - totD[DRE.mes])}</b><small class="sub">${totR[DRE.mes] ? 'margem ' + ((totR[DRE.mes] - totD[DRE.mes]) / totR[DRE.mes] * 100).toFixed(1).replace('.', ',') + '%' : ''}</small></div></div>
+     <div class="panel" style="overflow-x:auto"><table class="dped"><tr><th>Categoria</th>${meses.map(m => `<th style="text-align:right">${mesNome(m, true)}</th>`).join('')}</tr>
+      <tr style="background:var(--sand)"><td><b>Receitas</b></td>${meses.map(m => cel(totR[m], 1)).join('')}</tr>${linhas(R, 14)}
+      <tr style="background:var(--sand)"><td><b>Despesas</b></td>${meses.map(m => cel(totD[m], 1)).join('')}</tr>
+      ${ordCls.map(k => `<tr><td style="padding-left:14px"><b>${k ? CLASSES_FIN[k] : 'Sem classe'}</b></td>${meses.map(m => cel(somaM(D[k], m), 1)).join('')}</tr>${linhas(D[k], 30)}`).join('')}
+      <tr style="background:var(--sand)"><td><b>Resultado</b></td>${meses.map(m => `<td style="text-align:right;font-weight:700;color:${totR[m] - totD[m] >= 0 ? 'var(--t-ok)' : 'var(--t-bad)'}">${brl(totR[m] - totD[m])}</td>`).join('')}</tr></table>
+      <p class="psub" style="margin:8px 0 0">Regime pelo vencimento das contas a receber e a pagar (canceladas e transferências ficam de fora). ${nRat ? `<b>${nRat}</b> conta${nRat > 1 ? 's' : ''} a pagar com rateio de nota entra${nRat > 1 ? 'm' : ''} dividida${nRat > 1 ? 's' : ''} por categoria.` : 'Contas com rateio de nota entram divididas por categoria.'} A classe de cada categoria se ajusta em Contas a pagar.${semCat ? ` <small style="color:var(--mute)">Lendo a categoria de ${semCat} conta(s)…</small>` : ''}</p></div>`; };
+  $('#main').innerHTML = `<section class="view on"><div class="dash pnl"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h2 style="margin:0">DRE gerencial</h2>
+    <div class="row" style="gap:6px;align-items:center"><button class="mini" id="dreAnt">‹</button><input type="month" id="dreMes" value="${DRE.mes}"><button class="mini" id="dreProx">›</button></div></div><div id="dreCorpo"></div></div></section>`;
+  const ir = m => { DRE.mes = m; telaDRE(); }; $('#dreAnt').onclick = () => ir(mesSoma(DRE.mes, -1)); $('#dreProx').onclick = () => ir(mesSoma(DRE.mes, 1)); $('#dreMes').onchange = e => e.target.value && ir(e.target.value);
+  desenha(); buscarCtDet('receber', rec, () => S.aba === 'fdre' && $('#dreCorpo') && desenha()).then(() => buscarCtDet('pagar', pag, () => S.aba === 'fdre' && $('#dreCorpo') && desenha()));
+}
 async function telaComissoes() {
   const F = S.cmF = S.cmF || aplicarPer({ per: 'mes', base: 'fat' });
   $('#main').innerHTML = '<section class="view on"><div class="dash pnl"><div class="loading">Calculando as comissões…</div></div></section>';
@@ -7309,18 +7346,19 @@ async function revisarNota(nota, foto) {
   modal('<div class="loading">Conferindo fornecedor e produtos…</div>'); try { await carregarEB(); await finCadastros().catch(() => { }); } catch (e) { }
   const forn = await fornecedorDaNota(nota.emitente || {}); const doc = String(nota.emitente?.cnpj || '').replace(/\D/g, ''), dePara = S.base.regras.nf_depara || {}, chaveIt = it => doc + '|' + (it.codigo || nrmN(it.descricao));
   const ls = nota.itens.map(it => { const mem = dePara[chaveIt(it)]; let p = mem?.cod === 'x' ? null : EB.prods.find(x => x.cod === mem?.cod) || (mem ? null : sugerirProdNota(it.descricao)); const fat = mem?.fator || (p ? fatorNota(p, it) : null);
-    return { it, ign: mem?.cod === 'x', p, fat, qtd: p && fat ? Math.round(it.qtd * fat * 1000) / 1000 : '', dep: p ? depPadraoDe(p) : '', memo: !!mem }; });
+    return { it, ign: mem?.cod === 'x', p, fat, qtd: p && fat ? Math.round(it.qtd * fat * 1000) / 1000 : '', dep: p ? depPadraoDe(p) : '', memo: !!mem, cat: (S.base.regras.nf_cat || {})[chaveIt(it)] || '' }; });
   const opP = sel => `<option value="">— escolha o produto —</option><option value="x" ${sel === 'x' ? 'selected' : ''}>✕ não é estoque (ignorar)</option>${EB.prods.filter(p => grupoCod(p.cod) !== 'Produtos para venda').map(p => `<option value="${p.id}" ${String(sel) === String(p.id) ? 'selected' : ''}>${esc(p.cod + ' · ' + p.nome)} (${unidCod(p.cod)})</option>`).join('')}`;
   const somaItens = () => ls.filter(x => !x.ign).reduce((a, x) => a + x.it.vTotal, 0);
   const pgNota = pagtoDaNota(nota, forn?.id);
   const pcFake = { id: 'novo', numero: nota.numero, total: Math.max(0, somaItens() - (nota.desconto || 0)), fornecedor: { id: forn?.id }, data: nota.data };
   modal(`<h3 style="margin-top:0">Nota ${esc(String(nota.numero || ''))} · ${esc(forn?.nome || nota.emitente?.nome || '')}</h3>
    <p class="psub" style="margin-top:0">${nota.data ? dstr(nota.data + 'T12:00') : ''} · total da nota <b>${brl(nota.total || 0)}</b>${nota.desconto ? ` · desconto ${brl(nota.desconto)}` : ''} · ${nota.fonte === 'xml' ? 'lida do XML' : 'lida da Sefaz (QR code)'}${foto ? ' · 📎 foto anexada' : ''}${forn ? '' : ' · <b style="color:var(--t-bad)">sem fornecedor cadastrado</b>'}</p>
-   <div style="overflow-x:auto"><table class="dped"><tr><th>Na nota</th><th style="text-align:right">Valor</th><th>Produto no estoque</th><th>Qtd. no estoque</th><th>Depósito</th></tr>
+   <div style="overflow-x:auto"><table class="dped"><tr><th>Na nota</th><th style="text-align:right">Valor</th><th>Produto no estoque</th><th>Qtd. no estoque</th><th>Depósito</th><th title="Categoria financeira do item: o pagamento é dividido entre as categorias pelo valor de cada item">Categoria</th></tr>
     ${ls.map((x, k) => `<tr data-k="${k}"><td><small>${esc(x.it.descricao)}</small><br><small style="color:var(--mute)">${fq3(x.it.qtd)} ${esc(x.it.un || '')} × ${brl(x.it.vUnit || 0)}${x.memo ? ' · ✓ lembrado' : ''}</small></td><td style="text-align:right">${brl(x.it.vTotal)}</td>
      <td><select class="nfP" style="min-width:240px;max-width:100%">${opP(x.ign ? 'x' : x.p?.id || '')}</select></td><td><input type="number" step="any" min="0" class="nfQ" value="${x.qtd}" style="width:100px"> <small class="nfU">${x.p ? unidCod(x.p.cod) : ''}</small>${x.p && !x.fat ? '<br><small style="color:var(--car-d)">confira a quantidade</small>' : ''}</td>
-     <td><select class="nfD"><option value="">—</option>${optDeps(x.dep)}</select></td></tr>`).join('')}</table></div>
-   <p id="nfSoma" style="text-align:right;margin:6px 0"></p>
+     <td><select class="nfD"><option value="">—</option>${optDeps(x.dep)}</select></td>
+     <td><select class="nfCat" style="max-width:200px">${opcoes(catsDo('pagar', x.cat), x.cat, '= a do pagamento')}</select></td></tr>`).join('')}</table></div>
+   <p id="nfSoma" style="text-align:right;margin:6px 0"></p><div id="nfRat" style="text-align:right;font-size:13px;color:var(--soft);margin:-2px 0 6px"></div>
    <label class="chkcomp"><input type="checkbox" id="nfRec" checked> Dar entrada no estoque agora (cada item no depósito escolhido)</label>
    ${blocoPagtoPC(pcFake, pgNota.modo, pgNota)}
    <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="nfOk" ${forn ? '' : 'disabled title="Cadastre o fornecedor"'}>Lançar no Bling</button></div>`, true);
@@ -7328,16 +7366,28 @@ async function revisarNota(nota, foto) {
   const soma = () => { const t = Math.max(0, somaItens() - (nota.desconto || 0)), ign = ls.filter(x => x.ign).reduce((a, x) => a + x.it.vTotal, 0);
     $('#nfSoma').innerHTML = `Pedido de compra: <b>${brl(t)}</b>${ign ? ` · ignorados ${brl(ign)}` : ''}${Math.abs(t + ign - (nota.total || 0)) > 0.05 && nota.total ? ` · <span style="color:var(--car-d)">a nota diz ${brl(nota.total)}</span>` : ''}`; const sd = Math.round(pgNota.parcelas.reduce((a, x) => a + x.valor, 0) * 100) / 100; // duplicatas da nota = o que realmente se paga (inclui IPI/ST/frete)
     if ($('#pgV')) { $('#pgV').value = (sd && !ign ? sd : t).toFixed(2); somaParc(); } };
+  // rateio: o valor do pagamento dividido entre as categorias pelo valor de cada item (frete/impostos/desconto repartidos na mesma proporção)
+  const rateioNota = () => { const catPg = $('#pgCat')?.value || '', vPg = +$('#pgV')?.value || 0, all = ls.reduce((a, x) => a + x.it.vTotal, 0), usa = ls.filter(x => !x.ign).reduce((a, x) => a + x.it.vTotal, 0);
+    const base = Math.abs(all - vPg) <= Math.abs(usa - vPg) ? ls : ls.filter(x => !x.ign), tot = base.reduce((a, x) => a + x.it.vTotal, 0), por = {};
+    base.forEach(x => { const c = x.cat || catPg || '-'; por[c] = (por[c] || 0) + x.it.vTotal; }); return { tot, por, vPg }; };
+  const pintaRat = () => { const el = $('#nfRat'); if (!el) return; const { tot, por, vPg } = rateioNota(), ks = Object.keys(por); if (ks.length < 2 || !tot) { el.innerHTML = ''; return; }
+    el.innerHTML = '⚖️ Rateio do pagamento: ' + ks.sort((a, b) => por[b] - por[a]).map(c => `${esc(c === '-' ? 'sem categoria' : nomeCatBling(c) || 'Categoria ' + c)} <b>${brl(vPg * por[c] / tot)}</b>`).join(' · ') + '<br><small>No Bling vai um lançamento só, com a categoria de maior valor; a divisão fica no app (DRE e indicadores).</small>'; };
   document.querySelectorAll('#modalBox tr[data-k]').forEach(tr => { const x = ls[+tr.dataset.k];
+    tr.querySelector('.nfCat').onchange = e => { x.cat = e.target.value; pintaRat(); };
     tr.querySelector('.nfP').onchange = e => { const v = e.target.value; x.ign = v === 'x'; x.p = x.ign ? null : EB.prods.find(p => String(p.id) === v) || null; x.fat = x.p ? fatorNota(x.p, x.it) : null;
       tr.querySelector('.nfQ').value = x.p && x.fat ? Math.round(x.it.qtd * x.fat * 1000) / 1000 : ''; tr.querySelector('.nfU').textContent = x.p ? unidCod(x.p.cod) : ''; if (x.p) tr.querySelector('.nfD').value = depPadraoDe(x.p) || ''; soma(); };
     tr.querySelector('.nfQ').oninput = e => { x.qtd = +e.target.value || 0; }; tr.querySelector('.nfD').onchange = e => { x.dep = e.target.value; }; });
-  soma();
+  soma(); pintaRat(); ['#pgCat', '#pgV'].forEach(q => $(q)?.addEventListener('input', pintaRat)); $('#pgCat')?.addEventListener('change', pintaRat);
   $('#nfOk').onclick = async () => {
     document.querySelectorAll('#modalBox tr[data-k]').forEach(tr => { const x = ls[+tr.dataset.k]; x.qtd = +tr.querySelector('.nfQ').value || 0; x.dep = tr.querySelector('.nfD').value; });
     const usa = ls.filter(x => !x.ign), sem = usa.filter(x => !x.p || !(x.qtd > 0)); if (sem.length) return toast(`Escolha o produto e a quantidade de ${sem.length} item(ns), ou marque "não é estoque"`);
     const rec = $('#nfRec').checked; if (rec && usa.some(x => !x.dep)) return toast('Escolha o depósito de cada item (ou desmarque a entrada no estoque)');
-    let pg; try { pg = lerPagtoPC(); } catch (e) { return toast(e.message); } $('#nfOk').disabled = true; $('#nfOk').textContent = 'Lançando…';
+    let pg; try { pg = lerPagtoPC(); } catch (e) { return toast(e.message); }
+    const rat = rateioNota(), ratKs = Object.keys(rat.por).filter(c => c !== '-'), rateado = Object.keys(rat.por).length > 1 && rat.tot > 0;
+    if (rateado && rat.por['-']) return toast('Escolha a categoria de todos os itens (ou a categoria do pagamento) para dividir o pagamento');
+    if (rateado && pg.modo !== 'nada') pg.cat = ratKs.sort((a, b) => rat.por[b] - rat.por[a])[0];
+    $('#nfOk').disabled = true; $('#nfOk').textContent = 'Lançando…';
+    { const mc = { ...(S.base.regras.nf_cat || {}) }; let mud = false; ls.forEach(x => { const k = chaveIt(x.it); if ((mc[k] || '') !== (x.cat || '')) { if (x.cat) mc[k] = x.cat; else delete mc[k]; mud = true; } }); if (mud) db.salvarRegra('nf_cat', mc).then(() => S.base.regras.nf_cat = mc).catch(() => { }); }
     // lembra como esse fornecedor costuma ser pago (para a próxima nota)
     if (pg.modo !== 'nada' && forn?.id) { const mp = { ...(S.base.regras.nf_pagto || {}), [forn.id]: { modo: pg.modo, forma: pg.forma || '', conta: pg.conta || '', cat: pg.cat || '' } }; db.salvarRegra('nf_pagto', mp).then(() => S.base.regras.nf_pagto = mp).catch(() => { }); }
     // memória: o que cada descrição desse fornecedor é no estoque (e quanto vale 1 unidade da nota)
@@ -7352,6 +7402,11 @@ async function revisarNota(nota, foto) {
     if (foto) { try { const cam = await db.enviarFotoNota(`pc/${pcId}.jpg`, foto); const t = { ...(S.base.regras.pc_notas || {}), [pcId]: { foto: cam, numero: nota.numero, chave: nota.chave, em: new Date().toISOString() } }; await db.salvarRegra('pc_notas', t); S.base.regras.pc_notas = t; } catch (e) { avisos.push('A foto não foi guardada: ' + e.message + (/bucket|not found/i.test(e.message) ? ' (rode o arquivo 036_notas_compra.sql no Supabase)' : '')); } }
     if (rec) { try { await darEntradaPC(pcId, numero, itens); } catch (e) { avisos.push('O pedido foi criado, mas a entrada no estoque falhou: ' + msgBling(e) + '. Use Receber no pedido.'); } }
     try { if (pg.modo === 'nada') await registrarPagoPC(pcId, { modo: 'nada' }); else await lancarPagtoPC({ id: pcId, numero, data: corpo.data, fornecedor: { id: +forn.id }, total: Math.round((itens.reduce((t, x) => t + x.qtd * x.valor, 0) - (nota.desconto || 0)) * 100) / 100 }, pg); } catch (e) { avisos.push(e.message); }
+    // rateio: cada conta a pagar criada desta nota guarda a divisão por categoria (frações), usada no DRE e nos indicadores
+    if (rateado && pg.modo !== 'nada') { const contas = pagosLista(pcId).map(x => x.conta).filter(c => c && c !== 'caixa');
+      if (contas.length) { const fr = Object.fromEntries(ratKs.map(c => [c, Math.round(rat.por[c] / rat.tot * 1e6) / 1e6])), t = { ...(S.base.regras.fin_rateio || {}) };
+        contas.forEach(c => t[String(c)] = { p: fr, nf: nota.numero || '', forn: forn?.nome || '', pc: pcId }); try { await db.salvarRegra('fin_rateio', t); S.base.regras.fin_rateio = t; } catch (e) { avisos.push('O rateio por categoria não foi guardado: ' + e.message); } }
+      else avisos.push('O pagamento já estava em Caixas e bancos, então o rateio por categoria não foi ligado a uma conta.'); }
     fecharModal(); toast(`Pedido de compra ${numero || ''} lançado${rec ? ' e recebido' : ''}`); if (avisos.length) setTimeout(() => alert(avisos.join('\n\n')), 300); EB.tab = 'compras'; desenharEB(); };
 }
 async function modalPedidoCompra(pre) {
