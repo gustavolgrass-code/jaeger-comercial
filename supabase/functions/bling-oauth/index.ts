@@ -1046,8 +1046,18 @@ Deno.serve(async (req) => {
     // variações do corpo para POST /contas/receber/boletos/cancelar, só com ids que não existem (nenhum número acima de 1000)
     if (acao === 'sondar_boleto2') { const token = await tokenValido(), corpos: any[] = Array.isArray(itens) ? itens.slice(0, 20) : [];
       if (corpos.some(b => (JSON.stringify(b).match(/\d+/g) || []).some(n => Number(n) > 1000))) return json({ erro: 'só ids de teste (até 1000)' }, 400);
-      const out: any[] = []; for (const b of corpos) { const r = await fetchB(`${API}/contas/receber/boletos/cancelar`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json', 'enable-jwt': '1' }, body: JSON.stringify(b) }); out.push({ b, status: r.status, txt: (await r.text()).slice(0, 400) }); await new Promise(r => setTimeout(r, 400)); }
+      // cada item: { q: 'idsContas[]=1', b: {...} } (query e corpo) ou só o corpo
+      const out: any[] = []; for (const it of corpos) { const q = typeof it?.q === 'string' ? it.q : '', b = it && 'b' in it ? it.b : it, m = it?.m || 'POST';
+        const r = await fetchB(`${API}/contas/receber/boletos/cancelar${q ? '?' + q : ''}`, { method: m, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json', 'enable-jwt': '1' }, ...(b === undefined || b === null ? {} : { body: JSON.stringify(b) }) }); out.push({ q, b, m, status: r.status, txt: (await r.text()).slice(0, 600) }); await new Promise(r => setTimeout(r, 400)); }
       return json(out); }
+    // cancela o boleto de UMA conta a receber, só se o recebimento já foi lançado em outra conta pelo app (fin_subst) e a conta ainda está em aberto
+    if (acao === 'cancelar_boleto') { const token = await tokenValido(), id = String(contato_id || ''); if (!/^\d+$/.test(id)) return json({ erro: 'conta inválida' }, 400);
+      const { data: rs } = await db.from('regras').select('valor').eq('chave', 'fin_subst').maybeSingle(); if (!rs?.valor?.[id]?.nova) return json({ erro: 'Lance antes o recebimento por outra forma (o app só cancela o boleto depois disso)' }, 400);
+      const c: any = ((await chamar(`/contas/receber/${id}`, token)) as any)?.data; if (!c) return json({ erro: 'conta não encontrada' }, 404); if (Number(c.situacao) === 5) return json({ ok: true, ja: true });
+      if (![1, 3].includes(Number(c.situacao))) return json({ erro: 'a conta não está em aberto (situação ' + c.situacao + ')' }, 400);
+      const fq = String(corpoReq?.q || '').replace(/\{id\}/g, id), fb = corpoReq?.b === undefined ? undefined : JSON.parse(JSON.stringify(corpoReq.b).replace(/"\{id\}"/g, id).replace(/\{id\}/g, id));
+      const r = await fetchB(`${API}/contas/receber/boletos/cancelar${fq ? '?' + fq : ''}`, { method: corpoReq?.m || 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json', 'enable-jwt': '1' }, ...(fb === undefined ? {} : { body: JSON.stringify(fb) }) });
+      const txt = await r.text(); const dep: any = ((await chamar(`/contas/receber/${id}`, token).catch(() => null)) as any)?.data; return json({ ok: r.ok, status: r.status, txt: txt.slice(0, 600), situacao: dep?.situacao ?? null }); }
     if (acao === 'sondar_boleto') { const token = await tokenValido(), tenta: [string, string, unknown][] = [
         ['GET', '/contas/receber/1', undefined], ['GET', '/rota-que-nao-existe/1', undefined],
         ['POST', '/contas/receber/1/cancelar', {}], ['PATCH', '/contas/receber/1/cancelar', {}], ['PUT', '/contas/receber/1/cancelar', {}],
