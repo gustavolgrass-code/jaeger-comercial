@@ -1019,7 +1019,7 @@ Deno.serve(async (req) => {
   const ehAdmin = perf?.papel === 'admin' || (!nAdm && /^(gustavo|mois)/i.test(String(perf?.nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')));
   const corpoReq = await req.json().catch(() => ({}));
   if (!ehAdmin) {
-    const SO_ADMIN = ['conectar', 'sincronizar', 'criar_depositos', 'contas_detalhes', 'editar_produtos', 'criar_produtos', 'caixa_categoria', 'caixas_categorias', 'fin_escrever', 'atualizar_custos', 'atualizar_precos', 'contatos', 'itens', 'convidar'];
+    const SO_ADMIN = ['sondar_boleto', 'conectar', 'sincronizar', 'criar_depositos', 'contas_detalhes', 'editar_produtos', 'criar_produtos', 'caixa_categoria', 'caixas_categorias', 'fin_escrever', 'atualizar_custos', 'atualizar_precos', 'contatos', 'itens', 'convidar'];
     const cam = String(corpoReq?.caminho || '');
     const finProibido = ['ler', 'fin_listar'].includes(corpoReq?.acao) && /^\/(contas\/|caixas|borderos|pedidos\/compras|notas-fiscais-entrada|nfe\/entrada)/.test(cam);
     if (SO_ADMIN.includes(corpoReq?.acao) || finProibido) return json({ erro: 'Seu acesso não inclui essa parte' }, 403);
@@ -1042,6 +1042,15 @@ Deno.serve(async (req) => {
     if (acao === 'contatos') return json(await puxarContatos(Number(inicio) || 0));
     if (acao === 'estoque_pedido') return json(await estoquePedido(String(pedido_id || ''), String(metodo || 'lancar')));
     if (acao === 'criar_depositos') return json(await criarDepositos(itens));
+    // teste sem efeito: procura uma rota de cancelamento de boleto mandando pedidos para contas que não existem (id 1)
+    if (acao === 'sondar_boleto') { const token = await tokenValido(), tenta: [string, string, unknown][] = [
+        ['GET', '/contas/receber/1', undefined], ['GET', '/rota-que-nao-existe/1', undefined],
+        ['POST', '/contas/receber/1/cancelar', {}], ['PATCH', '/contas/receber/1/cancelar', {}], ['PUT', '/contas/receber/1/cancelar', {}],
+        ['PATCH', '/contas/receber/1/situacoes/5', {}], ['POST', '/contas/receber/1/boletos/cancelar', {}], ['POST', '/contas/receber/1/boleto/cancelar', {}],
+        ['DELETE', '/contas/receber/1/boleto', undefined], ['POST', '/contas/receber/boletos/cancelar', { idsContas: [1], motivo: 'teste' }],
+        ['POST', '/contas/receber/cancelar', { idsContas: [1] }], ['POST', '/boletos/1/cancelar', {}], ['POST', '/contas/receber/1/estornar', {}] ];
+      const out: any[] = []; for (const [m, c, b] of tenta) { try { const r = await fetchB(`${API}${c}`, { method: m, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json', 'enable-jwt': '1' }, ...(b === undefined ? {} : { body: JSON.stringify(b) }) }); out.push({ m, c, status: r.status, txt: (await r.text()).slice(0, 300) }); } catch (e) { out.push({ m, c, erro: (e as Error).message }); } await new Promise(r => setTimeout(r, 400)); }
+      return json(out); }
     if (acao === 'contas_detalhes') return json(await contasDetalhes(String(caminho || 'pagar'), itens));
     if (acao === 'lancar_estoque') return json(await lancarEstoque(itens));
     if (acao === 'editar_produtos') return json(await editarProdutos(itens));
