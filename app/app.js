@@ -983,7 +983,10 @@ function lerEndGoogle(t) {
 function endDeTexto(t) {
   let s = String(t || '').replace(/\+/g, ' '); try { s = decodeURIComponent(s); } catch (e) { }
   const seg = s.match(/\/place\/([^\/@?]+)/); if (seg) s = seg[1];
-  for (let k = 0; k < 4 && s; k++) { const a = lerEndGoogle(s); if (a && a.num && a.num !== 'S/N' && /\d/.test(a.num)) { if (a.rua.includes(',')) a.rua = a.rua.split(',').pop().trim().replace(/^R\.\s*/i, 'Rua ').replace(/^Av\.\s*/i, 'Avenida '); return a; }
+  for (let k = 0; k < 4 && s; k++) { const a = lerEndGoogle(s); if (a && a.num && a.num !== 'S/N' && /\d/.test(a.num)) { if (a.rua.includes(',')) a.rua = a.rua.split(',').pop().trim();
+      // nome do lugar colado na frente ("O Brabo R. Gen. Osório"): começa no tipo da via
+      const tv = a.rua.match(/(?:^|\s)((?:R\.|Rua|Av\.|Avenida|Al\.|Alameda|Estr\.|Estrada|Rod\.|Rodovia|Tv\.|Travessa|Pç\.|Praça|Rua)\s.*)$/i); if (tv && tv.index > 0) a.rua = tv[1];
+      a.rua = a.rua.replace(/^R\.\s*/i, 'Rua ').replace(/^Av\.\s*/i, 'Avenida '); return a; }
     const i = s.indexOf(','); if (i < 0) break; s = s.slice(i + 1).trim(); }
   return null; }
 function abrirCadastro(loc, etapaIni) {
@@ -4351,19 +4354,25 @@ async function telaPerfil() {
     const lerLink = u => { const m = u.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || u.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || u.match(/[?&](?:q|query|ll)=(-?\d+\.\d+),\s*(-?\d+\.\d+)/); return m ? { lat: +m[1], lng: +m[2] } : null; };
     const msgLink = (t, okk) => { const m = $('#eLinkMsg'); m.style.display = t ? 'block' : 'none'; m.style.background = okk ? 'var(--bg-ok)' : 'var(--bg-warn)'; m.style.color = okk ? '#1F5A37' : '#7A4A16'; m.innerHTML = t; };
     $('#eLink').oninput = async () => { const u = $('#eLink').value.trim(); if (!u || u === p.link_maps) return msgLink('');
+      // "Compartilhar" do Google Maps traz nome + endereço + link: lê o endereço do texto e usa o link para o pino
+      const urlC = (u.match(/https?:\/\/\S+/) || [])[0], txtC = urlC ? u.replace(urlC, ' ') : '';
+      const endTxt = txtC.trim() ? (txtC.split(/\n/).map(l => endDeTexto(l)).find(Boolean) || endDeTexto(txtC)) : null;
+      if (urlC && endTxt) { pore({ ...endTxt, cep: endTxt.cep ? endTxt.cep.slice(0, 5) + '-' + endTxt.cep.slice(5) : '' }); $('#eLink').value = urlC; }
       // colou o endereço do Google (texto), não o link: preenche rua, número, bairro, cidade, UF e CEP
-      if (!/^https?:\/\//i.test(u)) { const a = endDeTexto(u); if (a) { pore({ ...a, cep: a.cep ? a.cep.slice(0, 5) + '-' + a.cep.slice(5) : '' }); $('#eLink').value = ''; return msgLink('📍 Endereço preenchido a partir do texto colado. Para mudar o pino, cole o <b>link</b> do lugar.', true); } }
-      let endL = endDeTexto(u);
-      let g = lerLink(u);
+      if (!urlC) { const a = endDeTexto(u); if (a) { pore({ ...a, cep: a.cep ? a.cep.slice(0, 5) + '-' + a.cep.slice(5) : '' }); $('#eLink').value = ''; return msgLink('📍 Endereço preenchido a partir do texto colado. Para mudar o pino, cole o <b>link</b> do lugar.', true); } }
+      let endL = endTxt || endDeTexto(u);
+      let g = lerLink(urlC || u);
       if (!g && /maps\.app\.goo\.gl|goo\.gl\/maps|g\.co\/kgs/.test(u)) { msgLink('Link do celular: abrindo no Google Maps…', true); try { const r = await db.bling('resolver_link', { url: u.match(/https?:\/\/\S+/)?.[0] || u }); if (r?.lat != null) g = { lat: +r.lat, lng: +r.lng }; endL = endL || endDeTexto(r?.endereco || '') || endDeTexto(r?.url || ''); } catch (e) { } } if (!g) return msgLink('Não achei a localização nesse link. Copie o link da página do lugar no Google Maps.', false);
       msgLink(`Localização do link: ${g.lat.toFixed(5)}, ${g.lng.toFixed(5)} · buscando o endereço…`, true);
       // o mapa aberto (OpenStreetMap) às vezes pega o vizinho: bairro, cidade e UF entram sozinhos; rua, número e CEP ficam como sugestão para você confirmar
       // o link é de um endereço (ou a página tem o endereço): preenche tudo, inclusive o número
       if (!endL) { try { const rl = await db.bling('resolver_link', { url: u.match(/https?:\/\/\S+/)?.[0] || u }); endL = endDeTexto(rl?.endereco || '') || endDeTexto(rl?.url || ''); } catch (e) { } }
       if (endL) { pore({ ...endL, cep: endL.cep ? endL.cep.slice(0, 5) + '-' + endL.cep.slice(5) : '' }); return msgLink(`📍 O pino vai para o lugar do link e o endereço veio do Google: <b>${esc(linhaEndereco({ ...endL, cep: endL.cep }))}</b>`, true); }
+      if (soDig($('#eCnpj')?.value || '').length === 14 && $('#eBuscaCnpj')) { $('#eBuscaCnpj').click(); return msgLink('📍 O pino vai para o lugar do link. O link não traz o endereço, então busquei o <b>endereço do CNPJ</b> (Receita) para rua, número e CEP. Confira acima.', true); }
       const r = await enderecoDoPonto(g.lat, g.lng); if (r) pore({ bairro: r.bairro, cidade: r.cidade, uf: r.uf, ...(r.num ? { rua: r.rua, num: r.num } : {}) });
+      setTimeout(() => $('#eNum')?.focus(), 50);
       const sug = r && (r.rua || r.cep) ? linhaEndereco(r) : '';
-      msgLink(`📍 O pino vai para o lugar do link.${sug ? `<br><small>Endereço que o mapa achou nesse ponto: <b>${esc(sug)}</b> · <a href="#" id="eUsaSug">usar</a></small>` : ''}<br><small>Para o endereço exato: digite o <b>CEP</b> (preenche a rua) e o número, ou use <b>Buscar</b> no CNPJ.</small>`, true);
+      msgLink(`📍 O pino vai para o lugar do link.${sug ? `<br><small>Endereço que o mapa achou nesse ponto: <b>${esc(sug)}</b> · <a href="#" id="eUsaSug">usar</a></small>` : ''}<br><small>O link não traz o número. Para o endereço exato: no Google Maps use <b>Compartilhar → Copiar</b> (vem nome, endereço e link) e cole aqui, ou digite o <b>número</b> e o <b>CEP</b>.</small>`, true);
       if ($('#eUsaSug')) $('#eUsaSug').onclick = e => { e.preventDefault(); pore(r); }; };
     $('#eOk').onclick = async () => { try { const rua = $('#eEnd').value.trim(), num = $('#eNum').value.trim(), bai = $('#eBai').value.trim(), cid = $('#eCid').value.trim(), uf = $('#eUf').value.trim().toUpperCase(), cep = $('#eCep').value.trim();
       const end = [rua, num].filter(Boolean).join(', ');
