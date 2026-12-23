@@ -72,11 +72,14 @@ async function geoReverso(lat, lng) {
     const a = (await r.json()).address || {};
     const uf = String(a['ISO3166-2-lvl4'] || '').replace(/^BR-/, '') || '', cidade = a.city || a.town || a.village || a.municipality || '';
     let cep = String(a.postcode || '').replace(/\D/g, '');
+    if (cep.length === 8 && /000$/.test(cep) && (await cepExiste(cep)) === false) cep = ''; // CEP geral da cidade que não existe mais (ex.: 95555-000)
     if (cep.length !== 8 && a.road && cidade) cep = await cepPorRua(uf || 'RS', cidade, a.road, a.house_number);
     return { cidade, bairro: a.suburb || a.neighbourhood || a.quarter || a.city_district || '', rua: [a.road, a.house_number].filter(Boolean).join(', '), uf, cep: cep.length === 8 ? cep.slice(0, 5) + '-' + cep.slice(5) : '' };
   } catch { return { cidade: '', bairro: '', rua: '', uf: '', cep: '' }; }
 }
 // CEP pelo endereço (ViaCEP, gratuito): rua longa tem vários CEPs por faixa de número ("de 901 a 1999", "lado par"); escolhe a faixa do número
+// o CEP existe nos Correios? (ViaCEP) · true/false, ou null se não deu para conferir
+async function cepExiste(cep) { const c = soDig(cep); if (c.length !== 8) return false; try { const j = await (await fetch(`https://viacep.com.br/ws/${c}/json/`)).json(); return !j?.erro; } catch { return null; } }
 async function cepPorRua(uf, cidade, rua, numero) {
   try { const limpa = x => String(x || '').replace(/[\/#?]/g, ' ').trim(); if (limpa(rua).length < 3) return '';
     const ls = await (await fetch(`https://viacep.com.br/ws/${encodeURIComponent(uf)}/${encodeURIComponent(limpa(cidade))}/${encodeURIComponent(limpa(rua))}/json/`)).json();
@@ -4077,7 +4080,7 @@ function cadastroFiscal(p) {
   return new Promise(resolve => {
     const sp = separarRua(p), falta = faltasFiscais(p);
     modal(`<h3>Complete o cadastro de ${esc(p.nome)} para lançar a venda</h3>
-     <p style="color:var(--soft);margin-top:0">O Bling precisa do CNPJ e do endereço completo do negócio para aceitar o pedido e a nota. Falta: <b>${esc(falta.join(', '))}</b>.</p>
+     <p style="color:var(--soft);margin-top:0">O Bling precisa do CNPJ e do endereço completo do negócio para aceitar o pedido e a nota. ${falta.length ? `Falta: <b>${esc(falta.join(', '))}</b>.` : 'O Bling recusou o endereço: confira os dados abaixo (principalmente o CEP).'}</p><p class="msg" id="fxCepAv" style="margin-top:0"></p>
      ${campoEmpresa('fx', p)}
      <div class="row"><div style="flex:3"><label>Rua</label><input id="fxRua" value="${esc(sp.rua || '')}"></div><div style="flex:1"><label>Número</label><input id="fxNum" value="${esc(sp.num || '')}" placeholder="S/N"></div></div>
      <div class="row"><div style="flex:2"><label>Bairro</label><input id="fxBai" value="${esc(p.bairro || '')}"></div><div style="flex:2"><label>Cidade</label><input id="fxCid" value="${esc(p.cidade || '')}"></div><div style="flex:.8"><label>UF</label><input id="fxUf" maxlength="2" value="${esc(p.uf || 'RS')}"></div></div>
@@ -4090,6 +4093,12 @@ function cadastroFiscal(p) {
     const ouvir = e => { if (!$('#fxRua')) return; const j = e.detail; pore({ rua: abreviarRua([j.descricao_tipo_de_logradouro, j.logradouro].filter(Boolean).join(' ')), num: j.numero && j.numero !== 'S/N' ? j.numero : '', bairro: j.bairro, cidade: j.municipio ? j.municipio.toLowerCase().replace(/(^|\s)\S/g, x => x.toUpperCase()) : '', uf: j.uf, cep: j.cep ? String(j.cep).replace(/^(\d{5})(\d{3})$/, '$1-$2') : '' }); };
     document.addEventListener('cnpj-encontrado', ouvir);
     // sem CEP: procura pela rua/cidade ou pela localização do ponto
+    // CEP que não existe mais (ex.: 95555-000 de Capão da Canoa, que ganhou CEPs por rua): sugere o certo pela rua
+    const sugerirCep = async () => { const c = soDig($('#fxCep')?.value || ''); if (c.length !== 8) return; const ok = await cepExiste(c); if (ok !== false || !$('#fxCep')) return;
+      const novo = await cepPorRua($('#fxUf').value || 'RS', $('#fxCid').value, $('#fxRua').value.replace(/,.*$/, ''), $('#fxNum').value);
+      $('#fxCepAv').innerHTML = `⚠️ O CEP <b>${c.slice(0, 5)}-${c.slice(5)}</b> não existe nos Correios (é por isso que o Bling recusa).${novo ? ` Pela rua, o certo é <b>${novo.slice(0, 5)}-${novo.slice(5)}</b>: já troquei, confira e salve.` : ' Corrija o CEP (pela rua do cliente) e salve.'}`;
+      if (novo) $('#fxCep').value = novo.slice(0, 5) + '-' + novo.slice(5); };
+    sugerirCep();
     if (soDig(p.cep || '').length !== 8) { $('#fxCep').placeholder = 'procurando o CEP…'; garantirCep(p.id).then(c => { if (c && $('#fxCep') && !soDig($('#fxCep').value)) $('#fxCep').value = c; if ($('#fxCep')) $('#fxCep').placeholder = '00000-000'; }); }
     $('#fxCep').addEventListener('input', async () => { const c = soDig($('#fxCep').value); if (c.length !== 8) return; $('#fxCep').value = c.slice(0, 5) + '-' + c.slice(5);
       try { const j = await (await fetch('https://brasilapi.com.br/api/cep/v2/' + c)).json(); if (j.street || j.city) pore({ rua: j.street ? abreviarRua(j.street) : null, bairro: j.neighborhood, cidade: j.city, uf: j.state }); } catch { } });
@@ -4099,7 +4108,9 @@ function cadastroFiscal(p) {
       const v = id => $('#' + id).value.trim(), emp = lerEmpresa('fx'), rua = v('fxRua'), num = v('fxNum'), bai = v('fxBai'), cid = v('fxCid'), uf = v('fxUf').toUpperCase(), cep = soDig(v('fxCep'));
       const fal = [!cnpjValido(emp.cnpj) && 'CNPJ válido', !emp.razao_social && 'razão social', !rua && 'rua', !bai && 'bairro', !cid && 'cidade', uf.length !== 2 && 'UF', cep.length !== 8 && 'CEP'].filter(Boolean);
       if (fal.length) return $('#fxMsg').innerHTML = 'Preencha: ' + esc(fal.join(', ')) + '.';
-      $('#fxOk').disabled = true; $('#fxOk').textContent = 'Salvando…';
+      $('#fxOk').disabled = true; $('#fxOk').textContent = 'Conferindo o CEP…';
+      if ((await cepExiste(cep)) === false) { $('#fxOk').disabled = false; $('#fxOk').textContent = 'Salvar e continuar'; $('#fxCep').value = cep.slice(0, 5) + '-' + cep.slice(5); await sugerirCep(); return $('#fxMsg').innerHTML = 'Esse CEP não existe nos Correios: o Bling vai recusar de novo.'; }
+      $('#fxOk').textContent = 'Salvando…';
       try {
         const nn = num || 'S/N'; await db.atualizarPdv(p.id, { ...emp, endereco: rua + ', ' + nn, numero: nn, bairro: bai, cidade: cid, uf, cep: cep.slice(0, 5) + '-' + cep.slice(5) }); await atualizarUm(p.id);
         try { await db.bling('sincronizar_cliente', { pdv_id: p.id }); } catch (e) { if (!/desconhecida/.test(e.message)) toast('Bling: ' + e.message); }
