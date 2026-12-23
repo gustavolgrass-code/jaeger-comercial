@@ -7966,6 +7966,7 @@ function perdasHtml() {
 // ---------- Gantt de insumos: até quando cada insumo dura no ritmo de produção (semanal / mensal / semestral) ----------
 // ritmo: brownies por semana (padrão: o produzido nas últimas 4 semanas), mix pelos sabores do plano, dias de produção por semana;
 // o recheio pronto é usado primeiro, e só depois os insumos do recheio começam a ser gastos
+const ROT_SABOR = { B1: 'MAT-004', B2: 'MAT-008', B3: 'MAT-009', B4: 'MAT-010' };
 function ganttInsumosHtml(c, sab, dIns) {
   // configuração guardada (regras.gantt_cfg): brownies por dia de produção, dias da semana em que produz e datas desmarcadas/acrescentadas
   const G = EB.gantt = EB.gantt || { ...(S.base.regras.gantt_cfg || {}) }; const DIA_MS = 864e5, hoje = new Date(), isoD = d => isoDe(d); hoje.setHours(12, 0, 0, 0);
@@ -7977,6 +7978,9 @@ function ganttInsumosHtml(c, sab, dIns) {
   Object.keys(G.excl).forEach(k => { if (k < isoD(hoje)) delete G.excl[k]; }); Object.keys(G.extra).forEach(k => { if (k < isoD(hoje)) delete G.extra[k]; });
   const somaPl = sab.reduce((a, p) => a + (+EB.plano?.[p.cod] || 0), 0), qtD = Object.fromEntries(sab.map(p => [p.cod, (somaPl ? (+EB.plano?.[p.cod] || 0) / somaPl : 1 / sab.length) * G.porDia]));
   const consD = consumoProducao(qtD, true), recDia = consD[COD_RECHEIO] || 0; delete consD[COD_RECHEIO]; const insRecD = recDia ? consumoRecheio(recDia) : {};
+  // embalagem (1 por brownie), rótulo do sabor (1 por brownie) e caixa de papelão (1 a cada 32 brownies finalizados)
+  const temCod = cod => EB.prods.some(x => x.cod === cod); if (temCod('MAT-005')) consD['MAT-005'] = G.porDia; if (temCod('MAT-007')) consD['MAT-007'] = G.porDia / 32;
+  Object.entries(ROT_SABOR).forEach(([sb, rot]) => { if (qtD[sb] > 0 && temCod(rot)) consD[rot] = (consD[rot] || 0) + qtD[sb]; });
   const pRec = EB.prods.find(x => x.cod === COD_RECHEIO), rec0 = pRec ? (EB.saldo[pRec.id]?.[dIns] || 0) : 0, diasRecPronto = recDia ? rec0 / recDia : 0;
   // dia de produção: os dias da semana marcados, menos as datas desmarcadas, mais as acrescentadas
   const ehProd = d => { const k = isoD(d); return !!G.extra[k] || (G.dow.includes(d.getDay()) && !G.excl[k]); };
@@ -8009,7 +8013,7 @@ function ganttInsumosHtml(c, sab, dIns) {
   const urg = linhas.filter(x => x.fim && x.fimD <= G.lead), prox = linhas.filter(x => x.fim && x.fimD > G.lead && x.fimD <= G.lead + 7);
   return `<div class="panel gtI"><div class="row" style="justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px"><h3 style="margin:0">Até quando cada insumo dura</h3>
      <div class="nbol" id="gtEsc">${[['sem', '4 semanas'], ['mes', '3 meses'], ['tri', '6 meses']].map(([k, n]) => `<button type="button" data-e="${k}" class="${G.esc === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
-    ${kpiProd}<p class="psub">Estoque de hoje gasto no ritmo de produção abaixo (mix dos sabores do plano). O recheio pronto é usado primeiro; depois entram os insumos do recheio.</p>
+    ${kpiProd}<p class="psub">Estoque de hoje gasto no ritmo de produção abaixo (mix dos sabores do plano). O recheio pronto é usado primeiro; depois entram os insumos do recheio. Embalagem e rótulo: 1 por brownie; caixa de papelão: 1 a cada 32.</p>
     <div class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-end"><label>Brownies por dia de produção<br><input type="number" min="0" step="10" id="gtPor" value="${Math.round(G.porDia)}" style="width:100px"></label>
      <div><span style="font-size:13px">Semana padrão</span><div class="gtDow">${[[1, 'seg'], [2, 'ter'], [3, 'qua'], [4, 'qui'], [5, 'sex'], [6, 'sáb'], [0, 'dom']].map(([n, t]) => `<button type="button" data-w="${n}" class="${G.dow.includes(n) ? 'on' : ''}">${t}</button>`).join('')}</div></div>
      <label>Prazo de entrega (dias)<br><input type="number" min="0" max="30" id="gtLead" value="${G.lead}" style="width:70px"></label>
