@@ -992,5 +992,5 @@ body.trArrastando{cursor:grabbing;user-select:none}body.trArrastando .trBoard{sc
 .gtDow button.on,.gtCal button.on{background:var(--car);border-color:var(--car);color:#1b1a19;font-weight:600}
 .gtCal button.mud{outline:2px dashed var(--car-d);outline-offset:1px}
 
-.gtT .gtOff{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(45deg,transparent 0 3px,rgba(128,128,128,.28) 3px 5px);z-index:2;pointer-events:none}
+.gtT .gtOff{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(45deg,transparent 0 3px,rgba(128,128,128,.35) 3px 5px),color-mix(in srgb,var(--card) 72%,transparent);z-index:2;pointer-events:none}
 .gtLeg i.lo{background:repeating-linear-gradient(45deg,transparent 0 3px,rgba(128,128,128,.5) 3px 5px);border:1px solid var(--line)}
