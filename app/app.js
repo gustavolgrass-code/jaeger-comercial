@@ -7980,7 +7980,9 @@ function ganttInsumosHtml(c, sab, dIns) {
   const pRec = EB.prods.find(x => x.cod === COD_RECHEIO), rec0 = pRec ? (EB.saldo[pRec.id]?.[dIns] || 0) : 0, diasRecPronto = recDia ? rec0 / recDia : 0;
   // dia de produção: os dias da semana marcados, menos as datas desmarcadas, mais as acrescentadas
   const ehProd = d => { const k = isoD(d); return !!G.extra[k] || (G.dow.includes(d.getDay()) && !G.excl[k]); };
-  const prodDatas = []; for (let i = 0, d = new Date(hoje); prodDatas.length < 400 && i < 900; i++, d = new Date(d.getTime() + DIA_MS)) if (ehProd(d)) prodDatas.push(new Date(d));
+  // se já tem produção registrada hoje, o estoque do Bling já está sem ela: a conta começa amanhã
+  const jaHoje = (S.base.regras.producoes || []).some(x => x.tipo !== 'recheio' && isoD(new Date(x.em)) === isoD(hoje));
+  const prodDatas = []; for (let i = jaHoje ? 1 : 0, d = new Date(hoje.getTime() + (jaHoje ? DIA_MS : 0)); prodDatas.length < 400 && i < 900; i++, d = new Date(d.getTime() + DIA_MS)) if (ehProd(d)) prodDatas.push(new Date(d));
   const cods = new Set([...Object.keys(consD), ...Object.keys(insRecD)]);
   const linhas = EB.prods.filter(p => cods.has(p.cod)).map(p => {
     const tem = Object.keys(INS_BLING).includes(p.cod) ? (EB.saldo[p.id]?.[dIns] || 0) : saldoTot(p), dB = consD[p.cod] || 0, dR = insRecD[p.cod] || 0;
