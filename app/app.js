@@ -7967,18 +7967,23 @@ function perdasHtml() {
 // ritmo: brownies por semana (padrão: o produzido nas últimas 4 semanas), mix pelos sabores do plano, dias de produção por semana;
 // o recheio pronto é usado primeiro, e só depois os insumos do recheio começam a ser gastos
 function ganttInsumosHtml(c, sab, dIns) {
-  const G = EB.gantt = EB.gantt || {}; const DIA_MS = 864e5, hoje = new Date(); hoje.setHours(12, 0, 0, 0);
-  if (G.semana == null) { const ini = Date.now() - 28 * DIA_MS, prod = (S.base.regras.producoes || []).filter(x => new Date(x.em) >= ini && x.tipo !== 'recheio').reduce((a, x) => a + Object.values(x.itens || {}).reduce((b, i) => b + (+i.esperado || 0), 0), 0); G.semana = Math.round(prod / 4) || 900; }
-  G.dias = G.dias || 5; G.lead = G.lead ?? 3; G.esc = G.esc || 'mes';
-  const somaPl = sab.reduce((a, p) => a + (+EB.plano?.[p.cod] || 0), 0) || sab.length, qtW = Object.fromEntries(sab.map(p => [p.cod, (somaPl ? (+EB.plano?.[p.cod] || (somaPl === sab.length ? 1 : 0)) / somaPl : 1 / sab.length) * G.semana]));
-  const consW = consumoProducao(qtW, true), recW = consW[COD_RECHEIO] || 0; delete consW[COD_RECHEIO]; const insRecW = recW ? consumoRecheio(recW) : {};
-  const pRec = EB.prods.find(x => x.cod === COD_RECHEIO), rec0 = pRec ? (EB.saldo[pRec.id]?.[dIns] || 0) : 0, recDia = recW / G.dias, diasRecPronto = recDia ? rec0 / recDia : 0;
-  // dias de produção a partir de hoje (seg a sex com 5, seg a sáb com 6, todos com 7)
-  const ehProd = d => { const w = d.getDay(); return G.dias >= 7 ? true : G.dias === 6 ? w !== 0 : w !== 0 && w !== 6; };
+  // configuração guardada (regras.gantt_cfg): brownies por dia de produção, dias da semana em que produz e datas desmarcadas/acrescentadas
+  const G = EB.gantt = EB.gantt || { ...(S.base.regras.gantt_cfg || {}) }; const DIA_MS = 864e5, hoje = new Date(); hoje.setHours(12, 0, 0, 0), isoD = d => isoDe(d);
+  if (!G.porDia) { // sem média: a última produção registrada (ritmo atual, em expansão); sem nenhuma, o plano desta tela
+    const ult = (S.base.regras.producoes || []).filter(x => x.tipo !== 'recheio').sort((a, b) => String(b.em).localeCompare(String(a.em))), dia = ult[0] ? String(ult[0].em).slice(0, 10) : null;
+    const nDia = dia ? ult.filter(x => String(x.em).slice(0, 10) === dia).reduce((a, x) => a + Object.values(x.itens || {}).reduce((b, i) => b + (+i.esperado || 0), 0), 0) : 0;
+    G.porDia = nDia || sab.reduce((a, p) => a + (+EB.plano?.[p.cod] || 0), 0) * (+c.receitas.find(r => r.id === 'massa')?.rend || 30) || 480; }
+  G.dow = Array.isArray(G.dow) ? G.dow : [1, 2, 3, 4, 5]; G.excl = G.excl || {}; G.extra = G.extra || {}; G.lead = G.lead ?? 3; G.esc = G.esc || 'mes';
+  Object.keys(G.excl).forEach(k => { if (k < isoD(hoje)) delete G.excl[k]; }); Object.keys(G.extra).forEach(k => { if (k < isoD(hoje)) delete G.extra[k]; });
+  const somaPl = sab.reduce((a, p) => a + (+EB.plano?.[p.cod] || 0), 0), qtD = Object.fromEntries(sab.map(p => [p.cod, (somaPl ? (+EB.plano?.[p.cod] || 0) / somaPl : 1 / sab.length) * G.porDia]));
+  const consD = consumoProducao(qtD, true), recDia = consD[COD_RECHEIO] || 0; delete consD[COD_RECHEIO]; const insRecD = recDia ? consumoRecheio(recDia) : {};
+  const pRec = EB.prods.find(x => x.cod === COD_RECHEIO), rec0 = pRec ? (EB.saldo[pRec.id]?.[dIns] || 0) : 0, diasRecPronto = recDia ? rec0 / recDia : 0;
+  // dia de produção: os dias da semana marcados, menos as datas desmarcadas, mais as acrescentadas
+  const ehProd = d => { const k = isoD(d); return !!G.extra[k] || (G.dow.includes(d.getDay()) && !G.excl[k]); };
   const prodDatas = []; for (let i = 0, d = new Date(hoje); prodDatas.length < 400 && i < 900; i++, d = new Date(d.getTime() + DIA_MS)) if (ehProd(d)) prodDatas.push(new Date(d));
-  const cods = new Set([...Object.keys(consW), ...Object.keys(insRecW)]);
+  const cods = new Set([...Object.keys(consD), ...Object.keys(insRecD)]);
   const linhas = EB.prods.filter(p => cods.has(p.cod)).map(p => {
-    const tem = Object.keys(INS_BLING).includes(p.cod) ? (EB.saldo[p.id]?.[dIns] || 0) : saldoTot(p), dB = (consW[p.cod] || 0) / G.dias, dR = (insRecW[p.cod] || 0) / G.dias;
+    const tem = Object.keys(INS_BLING).includes(p.cod) ? (EB.saldo[p.id]?.[dIns] || 0) : saldoTot(p), dB = consD[p.cod] || 0, dR = insRecD[p.cod] || 0;
     if (!(dB + dR > 0)) return null; let rest = tem, k = 0; for (; k < prodDatas.length; k++) { const u = dB + (k >= diasRecPronto ? dR : 0); if (rest < u - 1e-9) break; rest -= u; }
     const diasProd = k + (k < prodDatas.length ? rest / (dB + (k >= diasRecPronto ? dR : 0)) : 0), fim = k >= prodDatas.length ? null : prodDatas[k];
     const fimD = fim ? Math.max(0, Math.round((fim - hoje) / DIA_MS)) : 9999, comprar = fim ? new Date(fim.getTime() - G.lead * DIA_MS) : null;
@@ -7995,10 +8000,12 @@ function ganttInsumosHtml(c, sab, dIns) {
   return `<div class="panel gtI"><div class="row" style="justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px"><h3 style="margin:0">Até quando cada insumo dura</h3>
      <div class="nbol" id="gtEsc">${[['sem', '4 semanas'], ['mes', '3 meses'], ['tri', '6 meses']].map(([k, n]) => `<button type="button" data-e="${k}" class="${G.esc === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
     <p class="psub">Estoque de hoje gasto no ritmo de produção abaixo (mix dos sabores do plano). O recheio pronto é usado primeiro; depois entram os insumos do recheio.</p>
-    <div class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-end"><label>Brownies por semana<br><input type="number" min="0" step="50" id="gtSem" value="${G.semana}" style="width:100px"></label>
-     <label>Dias de produção na semana<br><select id="gtDias">${[5, 6, 7].map(n => `<option ${G.dias === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <div class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-end"><label>Brownies por dia de produção<br><input type="number" min="0" step="10" id="gtPor" value="${Math.round(G.porDia)}" style="width:100px"></label>
+     <div><span style="font-size:13px">Semana padrão</span><div class="gtDow">${[[1, 'seg'], [2, 'ter'], [3, 'qua'], [4, 'qui'], [5, 'sex'], [6, 'sáb'], [0, 'dom']].map(([n, t]) => `<button type="button" data-w="${n}" class="${G.dow.includes(n) ? 'on' : ''}">${t}</button>`).join('')}</div></div>
      <label>Prazo de entrega (dias)<br><input type="number" min="0" max="30" id="gtLead" value="${G.lead}" style="width:70px"></label>
-     <div style="padding-bottom:6px;font-size:13px">${urg.length ? `<b style="color:var(--t-bad)">${urg.length} para comprar já</b>` : '<b style="color:var(--t-ok)">nada urgente</b>'}${prox.length ? ` · <b style="color:var(--car-d)">${prox.length} na próxima semana</b>` : ''}</div></div>
+     <div style="padding-bottom:6px;font-size:13px">≈ ${Math.round(G.porDia * prodDatas.filter(d => d - hoje < 7 * DIA_MS).length)} brownies nos próximos 7 dias · ${urg.length ? `<b style="color:var(--t-bad)">${urg.length} para comprar já</b>` : '<b style="color:var(--t-ok)">nada urgente</b>'}${prox.length ? ` · <b style="color:var(--car-d)">${prox.length} na próxima semana</b>` : ''}</div></div>
+    <div style="margin-top:10px"><span style="font-size:13px">Próximas 3 semanas <small style="color:var(--mute)">· toque para desmarcar um dia que não vai produzir (ou marcar um extra); depois disso vale a semana padrão</small></span>
+     <div class="gtCal">${Array.from({ length: 21 }, (_, i) => new Date(hoje.getTime() + i * DIA_MS)).map(d => { const k = isoD(d), on = ehProd(d), mud = !!G.excl[k] || !!G.extra[k]; return `<button type="button" data-d="${k}" class="${on ? 'on' : ''} ${mud ? 'mud' : ''}" title="${on ? 'produz' : 'não produz'}${mud ? ' (mudado)' : ''}"><small>${d.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '')}</small>${d.getDate()}/${d.getMonth() + 1}</button>`; }).join('')}</div></div>
     <div class="gtTab"><div class="gtH"><span>Insumo</span><div class="gtCols" style="${grade}">${cols.map(c => `<span class="${c.fds ? 'fds' : ''}">${c.t}</span>`).join('')}</div><span>Situação</span></div>
      ${linhas.map(x => { const w = pct(x.fimD === 9999 ? H : x.fimD), cb = x.comprar ? pct(Math.round((x.comprar - hoje) / DIA_MS)) : null, u = unidCod(x.p.cod);
        return `<div class="gtR"><div class="gtN">${esc(x.p.nome)}<small>tem ${fq3(x.tem)} ${u} · usa ${fq3(Math.round(x.dia * 10) / 10)} ${u}/dia${x.soRec ? ' (recheio)' : ''}</small></div>
@@ -8007,10 +8014,14 @@ function ganttInsumosHtml(c, sab, dIns) {
     <div class="gtLeg"><span><i style="background:var(--t-bad)"></i>acaba dentro do prazo de entrega</span><span><i style="background:var(--car-d)"></i>acaba em até 1 semana depois disso</span><span><i style="background:#c9a227"></i>acaba dentro do período</span><span><i style="background:var(--t-ok)"></i>dura o período todo</span><span><i class="lb"></i>comprar até</span><span><i class="lr"></i>acaba</span></div></div>`;
 }
 function ligarGantt(redesenha) { const G = EB.gantt;
-  document.querySelectorAll('#gtEsc [data-e]').forEach(b => b.onclick = () => { G.esc = b.dataset.e; redesenha(); });
-  if ($('#gtSem')) $('#gtSem').onchange = e => { G.semana = Math.max(0, +e.target.value || 0); redesenha(); };
-  if ($('#gtDias')) $('#gtDias').onchange = e => { G.dias = +e.target.value || 5; redesenha(); };
-  if ($('#gtLead')) $('#gtLead').onchange = e => { G.lead = Math.max(0, +e.target.value || 0); redesenha(); }; }
+  let tS; const guarda = () => { clearTimeout(tS); tS = setTimeout(() => { const o = { porDia: G.porDia, dow: G.dow, excl: G.excl, extra: G.extra, lead: G.lead, esc: G.esc }; S.base.regras.gantt_cfg = o; db.salvarRegra('gantt_cfg', o).catch(() => { }); }, 600); };
+  const mud = f => (...a) => { f(...a); guarda(); redesenha(); };
+  document.querySelectorAll('#gtEsc [data-e]').forEach(b => b.onclick = mud(() => G.esc = b.dataset.e));
+  if ($('#gtPor')) $('#gtPor').onchange = mud(e => G.porDia = Math.max(0, +e.target.value || 0));
+  if ($('#gtLead')) $('#gtLead').onchange = mud(e => G.lead = Math.max(0, +e.target.value || 0));
+  document.querySelectorAll('.gtDow [data-w]').forEach(b => b.onclick = mud(() => { const n = +b.dataset.w; G.dow = G.dow.includes(n) ? G.dow.filter(x => x !== n) : [...G.dow, n]; }));
+  document.querySelectorAll('.gtCal [data-d]').forEach(b => b.onclick = mud(() => { const k = b.dataset.d, w = new Date(k + 'T12:00').getDay(), padrao = G.dow.includes(w);
+    if (padrao) { if (G.excl[k]) delete G.excl[k]; else G.excl[k] = 1; } else { if (G.extra[k]) delete G.extra[k]; else G.extra[k] = 1; } })); }
 // ---------- Sugestão de compras ----------
 function ebSug() {
   const c = custosCfg(), sab = EB.prods.filter(p => c.sabores[p.cod]), rend = +c.receitas.find(r => r.id === 'massa')?.rend || 30, dIns = depDe('Insumos');

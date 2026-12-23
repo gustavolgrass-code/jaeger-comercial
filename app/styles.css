@@ -985,3 +985,9 @@ body.trArrastando{cursor:grabbing;user-select:none}body.trArrastando .trBoard{sc
 .gtLeg{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12px;color:var(--mute);margin-top:10px}
 .gtLeg i{display:inline-block;width:20px;height:10px;border-radius:3px;vertical-align:-1px;margin-right:5px}.gtLeg i.lb{width:3px;background:var(--choc)}.gtLeg i.lr{width:2px;background:var(--t-bad)}
 @media(max-width:760px){.gtH,.gtR{grid-template-columns:minmax(0,1fr)}.gtH>span:first-child,.gtH>span:last-child{display:none}}
+
+.gtDow,.gtCal{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.gtDow button,.gtCal button{border:1px solid var(--line);background:transparent;color:var(--mute);border-radius:6px;padding:4px 8px;font-size:12px;cursor:pointer;line-height:1.15}
+.gtCal button{min-width:46px;text-align:center}.gtCal button small{display:block;font-size:10px;text-transform:capitalize}
+.gtDow button.on,.gtCal button.on{background:var(--car);border-color:var(--car);color:#1b1a19;font-weight:600}
+.gtCal button.mud{outline:2px dashed var(--car-d);outline-offset:1px}
