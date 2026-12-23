@@ -7963,6 +7963,54 @@ function perdasHtml() {
     <div class="pgrid"><div><p class="ftit">Por produto</p><table class="dped">${Object.values(porProd).sort((a, b) => b.v - a.v).map(e => `<tr><td>${esc(e.nome)}</td><td style="text-align:right">${fq3(e.q)}</td><td style="text-align:right"><b>${brl(e.v)}</b></td></tr>`).join('')}</table></div>
      <div><p class="ftit">Por motivo</p><table class="dped">${Object.entries(porMot).sort((a, b) => b[1] - a[1]).map(([m, v]) => `<tr><td>${esc(m)}</td><td style="text-align:right"><b>${brl(v)}</b></td><td style="text-align:right"><small>${val ? Math.round(v / val * 100) : 0}%</small></td></tr>`).join('')}</table></div></div>` : `<p class="psub" style="margin-top:6px">Nenhuma perda registrada neste mês${produzido ? ` (${produzido} brownies produzidos)` : ''}.</p>`}</div>`;
 }
+// ---------- Gantt de insumos: até quando cada insumo dura no ritmo de produção (semanal / mensal / semestral) ----------
+// ritmo: brownies por semana (padrão: o produzido nas últimas 4 semanas), mix pelos sabores do plano, dias de produção por semana;
+// o recheio pronto é usado primeiro, e só depois os insumos do recheio começam a ser gastos
+function ganttInsumosHtml(c, sab, dIns) {
+  const G = EB.gantt = EB.gantt || {}; const DIA_MS = 864e5, hoje = new Date(); hoje.setHours(12, 0, 0, 0);
+  if (G.semana == null) { const ini = Date.now() - 28 * DIA_MS, prod = (S.base.regras.producoes || []).filter(x => new Date(x.em) >= ini && x.tipo !== 'recheio').reduce((a, x) => a + Object.values(x.itens || {}).reduce((b, i) => b + (+i.esperado || 0), 0), 0); G.semana = Math.round(prod / 4) || 900; }
+  G.dias = G.dias || 5; G.lead = G.lead ?? 3; G.esc = G.esc || 'mes';
+  const somaPl = sab.reduce((a, p) => a + (+EB.plano?.[p.cod] || 0), 0) || sab.length, qtW = Object.fromEntries(sab.map(p => [p.cod, (somaPl ? (+EB.plano?.[p.cod] || (somaPl === sab.length ? 1 : 0)) / somaPl : 1 / sab.length) * G.semana]));
+  const consW = consumoProducao(qtW, true), recW = consW[COD_RECHEIO] || 0; delete consW[COD_RECHEIO]; const insRecW = recW ? consumoRecheio(recW) : {};
+  const pRec = EB.prods.find(x => x.cod === COD_RECHEIO), rec0 = pRec ? (EB.saldo[pRec.id]?.[dIns] || 0) : 0, recDia = recW / G.dias, diasRecPronto = recDia ? rec0 / recDia : 0;
+  // dias de produção a partir de hoje (seg a sex com 5, seg a sáb com 6, todos com 7)
+  const ehProd = d => { const w = d.getDay(); return G.dias >= 7 ? true : G.dias === 6 ? w !== 0 : w !== 0 && w !== 6; };
+  const prodDatas = []; for (let i = 0, d = new Date(hoje); prodDatas.length < 400 && i < 900; i++, d = new Date(d.getTime() + DIA_MS)) if (ehProd(d)) prodDatas.push(new Date(d));
+  const cods = new Set([...Object.keys(consW), ...Object.keys(insRecW)]);
+  const linhas = EB.prods.filter(p => cods.has(p.cod)).map(p => {
+    const tem = Object.keys(INS_BLING).includes(p.cod) ? (EB.saldo[p.id]?.[dIns] || 0) : saldoTot(p), dB = (consW[p.cod] || 0) / G.dias, dR = (insRecW[p.cod] || 0) / G.dias;
+    if (!(dB + dR > 0)) return null; let rest = tem, k = 0; for (; k < prodDatas.length; k++) { const u = dB + (k >= diasRecPronto ? dR : 0); if (rest < u - 1e-9) break; rest -= u; }
+    const diasProd = k + (k < prodDatas.length ? rest / (dB + (k >= diasRecPronto ? dR : 0)) : 0), fim = k >= prodDatas.length ? null : prodDatas[k];
+    const fimD = fim ? Math.max(0, Math.round((fim - hoje) / DIA_MS)) : 9999, comprar = fim ? new Date(fim.getTime() - G.lead * DIA_MS) : null;
+    const mn = minimoDe(p); return { p, tem, dia: dB + dR, soRec: !dB && dR, diasProd, fim, fimD, comprar, mn };
+  }).filter(Boolean).sort((a, b) => a.fimD - b.fimD);
+  const H = G.esc === 'sem' ? 28 : G.esc === 'mes' ? 91 : 182, cols = [];
+  if (G.esc === 'sem') for (let i = 0; i < 28; i++) { const d = new Date(hoje.getTime() + i * DIA_MS); cols.push({ t: i % 7 === 0 || i === 0 ? d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : String(d.getDate()), fds: [0, 6].includes(d.getDay()), w: 1 }); }
+  else if (G.esc === 'mes') for (let i = 0; i < 13; i++) { const d = new Date(hoje.getTime() + i * 7 * DIA_MS); cols.push({ t: d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }), w: 7 }); }
+  else { let d = new Date(hoje), usado = 0; while (usado < H) { const fimM = new Date(d.getFullYear(), d.getMonth() + 1, 1), n = Math.min(H - usado, Math.round((fimM - d) / DIA_MS)); cols.push({ t: d.toLocaleDateString('pt-BR', { month: 'short' }).replace('.', ''), w: n }); usado += n; d = fimM; } }
+  const pct = dias => Math.max(0, Math.min(100, dias / H * 100)), dd = d => d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+  const cor = x => !x.fim || x.fimD > H ? 'var(--t-ok)' : x.fimD <= G.lead ? 'var(--t-bad)' : x.fimD <= G.lead + 7 ? 'var(--car-d)' : '#c9a227';
+  const grade = `grid-template-columns:${cols.map(c => c.w + 'fr').join(' ')}`;
+  const urg = linhas.filter(x => x.fim && x.fimD <= G.lead), prox = linhas.filter(x => x.fim && x.fimD > G.lead && x.fimD <= G.lead + 7);
+  return `<div class="panel gtI"><div class="row" style="justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px"><h3 style="margin:0">Até quando cada insumo dura</h3>
+     <div class="nbol" id="gtEsc">${[['sem', '4 semanas'], ['mes', '3 meses'], ['tri', '6 meses']].map(([k, n]) => `<button type="button" data-e="${k}" class="${G.esc === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
+    <p class="psub">Estoque de hoje gasto no ritmo de produção abaixo (mix dos sabores do plano). O recheio pronto é usado primeiro; depois entram os insumos do recheio.</p>
+    <div class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-end"><label>Brownies por semana<br><input type="number" min="0" step="50" id="gtSem" value="${G.semana}" style="width:100px"></label>
+     <label>Dias de produção na semana<br><select id="gtDias">${[5, 6, 7].map(n => `<option ${G.dias === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+     <label>Prazo de entrega (dias)<br><input type="number" min="0" max="30" id="gtLead" value="${G.lead}" style="width:70px"></label>
+     <div style="padding-bottom:6px;font-size:13px">${urg.length ? `<b style="color:var(--t-bad)">${urg.length} para comprar já</b>` : '<b style="color:var(--t-ok)">nada urgente</b>'}${prox.length ? ` · <b style="color:var(--car-d)">${prox.length} na próxima semana</b>` : ''}</div></div>
+    <div class="gtTab"><div class="gtH"><span>Insumo</span><div class="gtCols" style="${grade}">${cols.map(c => `<span class="${c.fds ? 'fds' : ''}">${c.t}</span>`).join('')}</div><span>Situação</span></div>
+     ${linhas.map(x => { const w = pct(x.fimD === 9999 ? H : x.fimD), cb = x.comprar ? pct(Math.round((x.comprar - hoje) / DIA_MS)) : null, u = unidCod(x.p.cod);
+       return `<div class="gtR"><div class="gtN">${esc(x.p.nome)}<small>tem ${fq3(x.tem)} ${u} · usa ${fq3(Math.round(x.dia * 10) / 10)} ${u}/dia${x.soRec ? ' (recheio)' : ''}</small></div>
+        <div class="gtT" style="background-size:${100 / cols.length}% 100%"><i style="width:${w}%;background:${cor(x)}"></i>${x.fim && x.fimD <= H ? `<b class="gtRup" style="left:${w}%"></b>` : ''}${cb != null && x.fimD <= H ? `<b class="gtBuy" style="left:${cb}%" title="comprar até ${dd(x.comprar)}"></b>` : ''}</div>
+        <div class="gtInf">${!x.fim || x.fimD > H ? `<span style="color:var(--t-ok)">Dura ${x.fim ? Math.round(x.fimD) + ' dias' : 'mais de 1 ano'}${x.fim ? ' · até ' + dd(x.fim) : ''}</span>` : `<b style="color:${cor(x)}">Acaba ${x.fimD === 0 ? 'hoje' : 'em ' + dd(x.fim)}</b> (${Math.round(x.diasProd * 10) / 10} dias de produção)<br>Comprar ${x.comprar <= hoje ? '<b>já</b>' : 'até <b>' + dd(x.comprar) + '</b>'}`}${x.mn && x.tem < x.mn ? '<br><small style="color:var(--car-d)">abaixo do mínimo</small>' : ''}</div></div>`; }).join('') || '<p class="empty">Sem insumos com consumo na ficha técnica.</p>'}</div>
+    <div class="gtLeg"><span><i style="background:var(--t-bad)"></i>acaba dentro do prazo de entrega</span><span><i style="background:var(--car-d)"></i>acaba em até 1 semana depois disso</span><span><i style="background:#c9a227"></i>acaba dentro do período</span><span><i style="background:var(--t-ok)"></i>dura o período todo</span><span><i class="lb"></i>comprar até</span><span><i class="lr"></i>acaba</span></div></div>`;
+}
+function ligarGantt(redesenha) { const G = EB.gantt;
+  document.querySelectorAll('#gtEsc [data-e]').forEach(b => b.onclick = () => { G.esc = b.dataset.e; redesenha(); });
+  if ($('#gtSem')) $('#gtSem').onchange = e => { G.semana = Math.max(0, +e.target.value || 0); redesenha(); };
+  if ($('#gtDias')) $('#gtDias').onchange = e => { G.dias = +e.target.value || 5; redesenha(); };
+  if ($('#gtLead')) $('#gtLead').onchange = e => { G.lead = Math.max(0, +e.target.value || 0); redesenha(); }; }
 // ---------- Sugestão de compras ----------
 function ebSug() {
   const c = custosCfg(), sab = EB.prods.filter(p => c.sabores[p.cod]), rend = +c.receitas.find(r => r.id === 'massa')?.rend || 30, dIns = depDe('Insumos');
@@ -7976,7 +8024,7 @@ function ebSug() {
       const m = INS_BLING[p.cod], ins = m ? insDe(c, m[0]) : null, emb = ins && +ins.conteudo ? +ins.conteudo * m[2] : null, packs = emb && falta ? Math.ceil(falta / emb - 1e-9) : null, comprar = packs ? packs * emb : falta;
       return { p, tem, precisa, falta, emb, packs, comprar, preco: ins ? +ins.preco : null, compraTxt: ins?.compra || '' }; }).filter(x => x.falta > 0).sort((a, b) => (b.packs && b.preco ? b.packs * b.preco : 0) - (a.packs && a.preco ? a.packs * a.preco : 0));
     const tot = ls.reduce((a, x) => a + (x.packs && x.preco ? x.packs * x.preco : x.comprar * custoEB(x.p)), 0);
-    $('#ebCorpo').innerHTML = `<div class="panel"><h3>Produção planejada</h3><p class="psub">A sugestão compara o que essa produção vai usar (mais o estoque mínimo) com o que tem hoje no depósito Insumos.</p>
+    $('#ebCorpo').innerHTML = ganttInsumosHtml(c, sab, dIns) + `<div class="panel"><h3>Produção planejada</h3><p class="psub">A sugestão compara o que essa produção vai usar (mais o estoque mínimo) com o que tem hoje no depósito Insumos.</p>
       ${PR.gUsa ? `<p class="sgRec">🥥 <b>Recheio:</b> precisa ${fq3(PR.gUsa)} g · tem ${fq3(PR.gTem)} g pronto · ${PR.lotes ? `produzir <b>${PR.lotes} lote${PR.lotes > 1 ? 's' : ''} de ${PR.L.n} receita${PR.L.n > 1 ? 's' : ''} (${fq3(PR.gProd)} g)</b> · sobra ${fq3(PR.sobra)} g` : '<b>o pronto cobre</b>, não precisa produzir'}</p>` : ''}
       <div class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-end">${sab.map(p => `<label>${esc(p.nome.replace(/^Brownie /, ''))}<br><input type="number" min="0" class="sgF" data-c="${p.cod}" value="${EB.plano[p.cod] ?? 0}" style="width:70px"> formas</label>`).join('')}
        <label>Quantas produções<br><input type="number" min="1" id="sgN" value="${EB.prodsPlano}" style="width:70px"></label><div style="padding-bottom:6px"><b>${Object.values(qt).reduce((a, b) => a + b, 0)} brownies</b></div></div></div>
@@ -7985,6 +8033,7 @@ function ebSug() {
         <td style="text-align:right"><b>${x.packs ? `${x.packs} × ${esc(x.compraTxt || fq3(x.emb) + ' ' + unidCod(x.p.cod))}` : fq3(x.comprar) + ' ' + unidCod(x.p.cod)}</b></td><td style="text-align:right">${x.packs && x.preco ? brl(x.packs * x.preco) : custoEB(x.p) ? brl(x.comprar * custoEB(x.p)) : '—'}</td></tr>`).join('')}
        <tr style="font-weight:700"><td></td><td>Total estimado</td><td></td><td></td><td></td><td></td><td style="text-align:right">${brl(tot)}</td></tr></table>
        <div class="row" style="justify-content:flex-end;margin-top:10px;gap:8px"><button class="btn" id="sgCopy">Copiar lista</button><button class="btn pri" id="sgPC">Criar pedido de compra com os marcados</button></div>` : '<p class="empty">Nada a comprar para essa produção: o estoque cobre.</p>'}</div>`;
+    ligarGantt(() => { const y = window.scrollY; desenha(); window.scrollTo(0, y); });
     document.querySelectorAll('.sgF').forEach(i => i.onchange = () => { EB.plano[i.dataset.c] = Math.max(0, +i.value || 0); desenha(); });
     $('#sgN').onchange = e => { EB.prodsPlano = Math.max(1, +e.target.value || 1); desenha(); };
     if ($('#sgAll')) $('#sgAll').onchange = e => document.querySelectorAll('.sgC').forEach(x => x.checked = e.target.checked);
