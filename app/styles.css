@@ -994,3 +994,5 @@ body.trArrastando{cursor:grabbing;user-select:none}body.trArrastando .trBoard{sc
 
 .gtT .gtOff{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(45deg,transparent 0 3px,rgba(128,128,128,.35) 3px 5px),color-mix(in srgb,var(--card) 72%,transparent);z-index:2;pointer-events:none}
 .gtLeg i.lo{background:repeating-linear-gradient(45deg,transparent 0 3px,rgba(128,128,128,.5) 3px 5px);border:1px solid var(--line)}
+
+.tkBuscaW{margin:8px 0 6px}.tkBuscaW input{width:100%}.tkBuscaW small{display:block;color:var(--mute);margin-top:4px}
