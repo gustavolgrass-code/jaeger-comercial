@@ -8000,10 +8000,16 @@ function ganttInsumosHtml(c, sab, dIns) {
   const pct = dias => Math.max(0, Math.min(100, dias / H * 100)), dd = d => d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
   const cor = x => !x.fim || x.fimD > H ? 'var(--t-ok)' : x.fimD <= G.lead ? 'var(--t-bad)' : x.fimD <= G.lead + 7 ? 'var(--car-d)' : '#c9a227';
   const grade = `grid-template-columns:${cols.map(c => c.w + 'fr').join(' ')}`;
+  // quantas produções o estoque de insumos garante: o insumo que acaba primeiro manda (gargalo)
+  const porProd = [...linhas].sort((a, b) => a.diasProd - b.diasProd), garg = porProd[0], nProd = garg ? Math.floor(garg.diasProd + 1e-9) : 0;
+  const limitam = garg ? porProd.filter(x => Math.floor(x.diasProd + 1e-9) <= nProd) : [], prox2 = porProd.find(x => Math.floor(x.diasProd + 1e-9) > nProd);
+  const kpiProd = garg ? `<div class="kpis" style="margin:8px 0 4px"><div class="kpi"><small>Produções com os insumos em estoque</small><b style="color:${nProd < 2 ? 'var(--t-bad)' : nProd < 5 ? 'var(--car-d)' : 'var(--t-ok)'}">${nProd}</b><small class="sub">≈ ${fq3(Math.round(nProd * G.porDia))} brownies · ${garg.fim ? 'até ' + (garg.k ? dd(prodDatas[Math.max(0, garg.k - 1)]) : 'hoje') : 'mais de 1 ano'}</small></div>
+     <div class="kpi"><small>O que limita</small><b style="font-size:15px">${esc(limitam.slice(0, 3).map(x => x.p.nome).join(', '))}${limitam.length > 3 ? ` +${limitam.length - 3}` : ''}</b><small class="sub">${limitam.length} insumo${limitam.length > 1 ? 's' : ''} com ${nProd} produç${nProd === 1 ? 'ão' : 'ões'} ou menos</small></div>
+     ${prox2 ? `<div class="kpi"><small>Comprando esse${limitam.length > 1 ? 's' : ''}, o próximo limite</small><b>${Math.floor(prox2.diasProd + 1e-9)}</b><small class="sub">produções · ${esc(prox2.p.nome)}</small></div>` : ''}</div>` : '';
   const urg = linhas.filter(x => x.fim && x.fimD <= G.lead), prox = linhas.filter(x => x.fim && x.fimD > G.lead && x.fimD <= G.lead + 7);
   return `<div class="panel gtI"><div class="row" style="justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px"><h3 style="margin:0">Até quando cada insumo dura</h3>
      <div class="nbol" id="gtEsc">${[['sem', '4 semanas'], ['mes', '3 meses'], ['tri', '6 meses']].map(([k, n]) => `<button type="button" data-e="${k}" class="${G.esc === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
-    <p class="psub">Estoque de hoje gasto no ritmo de produção abaixo (mix dos sabores do plano). O recheio pronto é usado primeiro; depois entram os insumos do recheio.</p>
+    ${kpiProd}<p class="psub">Estoque de hoje gasto no ritmo de produção abaixo (mix dos sabores do plano). O recheio pronto é usado primeiro; depois entram os insumos do recheio.</p>
     <div class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-end"><label>Brownies por dia de produção<br><input type="number" min="0" step="10" id="gtPor" value="${Math.round(G.porDia)}" style="width:100px"></label>
      <div><span style="font-size:13px">Semana padrão</span><div class="gtDow">${[[1, 'seg'], [2, 'ter'], [3, 'qua'], [4, 'qui'], [5, 'sex'], [6, 'sáb'], [0, 'dom']].map(([n, t]) => `<button type="button" data-w="${n}" class="${G.dow.includes(n) ? 'on' : ''}">${t}</button>`).join('')}</div></div>
      <label>Prazo de entrega (dias)<br><input type="number" min="0" max="30" id="gtLead" value="${G.lead}" style="width:70px"></label>
