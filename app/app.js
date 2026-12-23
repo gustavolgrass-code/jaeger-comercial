@@ -7968,7 +7968,7 @@ function perdasHtml() {
 // o recheio pronto é usado primeiro, e só depois os insumos do recheio começam a ser gastos
 function ganttInsumosHtml(c, sab, dIns) {
   // configuração guardada (regras.gantt_cfg): brownies por dia de produção, dias da semana em que produz e datas desmarcadas/acrescentadas
-  const G = EB.gantt = EB.gantt || { ...(S.base.regras.gantt_cfg || {}) }; const DIA_MS = 864e5, hoje = new Date(); hoje.setHours(12, 0, 0, 0), isoD = d => isoDe(d);
+  const G = EB.gantt = EB.gantt || { ...(S.base.regras.gantt_cfg || {}) }; const DIA_MS = 864e5, hoje = new Date(), isoD = d => isoDe(d); hoje.setHours(12, 0, 0, 0);
   if (!G.porDia) { // sem média: a última produção registrada (ritmo atual, em expansão); sem nenhuma, o plano desta tela
     const ult = (S.base.regras.producoes || []).filter(x => x.tipo !== 'recheio').sort((a, b) => String(b.em).localeCompare(String(a.em))), dia = ult[0] ? String(ult[0].em).slice(0, 10) : null;
     const nDia = dia ? ult.filter(x => String(x.em).slice(0, 10) === dia).reduce((a, x) => a + Object.values(x.itens || {}).reduce((b, i) => b + (+i.esperado || 0), 0), 0) : 0;
