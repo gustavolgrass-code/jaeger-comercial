@@ -7222,11 +7222,18 @@ function ebSaldos() {
   document.querySelectorAll('.ebMin').forEach(i => i.onchange = async () => { const o = { ...(S.base.regras.est_minimo || {}) }; if (+i.value > 0) o[i.dataset.c] = +i.value; else delete o[i.dataset.c]; try { await db.salvarRegra('est_minimo', o); S.base.regras.est_minimo = o; toast('Mínimo salvo'); } catch (e) { erro(e); } });
 }
 const optProds = sel => EB.prods.map(p => `<option value="${p.id}" ${String(sel) === String(p.id) ? 'selected' : ''}>${esc(p.cod + ' · ' + p.nome)}</option>`).join('');
+// campo de busca em cima de um <select> de produtos: filtra pelo código ou nome (sem acento) e já escolhe o primeiro que achar
+function buscaProdSel(inp, sel) { if (!inp || !sel) return; const nz = t => semAcento(String(t || '')).toLowerCase();
+  inp.oninput = () => { const q = nz(inp.value).trim().split(/\s+/).filter(Boolean), atual = sel.value;
+    const ls = EB.prods.filter(p => { const t = nz(p.cod + ' ' + p.nome); return q.every(w => t.includes(w)); });
+    sel.innerHTML = ls.length ? ls.map(p => `<option value="${p.id}">${esc(p.cod + ' · ' + p.nome)}</option>`).join('') : '<option value="">— nada encontrado —</option>';
+    sel.value = ls.some(p => String(p.id) === atual) ? atual : (ls[0]?.id ?? ''); sel.dispatchEvent(new Event('change')); };
+  inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); sel.focus(); } }; }
 const optDeps = sel => EB.deps.map(d => `<option value="${d.id}" ${String(sel) === String(d.id) ? 'selected' : ''}>${esc(d.nome)}</option>`).join('');
 function modalLancEB(p) {
   const p0 = p || EB.prods[0];
   modal(`<h3 style="margin-top:0">Lançamento de estoque</h3>
-   <label>Produto</label><select id="mlP">${optProds(p0?.id)}</select>
+   <label>Produto</label><input id="mlBusca" placeholder="🔎 Buscar item pelo nome ou código…" autocomplete="off" style="width:100%;margin-bottom:6px"><select id="mlP">${optProds(p0?.id)}</select>
    <div class="row" style="gap:10px;flex-wrap:wrap"><div><label>Tipo</label><select id="mlO"><option value="E">Entrada</option><option value="S">Saída</option><option value="B">Balanço (fica com este saldo)</option></select></div>
     <div><label>Depósito</label><select id="mlD">${optDeps(p0 ? depPadraoDe(p0) : '')}</select></div><div><label>Quantidade <span id="mlU"></span></label><input type="number" step="1" min="0" id="mlQ" style="width:120px"></div>
     <div><label>Custo (R$) <select id="mlCU" style="padding:2px 4px;font-size:12px" hidden></select></label><input type="number" step="any" min="0" inputmode="decimal" id="mlC" style="width:110px"></div></div>
@@ -7250,6 +7257,7 @@ function modalLancEB(p) {
   $('#mlCU').onchange = () => info(); $('#mlC').oninput = custoInfo;
   const info = () => { custoUn(); custoInfo(); const pp = EB.prods.find(x => String(x.id) === $('#mlP').value); $('#mlU').textContent = pp ? '(' + unidCod(pp.cod) + ')' : ''; if (pp) $('#mlQ').step = /^(UN|PCT|CX)$/.test(unidCod(pp.cod)) ? '1' : 'any'; $('#mlInfo').textContent = pp ? `Saldo hoje em ${depNome($('#mlD').value)}: ${fq3(EB.saldo[pp.id]?.[$('#mlD').value] || 0)} ${unidCod(pp.cod)}` : ''; if (pp && !$('#mlC').value) { const c = custoEB(pp); $('#mlC').placeholder = c ? r4(c * fCusto()) : ''; } };
   $('#mlP').onchange = () => { const pp = EB.prods.find(x => String(x.id) === $('#mlP').value); $('#mlD').value = depPadraoDe(pp) || $('#mlD').value; info(); }; $('#mlD').onchange = info; info();
+  buscaProdSel($('#mlBusca'), $('#mlP')); if (!p) setTimeout(() => $('#mlBusca')?.focus(), 50);
   $('#mlOk').onclick = async () => { const pp = EB.prods.find(x => String(x.id) === $('#mlP').value), q = +$('#mlQ').value; if (!pp || !(q >= 0) || $('#mlQ').value === '') return toast('Preencha a quantidade');
     if (/^(UN|PCT|CX)$/.test(unidCod(pp.cod)) && q > 0 && q < 1 && !confirm(`${fq3(q)} ${unidCod(pp.cod)} de ${pp.nome}? É menos de 1 unidade. Confirma?`)) return;
     $('#mlOk').disabled = true; try { await lancarEB([{ p: pp, dep: +$('#mlD').value, op: $('#mlO').value, qtd: q, custo: +$('#mlC').value ? Math.round(+$('#mlC').value / fCusto() * 1e6) / 1e6 : undefined, obs: $('#mlObs').value.trim() }], 'Lançamento manual'); fecharModal(); toast('Lançado no Bling'); await telaEstoque(); }
@@ -7257,11 +7265,11 @@ function modalLancEB(p) {
 }
 function modalTransfEB(p) {
   const p0 = p || EB.prods[0];
-  modal(`<h3 style="margin-top:0">Transferir entre depósitos</h3><label>Produto</label><select id="mtP">${optProds(p0?.id)}</select>
+  modal(`<h3 style="margin-top:0">Transferir entre depósitos</h3><label>Produto</label><input id="mtBusca" placeholder="🔎 Buscar item pelo nome ou código…" autocomplete="off" style="width:100%;margin-bottom:6px"><select id="mtP">${optProds(p0?.id)}</select>
    <div class="row" style="gap:10px;flex-wrap:wrap"><div><label>De</label><select id="mtDe">${optDeps(EB.deps.find(d => d.padrao)?.id)}</select></div><div><label>Para</label><select id="mtPara">${optDeps(p0 ? depPadraoDe(p0) : '')}</select></div><div><label>Quantidade</label><input type="number" step="any" min="0" id="mtQ" style="width:120px"></div></div>
    <p id="mtInfo" style="font-size:13px;color:var(--soft)"></p><div class="row" style="margin-top:10px;justify-content:flex-end"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="mtOk">Transferir</button></div>`);
   const info = () => { const pp = EB.prods.find(x => String(x.id) === $('#mtP').value); $('#mtInfo').textContent = pp ? `Saldo em ${depNome($('#mtDe').value)}: ${fq3(EB.saldo[pp.id]?.[$('#mtDe').value] || 0)} ${unidCod(pp.cod)}` : ''; };
-  ['#mtP', '#mtDe'].forEach(k => $(k).onchange = info); info();
+  ['#mtP', '#mtDe'].forEach(k => $(k).onchange = info); info(); buscaProdSel($('#mtBusca'), $('#mtP')); if (!p) setTimeout(() => $('#mtBusca')?.focus(), 50);
   $('#mtOk').onclick = async () => { const pp = EB.prods.find(x => String(x.id) === $('#mtP').value), q = +$('#mtQ').value; if (!(q > 0)) return toast('Preencha a quantidade'); if ($('#mtDe').value === $('#mtPara').value) return toast('Escolha depósitos diferentes');
     $('#mtOk').disabled = true; try { await lancarEB([{ p: pp, dep: +$('#mtDe').value, op: 'S', qtd: q, obs: 'transferência para ' + depNome($('#mtPara').value) }, { p: pp, dep: +$('#mtPara').value, op: 'E', qtd: q, custo: custoEB(pp) || undefined, obs: 'transferência de ' + depNome($('#mtDe').value) }], 'Transferência'); fecharModal(); toast('Transferido'); await telaEstoque(); }
     catch (e) { $('#mtOk').disabled = false; toast(e.message); } };
