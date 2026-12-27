@@ -4324,6 +4324,22 @@ async function virarPrincipal(contatoId) {
 function abrirPerfil(id) { if (!['perfil', 'contato'].includes(S.aba)) S.voltar = S.aba; S.perfilId = id; S.sel = id; irPara('perfil'); }
 function abrirContato(id) { S.contatoId = id; irPara('contato'); }
 window.abrirPerfil = abrirPerfil; window.abrirContato = abrirContato;
+const msgBoasVindas = nome => `Olá, ${nome || 'tudo bem'}! Bem-vindo(a) à Jaeger’s Doces! 🐶🍫
+
+O Brownie do Monkey já está no seu balcão: Chocolate, Beijinho, Stikadinho e M&M’s.
+
+━━━━━━━━━━━━━━━━━━━━
+📢 *ATENÇÃO* 📢
+*ESTE É O CANAL OFICIAL PARA REPOSIÇÃO DO BROWNIE*
+👉 *Salve este número!* 📲
+
+📸 *Para pedir reposição, mande uma FOTO DO EXPOSITOR aqui.* 
+━━━━━━━━━━━━━━━━━━━━
+
+Nossa equipe passa sempre para repor. Se acabar antes ou precisar de algo, é só chamar *aqui*.
+
+Obrigado pela parceria! 🙌
+@jaegersdoces`;
 const linkWpp = t => { const d = soDig(t); return d.length >= 10 ? `https://wa.me/${d.length <= 11 ? '55' + d : d}` : null; };
 const quando = d => new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
 
@@ -4341,6 +4357,8 @@ async function telaPerfil() {
   $('#main').innerHTML = '<section class="view on"><div class="loading">Carregando o histórico…</div></section>';
   let h, tars, secIds = [], semTabelaSec = false, notas = [], semNotas = false; try { [h, tars, secIds] = await Promise.all([db.historico(p.id), db.tarefasDoPdv(p.id), db.vinculosDoPdv(p.id).catch(() => { semTabelaSec = true; return []; })]); notas = await db.notasDoPdv(p.id).catch(() => { semNotas = true; return []; }); } catch (e) { return erro(e); }
   const secs = secIds.map(id => S.contatos.find(x => x.id === id)).filter(x => x && x.id !== p.contato_id);
+  // boas-vindas: só no começo (1 pedido, ou consignado recém-aberto sem pedido); depois do 2º pedido o botão some
+  const nPed = (h.pedidos || []).length, primeiroPedido = nPed === 1 || (nPed === 0 && p.etapa === 'consignado');
   const c = S.contatos.find(x => x.id === p.contato_id);
   const ev = [];
   h.etapas.forEach(e => ev.push({ em: e.em, cor: etapa(e.para).c, t: e.de ? `Passou de <b>${etapa(e.de).n}</b> para <b>${etapa(e.para).n}</b>` : `Negócio criado como <b>${etapa(e.para).n}</b>`, quem: e.perfis?.nome, obs: e.motivo }));
@@ -4385,7 +4403,7 @@ async function telaPerfil() {
     ${campoPrior(p) ? `<div class="panel pf-prior">${campoPrior(p)}</div>` : ''}
     <div class="panel pf-cont"><h3>Contatos</h3>${faltaContato(p).length ? `<div style="margin:-4px 0 10px">${avisoContato(p)}</div>` : ''}${c ? `<small class="ctpapel">Principal</small><div style="font-size:18px;font-weight:700">${esc(c.nome)} ${c.comprador ? '<span class="badge comp">🛒 Comprador</span>' : ''}</div><div style="color:var(--soft)">${esc([c.cargo, c.empresa].filter(Boolean).join(' · '))}</div>
      <p style="margin:8px 0;line-height:1.7">${c.telefone ? `📞 ${esc(c.telefone)}<br>` : ''}${c.email ? `✉️ ${esc(c.email)}<br>` : ''}</p>
-     <div class="row" style="flex-wrap:wrap">${linkWpp(c.whatsapp || c.telefone) ? `<a class="btn car" style="text-decoration:none" target="_blank" rel="noopener" href="${linkWpp(c.whatsapp || c.telefone)}">WhatsApp ↗</a>` : ''}<button class="btn" id="pVerContato">Abrir contato</button><button class="btn" id="pTrocarContato">Trocar</button></div>`
+     <div class="row" style="flex-wrap:wrap">${linkWpp(c.whatsapp || c.telefone) ? `<a class="btn car" style="text-decoration:none" target="_blank" rel="noopener" href="${linkWpp(c.whatsapp || c.telefone)}">WhatsApp ↗</a>` : ''}${linkWpp(c.whatsapp || c.telefone) && primeiroPedido ? `<a class="btn pri" style="text-decoration:none" target="_blank" rel="noopener" title="Mensagem de boas-vindas do primeiro pedido" href="${linkWpp(c.whatsapp || c.telefone)}?text=${encodeURIComponent(msgBoasVindas((c.nome || p.nome || '').trim().split(/\s+/)[0]))}">👋 Boas-vindas</a>` : ''}<button class="btn" id="pVerContato">Abrir contato</button><button class="btn" id="pTrocarContato">Trocar</button></div>`
       : `<p class="empty" style="padding:6px 0">Nenhum contato vinculado.</p><button class="btn pri" id="pTrocarContato">Vincular contato</button>`}
      ${secs.map(s => `<div class="ctsec"><small class="ctpapel">Secundário</small><div><b>${esc(s.nome)}</b> <span style="color:var(--soft)">${esc(s.cargo || '')}</span>${s.comprador ? ' <span class="badge comp">🛒 Comprador</span>' : ''}</div>
        <div style="font-size:13px;color:var(--soft);line-height:1.6">${s.telefone ? `📞 ${esc(s.telefone)}<br>` : ''}${s.email ? `✉️ ${esc(s.email)}` : ''}</div>
