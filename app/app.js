@@ -3335,7 +3335,9 @@ function calcularRota() {
   const jan = p => { const ks = perList(p); return ks.length ? ks.map(k => JANELAS[k]).sort((a, b) => a[0] - b[0]) : [[ini, fim]]; };
   const atendeHoje = p => !p.janela_dias?.length || p.janela_dias.includes(dow);
   // fila de reposição
-  const fila = S.pdvs.filter(p => repoe(p) && p.lat && noMapa(p) && !tira.has(p.id) && (incl.has(p.id) || !adiadoAte(p, R.data))).map(p => ({ p, ...RT.prev[p.id] })).filter(x => x.urg).sort((a, b) => a.dias - b.dias);
+  // carteira de quem faz a rota: representante (no login dele, ou o admin vendo a rota dele) só vê os negócios dele
+  const motRep = mot && mot.id !== S.eu.id && mot.papel !== 'admin' && !/^(gustavo|mois)/i.test(semAcento(mot.nome || '')), daCarteira = p => !motRep || (p.responsavel ? p.responsavel === mot.id : p.criado_por === mot.id);
+  const fila = pdvsVisiveis().filter(p => repoe(p) && p.lat && noMapa(p) && daCarteira(p) && !tira.has(p.id) && (incl.has(p.id) || !adiadoAte(p, R.data))).map(p => ({ p, ...RT.prev[p.id] })).filter(x => x.urg).sort((a, b) => a.dias - b.dias);
   // quem já está na rota do outro no mesmo dia não entra sozinho nesta
   const doOutro = new Set((RT.outras || []).flatMap(r => [...(r.paradas || []).map(s => s.id), ...(r.incluir || [])]));
   const encs = S.base.regras.encomendas || {};
