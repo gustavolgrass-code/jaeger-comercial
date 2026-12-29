@@ -6918,15 +6918,16 @@ function dadosConsignadoPDF(c, nomeP) {
     itens, sub: c.val, desc: 0, frete: 0, total: c.val, parcelas: [{ venc: null, forma: 'Consignado: paga só o que vender, no acerto', valor: c.val, obs: '' }],
     obs: ['Mercadoria deixada em consignado. O valor acima é o total deixado; no acerto conta-se o que sobrou e cobra-se apenas o vendido.', c.v.observacao].filter(Boolean).join(' · '), pago: false, nfe: null };
 }
-async function baixarPDFDe(pegar, btn) {
+async function baixarPDFDe(pegar, btn, whats) {
   const t0 = btn?.textContent; if (btn) { btn.disabled = true; btn.textContent = 'Gerando PDF…'; }
   try {
     const [P, h2p] = await Promise.all([pegar(), carregarH2P()]);
     const box = document.createElement('div'); box.style.cssText = 'position:fixed;left:-10000px;top:0;z-index:-1'; box.innerHTML = htmlPedidoPDF(P); document.body.appendChild(box);
     await Promise.all([...box.querySelectorAll('img')].map(im => im.complete ? 1 : new Promise(r => { im.onload = im.onerror = r; })));
     const nome = P.consig ? `Consignado - ${(P.cli.fantasia || 'cliente').replace(/[\\/:*?"<>|]/g, '')} - ${dstr(P.data).replace(/\//g, '-')}.pdf` : P.acerto ? `Acerto do consignado - ${(P.cli.fantasia || 'cliente').replace(/[\\/:*?"<>|]/g, '')}.pdf` : `Pedido ${P.numero || (P.rotulo ? 'entrega ' + (P.prevista ? dstr(P.prevista + 'T12:00').replace(/\//g, '-') : '') : '')} - ${(P.cli.fantasia || 'cliente').replace(/[\\/:*?"<>|]/g, '')}.pdf`;
-    await h2p().set({ margin: 0, filename: nome, image: { type: 'jpeg', quality: 0.96 }, html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' }, jsPDF: { unit: 'px', format: [794, 1122], hotfixes: ['px_scaling'] } }).from(box.firstElementChild).save();
-    box.remove(); toast('PDF baixado');
+    const w = h2p().set({ margin: 0, filename: nome, image: { type: 'jpeg', quality: 0.96 }, html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' }, jsPDF: { unit: 'px', format: [794, 1122], hotfixes: ['px_scaling'] } }).from(box.firstElementChild);
+    if (whats) { const blob = await w.outputPdf('blob'); box.remove(); await compartilharPdfWhats(new File([blob], nome, { type: 'application/pdf' }), whats.txt, whats.fone); }
+    else { await w.save(); box.remove(); toast('PDF baixado'); }
   } catch (e) { erro(e); }
   if (btn) { btn.disabled = false; btn.textContent = t0; }
 }
@@ -6982,6 +6983,19 @@ async function conferirCaixaPedido(o, portador) {
   await salvarPedFin(o.id, { caixa: null }); return null;
 }
 const nomeContaFin = id => (FIN.contas || []).find(c => String(c.id) === String(id))?.descricao || 'conta';
+// telefone de WhatsApp do cliente do pedido (55 + DDD + número) ou '' para escolher o contato
+function foneWhatsPdv(pdvId) {
+  const p = S.pdvs.find(x => x.id === pdvId) || {}, ct = S.contatos?.find(c => c.id === p.contato_id) || {};
+  let f = String(ct.whatsapp || ct.telefone || p.telefone || '').replace(/\D/g, ''); if (f.startsWith('0')) f = f.replace(/^0+/, ''); if (f.length === 10 || f.length === 11) f = '55' + f; else if (!(f.startsWith('55') && f.length >= 12)) f = '';
+  return f;
+}
+const primeiroNomePdv = pdvId => { const p = S.pdvs.find(x => x.id === pdvId) || {}, ct = S.contatos?.find(c => c.id === p.contato_id) || {}; return (ct.nome || '').trim().split(/\s+/)[0] || ''; };
+// celular: abre o compartilhar com o PDF anexado (escolhe o WhatsApp); computador: baixa o PDF e abre a conversa com a mensagem
+async function compartilharPdfWhats(arq, txt, fone) {
+  if (navigator.canShare?.({ files: [arq] })) { try { await navigator.share({ files: [arq], text: txt }); } catch (er) { if (er.name !== 'AbortError') throw er; } return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(arq); a.download = arq.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  toast('PDF baixado: anexe na conversa do WhatsApp'); window.open(`https://wa.me/${fone || ''}?text=${encodeURIComponent(txt)}`, '_blank');
+}
 // WhatsApp do cliente com a mensagem da nota pronta (sem número cadastrado, abre para escolher o contato)
 function linkWhatsNF(o, n) {
   const p = S.pdvs.find(x => x.id === o.pdv_id) || {}, ct = S.contatos?.find(c => c.id === p.contato_id) || {};
@@ -7002,11 +7016,11 @@ const nfCliente = id => !!(S.base.regras.nf_clientes || {})[id];
 async function setNfCliente(id, on) { if (!id || nfCliente(id) === !!on) return; const t = { ...(S.base.regras.nf_clientes || {}) }; if (on) t[id] = true; else delete t[id]; S.base.regras.nf_clientes = t; await db.salvarRegra('nf_clientes', t).catch(() => { }); }
 const seloNF = id => { const F = pedFin(id); return F.pediu_nf && !nfeOk(F.nfe) ? ' <span class="badge" style="background:#F2C94C;color:#151312">pediu NF</span>' : ''; };
 function blocoFinPedido(o) {
-  if (!o.bling_id) return `<div class="pfin"><button class="btn" id="vpPdf">📄 Pedido em PDF</button></div>`;
+  if (!o.bling_id) return `<div class="pfin"><button class="btn" id="vpPdf">📄 Pedido em PDF</button><button class="btn" id="vpPdfW">📲 Pedido por WhatsApp</button></div>`;
   const F = pedFin(o.id), n0 = F.nfe, n = n0 && ![4, 2].includes(+n0.situacao) ? n0 : null, temBol = /boleto/i.test(o.condicao || ''), bols = (F.contas || []).filter(c => c.linkBoleto);
   return `<div class="pfin"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
-    <button class="btn" id="vpPdf">📄 Pedido em PDF</button>
-    ${n ? `<span class="fst" style="--c:${nfeOk(n) ? COR.bom : COR.aviso}">NF-e ${esc(n.numero || '')} · ${NFE_SIT[n.situacao] || 'enviada'}</span>${nfeOk(n) && (n.linkDanfe || n.linkPDF) ? `<a class="btn" href="${esc(n.linkDanfe || n.linkPDF)}" target="_blank" rel="noopener">📄 DANFE</a><button class="btn" id="vpCpNF">📋 Copiar mensagem da NF</button>` : ''}${!nfeOk(n) ? '<button class="btn" id="vpNfe">🧾 Emitir a nota de novo</button>' : ''}` : `<button class="btn" id="vpNfe">🧾 Gerar nota fiscal</button>${n0 ? `<small style="color:var(--mute)">tentativa anterior (nº ${esc(n0.numero || '')}) ${NFE_SIT[n0.situacao]?.toLowerCase() || ''}</small>` : ''}`}
+    <button class="btn" id="vpPdf">📄 Pedido em PDF</button><button class="btn" id="vpPdfW">📲 Pedido por WhatsApp</button>
+    ${n ? `<span class="fst" style="--c:${nfeOk(n) ? COR.bom : COR.aviso}">NF-e ${esc(n.numero || '')} · ${NFE_SIT[n.situacao] || 'enviada'}</span>${nfeOk(n) && (n.linkDanfe || n.linkPDF) ? `<a class="btn" href="${esc(n.linkDanfe || n.linkPDF)}" target="_blank" rel="noopener">📄 DANFE</a><button class="btn" id="vpWhats" data-link="${esc(linkWhatsNF(o, n))}">📲 NF por WhatsApp</button><button class="btn" id="vpCpNF">📋 Copiar mensagem da NF</button>` : ''}${!nfeOk(n) ? '<button class="btn" id="vpNfe">🧾 Emitir a nota de novo</button>' : ''}` : `<button class="btn" id="vpNfe">🧾 Gerar nota fiscal</button>${n0 ? `<small style="color:var(--mute)">tentativa anterior (nº ${esc(n0.numero || '')}) ${NFE_SIT[n0.situacao]?.toLowerCase() || ''}</small>` : ''}`}
     ${temBol ? (bols.length ? bols.map((c, i) => `<a class="btn" href="${esc(c.linkBoleto)}" target="_blank" rel="noopener">💳 Boleto${bols.length > 1 ? ' ' + (i + 1) : ''} · ${brl(c.valor)}</a><button class="btn" data-cpbol="${i}">📋 Copiar mensagem do boleto</button>`).join('') : '<button class="btn" id="vpBol">💳 Gerar boleto</button>') : ''}
     ${F.pago ? `<span class="fst" style="--c:${COR.bom}">Pago · baixado no Bling${F.pago_em ? ' em ' + dstr(F.pago_em + 'T12:00') : ''}</span>${F.caixa ? `<span class="fst" style="--c:${COR.bom}">✓ Em Caixas e bancos · ${esc(nomeContaFin(F.caixa.conta))}</span>` : F.caixa === null ? `<span class="fst" style="--c:var(--car-d)">Ainda não apareceu em Caixas e bancos</span>` : ''}${F.pix ? `<a class="btn" href="${esc(F.pix)}" target="_blank" rel="noopener">QR Code Pix</a>` : ''}` : /^(pix|dinheiro|cart)/i.test(o.condicao || '') || (o.condicao || '').includes('+') ? '<button class="btn" id="vpPago">✅ Marcar como pago</button>' : ''}
     ${!F.pago && !(F.contas || []).length ? '<button class="btn" id="vpConta">📥 Lançar conta a receber</button>' : ''}
@@ -7015,17 +7029,18 @@ function blocoFinPedido(o) {
 function ligarFinPedido(o, p) {
   const volta = () => verPedido(o.id, p);
   if ($('#vpPdf')) $('#vpPdf').onclick = e => baixarPedidoPDF(o.id, p, e.currentTarget);
+  if ($('#vpPdfW')) $('#vpPdfW').onclick = e => { const nm = primeiroNomePdv(o.pdv_id), num = o.bling_pedido_id || o.numero || '';
+    const txt = `Olá${nm ? ', ' + nm : ''}! Aqui é da Jaeger's Doces. Segue o seu pedido${num ? ' nº ' + num : ''} (R$ ${valorBR(o.valor)}).\n\nObrigado pela parceria! 🐶🍫`;
+    return baixarPDFDe(() => dadosPedidoPDF(o.id, p), e.currentTarget, { txt, fone: foneWhatsPdv(o.pdv_id) }); };
   // enviar a NF: no celular compartilha o PDF da nota direto (escolhe o WhatsApp); no computador baixa o PDF e abre o WhatsApp com a mensagem
   if ($('#vpCpNF')) $('#vpCpNF').onclick = () => copiarTexto(msgNF(o, pedFin(o.id).nfe), 'Mensagem da nota copiada: cole no WhatsApp ✓');
   document.querySelectorAll('[data-cpbol]').forEach(b => b.onclick = () => { const c = (pedFin(o.id).contas || []).filter(x => x.linkBoleto)[+b.dataset.cpbol]; if (c) copiarTexto(msgBoleto(o, c), 'Mensagem do boleto copiada: cole no WhatsApp ✓'); });
   if ($('#vpWhats')) $('#vpWhats').onclick = async e => { const b = e.currentTarget, link = b.dataset.link, n = pedFin(o.id).nfe, txt = decodeURIComponent(link.split('text=')[1] || '').replace(/\n.*https?:\/\/\S+/, '');
     b.disabled = true; b.textContent = 'Preparando o PDF…';
     try { const r = await db.bling('nfe_pdf', { nfe_id: n.id }), bin = atob(r.base64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-      const arq = new File([u8], r.nome, { type: 'application/pdf' });
-      if (navigator.canShare?.({ files: [arq] })) { try { await navigator.share({ files: [arq], text: txt }); } catch (er) { if (er.name !== 'AbortError') throw er; } }
-      else { const a = document.createElement('a'); a.href = URL.createObjectURL(arq); a.download = r.nome; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); toast('PDF da nota baixado: anexe na conversa do WhatsApp'); window.open(link.replace(/text=[^&]*/, 'text=' + encodeURIComponent(txt)), '_blank'); }
+      await compartilharPdfWhats(new File([u8], r.nome || `NF ${n.numero || ''}.pdf`, { type: 'application/pdf' }), txt, foneWhatsPdv(o.pdv_id));
     } catch (er) { toast('Não consegui o PDF (' + msgBling(er) + '): mandando o link da nota'); window.open(link, '_blank'); }
-    b.disabled = false; b.textContent = '📲 Enviar NF por WhatsApp'; };
+    b.disabled = false; b.textContent = '📲 NF por WhatsApp'; };
   if (!pode('nfe')) $('#vpNfe')?.remove(); if (!pode('excluir')) { $('#vpExc')?.remove(); $('#vpRef')?.remove(); }
   if ($('#vpNfe')) $('#vpNfe').onclick = async () => { const n = pedFin(o.id).nfe, reusa = n && !nfeOk(n) ? n.id : null;
     modal('<div class="loading">Buscando o número da próxima nota…</div>');
