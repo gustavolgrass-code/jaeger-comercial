@@ -6991,8 +6991,20 @@ function foneWhatsPdv(pdvId) {
 }
 const primeiroNomePdv = pdvId => { const p = S.pdvs.find(x => x.id === pdvId) || {}, ct = S.contatos?.find(c => c.id === p.contato_id) || {}; return (ct.nome || '').trim().split(/\s+/)[0] || ''; };
 // celular: abre o compartilhar com o PDF anexado (escolhe o WhatsApp); computador: baixa o PDF e abre a conversa com a mensagem
+// o iPhone só deixa compartilhar logo depois de um toque: como gerar o PDF demora, o PDF fica pronto e um botão "Enviar" faz o compartilhamento
+function botaoEnviarPdf(arq, txt) {
+  return new Promise(ok => { document.getElementById('pdfShareOv')?.remove();
+    const ov = document.createElement('div'); ov.id = 'pdfShareOv'; ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center;padding:16px';
+    ov.innerHTML = `<div style="background:var(--card,#1c1c1e);color:inherit;border-radius:16px;padding:18px;width:100%;max-width:420px;box-shadow:0 10px 30px rgba(0,0,0,.4)"><b style="font-size:16px">📄 PDF pronto</b><div style="color:var(--mute);margin:6px 0 14px;font-size:13px">${esc(arq.name)}<br>A mensagem também fica copiada: se o WhatsApp não colocar o texto, é só colar na conversa.</div>
+      <button class="btn pri" id="pdfShareGo" style="width:100%;padding:14px;font-size:16px">📲 Enviar no WhatsApp</button><button class="btn" id="pdfShareX" style="width:100%;margin-top:8px">Cancelar</button></div>`;
+    document.body.appendChild(ov); const fim = () => { ov.remove(); ok(); };
+    ov.querySelector('#pdfShareX').onclick = fim;
+    ov.querySelector('#pdfShareGo').onclick = () => { try { navigator.clipboard?.writeText(txt).catch(() => { }); } catch { }
+      navigator.share({ files: [arq], text: txt }).catch(er => { if (er.name !== 'AbortError') erro(er); }).finally(fim); };
+  });
+}
 async function compartilharPdfWhats(arq, txt, fone) {
-  if (navigator.canShare?.({ files: [arq] })) { try { await navigator.share({ files: [arq], text: txt }); } catch (er) { if (er.name !== 'AbortError') throw er; } return; }
+  if (navigator.canShare?.({ files: [arq] })) { try { await navigator.share({ files: [arq], text: txt }); } catch (er) { if (er.name === 'NotAllowedError') await botaoEnviarPdf(arq, txt); else if (er.name !== 'AbortError') throw er; } return; }
   const a = document.createElement('a'); a.href = URL.createObjectURL(arq); a.download = arq.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   toast('PDF baixado: anexe na conversa do WhatsApp'); window.open(`https://wa.me/${fone || ''}?text=${encodeURIComponent(txt)}`, '_blank');
 }
