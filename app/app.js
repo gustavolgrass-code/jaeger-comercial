@@ -1217,7 +1217,7 @@ async function escolherDiaRota(id) {
   let rotas = []; try { rotas = (await db.rotasEntre(dias[0], dias[41])).filter(r => !ehRep() || r.motorista === S.eu.id); } catch (e) { }
   const porDia = {}; const add = (d, pid) => { if (!porDia[d]) porDia[d] = new Set(); porDia[d].add(pid); };
   S.pdvs.filter(noMapa).forEach(x => { const d = adiadoAte(x) || (x.proxima_reposicao ? String(x.proxima_reposicao).slice(0, 10) : null); if (d && repoe(x)) add(d < hoje0 ? hoje0 : d, x.id); });
-  Object.entries(S.base.regras.encomendas || {}).forEach(([pid, e]) => { const d = e?.data || e?.entrega; if (d) add(String(d).slice(0, 10), pid); });
+  Object.entries(S.base.regras.encomendas || {}).forEach(([pid, e]) => { const d = e?.data || e?.entrega; if (d && dele(S.pdvs.find(x => x.id === pid))) add(String(d).slice(0, 10), pid); });
   rotas.forEach(r => { [...(r.incluir || []), ...(r.paradas || []).map(x => x?.id || x?.pdv || x).filter(v => typeof v === 'string')].forEach(pid => add(r.data, pid)); (r.tirar || []).forEach(pid => porDia[r.data]?.delete(pid)); });
   const resumo = d => { const cont = {}; [...(porDia[d] || [])].forEach(pid => { const x = S.pdvs.find(y => y.id === pid); const g = x?.regiao || '—'; cont[g] = (cont[g] || 0) + 1; }); const ord = Object.entries(cont).sort((a, b) => b[1] - a[1]); return { top: ord[0]?.[0] || '', n: (porDia[d] || new Set()).size, ord }; };
   const semana = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
@@ -1344,7 +1344,7 @@ function ligacoesDeHoje() {
   const h = hojeISO(), am = isoDe(new Date(new Date(h + 'T12:00').getTime() + DIA)), dowAm = new Date(am + 'T12:00').getDay();
   const regAm = new Set(S.base.regioes.filter(g => g.dia_rota === dowAm).map(g => g.codigo)), semDia = new Set(S.base.regioes.filter(g => g.dia_rota == null).map(g => g.codigo));
   const limite = isoDe(new Date(new Date(am + 'T12:00').getTime() + 6 * DIA));
-  return { am, lista: S.pdvs.filter(p => repoe(p) && !adiadoAte(p, am) && p.proxima_reposicao && !(S.base.regras.encomendas || {})[p.id] && (
+  return { am, lista: pdvsVisiveis().filter(p => repoe(p) && !adiadoAte(p, am) && p.proxima_reposicao && !(S.base.regras.encomendas || {})[p.id] && (
     regAm.has(p.regiao) ? ymd(p.proxima_reposicao) <= limite : (semDia.has(p.regiao) || !p.regiao) && ymd(p.proxima_reposicao) === am)) };
 }
 async function gerarLigacoesEstoque() {
@@ -3170,7 +3170,7 @@ const fatorTemporada = data => 1 + (+((cfgRota().temporada || {})[+String(data |
 function semanaRota() { const out = [], ja = new Set(), d0 = new Date(hoje() + 'T12:00'), encs = S.base.regras.encomendas || {};
   for (let i = 0, n = 0; n < 6 && i < 10; i++) { const dt = isoDe(new Date(+d0 + i * DIA)), dow = diaSemana(dt); if (dow === 0) continue; n++;
     const pv = prever(RT.raw, dt), regs = S.base.regioes.filter(g => +g.dia_rota === dow).map(g => g.codigo);
-    const ls = S.pdvs.filter(p => repoe(p) && p.lat && !ja.has(p.id) && !adiadoAte(p, dt) && (encDoDia(encs[p.id], dt) || motivoRota(p, pv[p.id], dt).entra));
+    const ls = pdvsVisiveis().filter(p => repoe(p) && p.lat && !ja.has(p.id) && !adiadoAte(p, dt) && (encDoDia(encs[p.id], dt) || motivoRota(p, pv[p.id], dt).entra));
     ls.forEach(p => ja.add(p.id));
     out.push({ dt, dow, regs, n: ls.length, un: ls.reduce((a, p) => a + (pv[p.id]?.un || 0), 0), zer: ls.filter(p => pv[p.id]?.urg === 'ruptura').length, fora: ls.filter(p => diaRegiaoCod(p) != null && diaRegiaoCod(p) !== dow).length }); }
   return out; }
@@ -4750,7 +4750,7 @@ async function telaPedidos() {
     $('#vcPerf').onclick = e => { e.preventDefault(); fecharModal(); abrirPerfil(c.p.id); };
     $('#vcRep').onclick = () => { fecharModal(); S.contando = c.p.id; S.repVolta = { aba: 'pedidos' }; irPara('reposicao'); }; };
   let ENC = {}; db.encontradosDosPedidos(ls.filter(o => o.tipo !== 'abertura')).then(r => { ENC = r; if (S.aba === 'pedidos' && Object.keys(r).length) desenha(); }).catch(() => { });
-  const encs = Object.entries(S.base.regras.encomendas || {}).map(([id, e]) => ({ id, e, p: S.pdvs.find(x => x.id === id) })).filter(x => x.p).sort((a, b) => String(a.e.data || '').localeCompare(String(b.e.data || '')));
+  const encs = Object.entries(S.base.regras.encomendas || {}).map(([id, e]) => ({ id, e, p: S.pdvs.find(x => x.id === id) })).filter(x => x.p && dele(x.p)).sort((a, b) => String(a.e.data || '').localeCompare(String(b.e.data || ''))); // representante: só as entregas dos clientes dele
   const desenha = () => {
     // filtro de vendedor vale também para os consignados: quem deixou a mercadoria (ou o responsável pelo cliente)
     const cons = !F.vend ? consT : F.vend === 'bling' ? [] : consT.filter(c => c.v.usuario_id ? c.v.usuario_id === F.vend : (c.p.responsavel || c.p.criado_por) === F.vend);
