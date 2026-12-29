@@ -24,7 +24,7 @@ const ETAPAS = [
   { k: 'fechado', n: 'Estabelecimento fechado', c: '#6E6E6E' }];
 const NO_MAPA = e => e.k !== 'fechado'; // estabelecimento fechado não aparece no mapa
 const etapa = k => ETAPAS.find(e => e.k === k) || ETAPAS[0];
-const CANAIS = ['Minimercado', 'Minimercado de autoatendimento', 'Padaria', 'Fruteira', 'Cantina', 'Conveniência', 'Cafeteria', 'Restaurante', 'Lancheria', 'Outro'];
+const CANAIS = ['Minimercado', 'Minimercado de autoatendimento', 'Padaria', 'Fruteira', 'Cantina', 'Conveniência', 'Cafeteria', 'Restaurante', 'Lancheria', 'Farmácia', 'Outro'];
 const CONDICOES = ['À vista · dinheiro', 'À vista · Pix', 'A prazo · 7 dias', 'A prazo · 14 dias', 'A prazo · 28 dias', 'Consignado', 'Bonificação na abertura'];
 const DIAS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 const ROTA_ETAPAS = ['ativo', 'avaliacao', 'risco', 'revisao', 'consignado'];
