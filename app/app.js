@@ -4284,7 +4284,7 @@ async function obterContato(dados) {
   S.contatos.push(c); return c.id;
 }
 function campoContato() {
-  return `<details style="margin-top:10px;background:var(--sand);border-radius:10px;padding:8px 10px"><summary style="cursor:pointer;font-weight:700;font-size:13px">Contato (responsável)</summary>
+  return `<details open style="margin-top:10px;background:var(--sand);border-radius:10px;padding:8px 10px"><summary style="cursor:pointer;font-weight:700;font-size:13px">Contato (responsável)</summary>
   <label>Contato já cadastrado <small style="color:var(--mute)">(pesquise pelo nome ou telefone; em branco = novo contato)</small></label><div class="mbusca"><input id="kBusca" placeholder="Digite o nome ou o telefone…" autocomplete="off"><div class="sugs" id="kSugs"></div></div><input type="hidden" id="kSel">
   <div class="row"><div style="flex:1"><label>Nome</label><input id="kNome"></div><div style="flex:1"><label>Cargo</label><select id="kCargo"><option value="">—</option>${CARGOS.map(c => `<option>${c}</option>`).join('')}</select></div></div>
   <div class="row"><div style="flex:1"><label>Telefone / WhatsApp</label><input id="kTel" inputmode="tel"></div><div style="flex:1"><label>E-mail</label><input id="kEmail" type="email"></div></div>
