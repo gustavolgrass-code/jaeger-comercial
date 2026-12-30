@@ -3846,6 +3846,7 @@ async function telaReposicao() {
   h += `</div><div class="panel totpanel"><div class="row" style="justify-content:space-between;flex-wrap:wrap;margin-top:12px"><div><b id="tUn">0 un.</b> a repor · sell-out <b id="tSo">0 un.</b> · trocas <b id="tTr">0</b> <small style="color:var(--mute)">(repostas sem cobrar)</small> · bonificação <b id="tBon">0</b> <small style="color:var(--mute)">(não cobra; sai do carro)</small></div><div style="font-family:var(--fh);font-size:24px" id="tVal">R$ 0,00</div></div>
   ${campoDesconto('r')}
   ${cons ? `<div class="esteira" style="margin-top:12px"><b>🤝 ${p.etapa === 'consignado' ? 'Acerto do consignado' : 'Cliente em consignado'}.</b><p>Cobra só o que foi vendido desde a última visita: <b id="tCons">R$ 0,00</b>.${p.etapa === 'consignado' ? ' Ao fechar, vira a primeira venda (vai para o Bling) e o cliente passa a comprar normalmente.' : ''}</p></div>` : ''}
+  <div style="margin-top:12px;max-width:220px"><label class="lb">Data da reposição</label><input id="rDtV" type="date" value="${hojeISO()}" max="${hojeISO()}" title="Mude se a reposição foi feita em outro dia (ex.: lançando depois da meia-noite)"></div>
   <h3 style="margin:14px 0 6px">Pagamento</h3>${blocoPag('rp', formaIni, re?.vencimento)}${caixaPix()}
   ${re ? '' : blocoEntrega('rp')}
   <label style="display:flex;gap:8px;align-items:center;margin-top:10px" id="rBlingL"><input type="checkbox" id="rBling" checked> Criar o pedido de venda no Bling</label>
@@ -3969,10 +3970,11 @@ async function telaReposicao() {
     }
     $('#fechar').disabled = true;
     try {
-      const pedidoNovo = { tipo: cons ? 'reposicao_consignado' : 'reposicao', condicao: pg, unidades: cons ? t.so : t.un, valor: g.total, pago_na_hora: pg === 'Dinheiro', vencimento: venc, ...g.extra };
+      const dtR = $('#rDtV')?.value && $('#rDtV').value < hojeISO() ? $('#rDtV').value : null, emR = dtR ? dtR + 'T12:00:00-03:00' : null; // reposição lançada depois (ex.: passou da meia-noite)
+      const pedidoNovo = { tipo: cons ? 'reposicao_consignado' : 'reposicao', condicao: pg, unidades: cons ? t.so : t.un, valor: g.total, pago_na_hora: pg === 'Dinheiro', vencimento: venc, ...g.extra, ...(emR ? { criado_em: emR } : {}) };
       let reg, jaNoBling = false;
       if (enc?.pedido_id) { // pedido já criado (e talvez já no Bling) quando a entrega foi salva: aproveita, sem duplicar
-        const v = await db.registrarReposicao({ pdvId: p.id, usuarioId: S.eu.id, contagens, itens, pedido: null });
+        const v = await db.registrarReposicao({ pdvId: p.id, usuarioId: S.eu.id, contagens, itens, pedido: null, em: emR });
         await db.atualizarPedidoCampos(enc.pedido_id, { visita_id: v.visita.id });
         const antes = JSON.stringify(Object.entries(enc.linhas || {}).map(([k, x]) => [+k, x.rep || 0, x.bon || 0]).filter(x => x[1] || x[2]).sort((a, b) => a[0] - b[0]));
         const agora = JSON.stringify(itens.filter(i => i.quantidade || i.bonificado).map(i => [i.produto_id, i.quantidade, i.bonificado]).sort((a, b) => a[0] - b[0]));
@@ -3982,7 +3984,7 @@ async function telaReposicao() {
           .then(() => estoqueBling(enc.pedido_id, 'relancar')).then(() => estoqueBling(enc.pedido_id, 'lancar')); // entrega feita: agora sai do estoque
         if (jaNoBling && !g.pago) db.bling('contas_pedido', { pedido_id: enc.pedido_id }).then(c => salvarPedFin(enc.pedido_id, { contas: c.contas })).catch(er => toast('Conta a receber não lançada no Bling: ' + msgBling(er)));
         if (jaNoBling && g.pago) baixarNoBling(enc.pedido_id, enc.adiant?.conta || g.pagoConta, enc.adiant?.data).then(({ falha }) => { toast(falha.length ? 'Pagamento não baixado no Bling: veja o pedido' : 'Pagamento baixado no Bling ✓'); if (enc.adiant) fecharAdiantamento(enc.adiant, falha.length ? null : enc.pedido_id); }).catch(er => toast('Baixa não feita: ' + msgBling(er)));
-      } else reg = await db.registrarReposicao({ pdvId: p.id, usuarioId: S.eu.id, contagens, itens, pedido: pedidoNovo });
+      } else reg = await db.registrarReposicao({ pdvId: p.id, usuarioId: S.eu.id, contagens, itens, pedido: pedidoNovo, em: emR });
       if (enc) await apagarEncomenda(p.id);
       if (rasc) { const tr = { ...(S.base.regras.rascunhos_rep || {}) }; delete tr[p.id]; db.salvarRegra('rascunhos_rep', tr).catch(() => { }); S.base.regras.rascunhos_rep = tr; }
       let n = await db.carregarPdv(p.id), extra = '';
@@ -3996,7 +3998,7 @@ async function telaReposicao() {
       S.reabrir = null; await recarregar(); await avaliarRisco(); toast('Reposição registrada.' + extra); voltarDaRep();
       setNfCliente(p.id, g.pediuNf);
       if (g.pediuNf && reg.pedido?.id) await salvarPedFin(reg.pedido.id, { pediu_nf: true });
-      if (mandar && reg.pedido && !jaNoBling && (cons ? t.so : t.un) > 0) enviarAoBling(reg.pedido.id, p.nome, g.pago, !cons, enc?.adiant?.conta || g.pagoConta, enc?.adiant?.data).then(() => { if (enc?.adiant && g.pago) fecharAdiantamento(enc.adiant, reg.pedido.id); });
+      if (mandar && reg.pedido && !jaNoBling && (cons ? t.so : t.un) > 0) enviarAoBling(reg.pedido.id, p.nome, g.pago, !cons, enc?.adiant?.conta || g.pagoConta, enc?.adiant?.data || dtR).then(() => { if (enc?.adiant && g.pago) fecharAdiantamento(enc.adiant, reg.pedido.id); });
       // consignado: o vendido já tinha saído do estoque quando ficou no cliente; sai agora o que foi reposto (fica no cliente) e as bonificações
       if (cons) { const q = {}; contagens.forEach(c => { if (+c.reposto > 0) q[c.produto_id] = (q[c.produto_id] || 0) + +c.reposto; }); itens.forEach(i => { if (+i.bonificado > 0) q[i.produto_id] = (q[i.produto_id] || 0) + +i.bonificado; }); estoqueConsignado(q, `Acerto do consignado · ${p.nome}`); }
     } catch (e) { erro(e); $('#fechar').disabled = false; }

@@ -66,8 +66,8 @@ export async function ultimoDeixado(pdvId) {
 /* ---------- gravações ---------- */
 export async function criarPdv(obj) { return ok(await sb.from('pdvs').insert(obj).select().single()); }
 export async function atualizarPdv(id, patch) { if ('etapa' in patch && !('etapa_motivo' in patch)) patch = { ...patch, etapa_motivo: null }; return ok(await sb.from('pdvs').update(patch).eq('id', id).select().single()); }
-export async function registrarVisita(pdvId, tipo, observacao, usuarioId, resultado = null) {
-  return ok(await sb.from('visitas').insert({ pdv_id: pdvId, tipo, observacao, usuario_id: usuarioId, resultado }).select().single());
+export async function registrarVisita(pdvId, tipo, observacao, usuarioId, resultado = null, em = null) {
+  return ok(await sb.from('visitas').insert({ pdv_id: pdvId, tipo, observacao, usuario_id: usuarioId, resultado, ...(em ? { em } : {}) }).select().single());
 }
 // a primeira compra de um cliente é sempre abertura: o pedido vai como abertura e o cliente entra em avaliação (ganho no funil),
 // mesmo que a etapa tenha sido trocada à mão para Ativo antes da venda
@@ -79,8 +79,8 @@ async function primeiraCompra(pdvId, pedido) {
   await sb.from('pdvs').update({ etapa: 'avaliacao', avaliacao_inicio: hoje, etapa_motivo: 'Primeira compra (abertura)' }).eq('id', pdvId);
   return { ...pedido, tipo: 'abertura' };
 }
-async function gravarContagemEPedido({ pdvId, tipoVisita, usuarioId, contagens, pedido, itens, observacao }) {
-  const visita = await registrarVisita(pdvId, tipoVisita, observacao, usuarioId);
+async function gravarContagemEPedido({ pdvId, tipoVisita, usuarioId, contagens, pedido, itens, observacao, em }) {
+  const visita = await registrarVisita(pdvId, tipoVisita, observacao, usuarioId, null, em || null);
   if (contagens.length) ok(await sb.from('contagens').insert(contagens.map(c => ({ ...c, visita_id: visita.id }))));
   let ped = null;
   if (pedido) {
