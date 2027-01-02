@@ -5177,7 +5177,7 @@ const opcoes = (ls, sel, vazio) => `<option value="">${vazio}</option>` + ls.map
 // categorias do Bling: tipo 2 = receita, 1 = despesa, 3 = transferência, 4 = transferência de entrada, 5 = de saída (a subcategoria herda o tipo do pai)
 const tipoCat = c => { const pai = (c.idCategoriaPai && String(c.idCategoriaPai) !== '0') ? (FIN.cats || []).find(y => String(y.id) === String(c.idCategoriaPai)) : null; return +(c.tipo || pai?.tipo || 0); };
 // "＋ Nova categoria…" em todo seletor de categoria de receita/despesa: cria no Bling na hora e já seleciona
-const SEL_CAT = 'select#frCat,select#ecCat,select#bxCat,select#ncCat,select#lxCat,select#exCat,select.fcat,select.nfCat,select.ncItCat';
+const SEL_CAT = 'select.extCat,select#frCat,select#ecCat,select#bxCat,select#ncCat,select#lxCat,select#exCat,select.fcat,select.nfCat,select.ncItCat';
 function marcarNovaCat(raiz) { if (!ehAdmin()) return; (raiz.querySelectorAll ? raiz : document).querySelectorAll(SEL_CAT).forEach(sel => { if (!sel.querySelector('option[value="__nova"]')) { const o = document.createElement('option'); o.value = '__nova'; o.textContent = '＋ Nova categoria…'; sel.appendChild(o); } }); }
 let _ncRaf = 0; new MutationObserver(ms => { if (_ncRaf || !ms.some(m => m.addedNodes.length)) return; _ncRaf = requestAnimationFrame(() => { _ncRaf = 0; marcarNovaCat(document); }); }).observe(document.body, { childList: true, subtree: true });
 document.addEventListener('change', e => { const sel = e.target; if (!(sel instanceof HTMLSelectElement) || sel.value !== '__nova' || !sel.matches(SEL_CAT)) return; e.stopImmediatePropagation(); novaCategoria(sel); }, true);
@@ -5476,7 +5476,7 @@ async function telaCaixas() {
     <div><label class="lb">Conta</label><select id="cxConta">${opcoes(FIN.contas || [], F.conta, 'Todas as contas')}</select></div><div><label class="lb">Movimento</label><select id="cxMov">${[['', 'Entradas e saídas'], ['C', 'Só entradas'], ['D', 'Só saídas']].map(([k, n]) => `<option value="${k}" ${F.mov === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
     <div><label class="lb">Categoria (Bling)</label><div class="msel" id="cxCt"><button type="button" class="msbtn ${F.sel.size ? 'on' : ''}" id="cxCtBtn">${!F.sel.size ? 'Todas' : (() => { const ps = [...new Set([...F.sel].map(paiDe))]; return F.sel.size === 1 ? nomeCat([...F.sel][0]) : ps.length === 1 ? nomeCurto(ps[0]) + (F.sel.size < (arv.get(ps[0])?.size || 0) ? ` · ${F.sel.size} subcategorias` : '') : `${ps.length} categorias`; })()}</button>
      <div class="msmenu cxct" id="cxCtMenu" hidden><input id="cxCtQ" placeholder="Pesquisar categoria ou subcategoria" value="${esc(F.catQ)}" style="width:100%;margin-bottom:6px"><div class="msatalhos"><button type="button" id="cxCtTodas">Limpar</button></div><div id="cxCtLista"></div></div></div></div>
-    <div style="flex:1;min-width:200px;max-width:360px"><label class="lb">Pesquisar</label><input id="cxQ" placeholder="Histórico, conta, tipo ou valor" value="${esc(F.q)}" style="width:100%"></div><button class="btn" id="cxRec" title="Ler de novo no Bling">↻</button><button class="btn" id="cxTrNova" style="margin-left:auto">↔ Transferir entre contas</button><button class="btn pri" id="cxNovo">+ Lançamento</button></div>
+    <div style="flex:1;min-width:200px;max-width:360px"><label class="lb">Pesquisar</label><input id="cxQ" placeholder="Histórico, conta, tipo ou valor" value="${esc(F.q)}" style="width:100%"></div><button class="btn" id="cxRec" title="Ler de novo no Bling">↻</button><button class="btn" id="cxTrNova" style="margin-left:auto">↔ Transferir entre contas</button><button class="btn pri" id="cxNovo">+ Lançamento</button><button class="btn" id="cxExt" title="Lançar a partir do extrato do banco (Excel ou CSV)">📥 Importar extrato</button></div>
    <div class="kpis"><div class="kpi"><small>Entradas</small><b style="color:var(--t-ok)">${brl(ent)}</b></div><div class="kpi"><small>Saídas</small><b style="color:var(--t-bad)">${brl(sai)}</b></div><div class="kpi"><small>Resultado do período</small><b>${brl(ent - sai)}</b></div><div class="kpi"><small>Lançamentos</small><b>${f.length}</b>${tr.length ? `<small class="sub">${tr.length} transferência${tr.length > 1 ? 's' : ''} entre contas (${brl(trV)}) só no histórico (não contam como entrada nem saída)</small>` : ''}</div></div>
    <div id="cxSaldos">${saldosHtml()}</div>
    ${transfHtml()}
@@ -5543,6 +5543,7 @@ async function telaCaixas() {
   document.querySelectorAll('.trLado').forEach(b => b.onclick = async () => { const x = ls.find(z => String(z.id) === b.dataset.id), ct = document.querySelector(`.trCt[data-id="${b.dataset.id}"]`).value; if (!ct) return toast('Escolha a outra conta');
     b.disabled = true; try { const rL = await lancarLadoTransf(sinal(x) < 0 ? 'C' : 'D', ct, absV(x), String(x.data).slice(0, 10), `Transferência ${sinal(x) < 0 ? 'vinda de' : 'para'} ${nmC0(contaDe(x))}`); if (rL?.data?.id) await ligarParCx(x.id, rL.data.id); toast('Lado que faltava lançado: o saldo das duas contas foi atualizado'); FIN.saldos = null; telaCaixas._forca = true; telaCaixas(); } catch (e) { b.disabled = false; toast('O Bling recusou: ' + msgBling(e)); } });
   $('#cxTrNova').onclick = () => modalTransferencia(nmC0);
+  if ($('#cxExt')) $('#cxExt').onclick = () => importarExtrato(F.conta);
   $('#cxNovo').onclick = () => { modal(`<h3 style="margin-top:0">Novo lançamento no caixa</h3><div class="nbol" id="lxT"><button type="button" data-t="C" class="on">Entrada</button><button type="button" data-t="D">Saída</button></div>
     <div class="row" style="gap:10px;flex-wrap:wrap"><div><label>Data</label><input type="date" id="lxD" value="${hojeISO()}"></div><div><label>Valor</label><input type="number" step="0.01" min="0" id="lxV" style="width:120px"></div><div style="flex:1;min-width:180px"><label>Conta</label><select id="lxC">${opcoes(FIN.contas || [], F.conta, '— escolha —')}</select></div></div>
     <label>Categoria</label><select id="lxCat">${opcoes(catsDo('receber'), '', '— sem categoria —')}</select><label>Histórico</label><input id="lxH" style="width:100%">
@@ -5552,6 +5553,86 @@ async function telaCaixas() {
       const t = document.querySelector('#lxT .on').dataset.t; $('#lxOk').disabled = true;
       try { await finEsc('POST', '/caixas', { data: $('#lxD').value, competencia: $('#lxD').value, valor: v, debCred: t, idContaContabil: +$('#lxC').value, contaFinanceira: { id: +$('#lxC').value }, observacoes: $('#lxH').value.trim() || (t === 'C' ? 'Entrada' : 'Saída') + ' lançada pelo app', ...($('#lxCat').value ? { categoria: { id: +$('#lxCat').value } } : {}) });
         fecharModal(); toast('Lançamento feito no Bling'); telaCaixas._forca = true; telaCaixas(); } catch (e) { $('#lxOk').disabled = false; toast('O Bling recusou: ' + e.message.slice(0, 160)); } }; };
+}
+
+// ===== importar extrato bancário (Excel/CSV): lê as linhas, tira o que já está no Bling, sugere categoria/baixa/transferência e lança o que você marcar
+const numBR = v => { if (typeof v === 'number') return v; const t = String(v ?? '').replace(/R\$|\s|\u00a0/g, ''); if (!t) return NaN; return +(/,\d{1,2}$/.test(t) ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '')); };
+const dataExt = v => { if (v instanceof Date && !isNaN(v)) return isoDe(new Date(v.getTime() + 12 * 3600e3)); const m = String(v ?? '').trim().match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/); if (m) { const a = m[3].length === 2 ? '20' + m[3] : m[3]; return `${a}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; } const m2 = String(v ?? '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m2 ? m2[0] : null; };
+function lerLinhasExtrato(rows) {
+  const nz = x => norm(String(x ?? '')); let h = -1, col = {};
+  for (let i = 0; i < Math.min(rows.length, 40); i++) { const r = rows[i].map(nz); const c = k => r.findIndex(x => k.some(y => x === y || x.startsWith(y)));
+    if (c(['data']) < 0) continue; const val = c(['valor']), ent = c(['entradas', 'entrada', 'credito', 'creditos']), sai = c(['saidas', 'saida', 'debito', 'debitos']);
+    if (val < 0 && (ent < 0 || sai < 0)) continue; h = i; col = { data: c(['data']), val, ent, sai, tipo: c(['tipo', 'lancamento']), desc: c(['descricao', 'detalhes', 'historico', 'descricao do lancamento']) }; if (col.tipo === col.val) col.tipo = -1; break; }
+  if (h < 0) throw new Error('não achei as colunas de data e valor nesse arquivo');
+  const out = []; rows.slice(h + 1).forEach(r => { const d = dataExt(r[col.data]); if (!d) return;
+    let v = col.val >= 0 ? numBR(r[col.val]) : (numBR(r[col.ent]) || 0) - Math.abs(numBR(r[col.sai]) || 0); if (!v || isNaN(v)) return;
+    const tipo = col.tipo >= 0 ? String(r[col.tipo] ?? '').trim() : '', det = col.desc >= 0 ? String(r[col.desc] ?? '').trim().replace(/^\d{2}\/\d{2}\s+\d{2}:\d{2}\s+/, '') : '';
+    const desc = [tipo, det].filter(x => x && x !== '-').join(' · '); if (/\bsaldo\b|s a l d o/.test(nz(desc)) || /^entrada$|^saida$/.test(nz(desc))) return;
+    out.push({ d, v: Math.round(v * 100) / 100, desc: desc || (v > 0 ? 'Entrada' : 'Saída') }); });
+  return out;
+}
+const chaveExt = t => norm(t).replace(/\d+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 48);
+function importarExtrato(conta0) {
+  modal(`<h3 style="margin-top:0">📥 Importar extrato do banco</h3><p class="psub" style="margin-top:0">Arquivo Excel (.xlsx/.xls) ou CSV exportado do banco. O app mostra as linhas, separa o que já está no Bling e você escolhe o que lançar.</p>
+   <label>Conta do extrato</label><select id="ieC" style="width:100%">${opcoes(FIN.contas || [], conta0 || '', '— escolha —')}</select>
+   <label style="margin-top:10px">Arquivo</label><input type="file" id="ieF" accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv">
+   <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="ieOk">Ler extrato</button></div>`);
+  $('#ieOk').onclick = async () => { const conta = $('#ieC').value, f = $('#ieF').files?.[0]; if (!conta) return toast('Escolha a conta'); if (!f) return toast('Escolha o arquivo');
+    $('#ieOk').disabled = true; $('#ieOk').textContent = 'Lendo…';
+    try { const buf = new Uint8Array(await f.arrayBuffer());
+      if (buf[0] === 0xD0 && buf[1] === 0xCF && /\.xlsx$/i.test(f.name)) throw new Error('o arquivo está protegido por senha. Abra no Excel, salve uma cópia sem senha (ou exporte em CSV) e envie de novo');
+      const XLSX = await import('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/+esm'); const wb = XLSX.read(buf, { type: 'array', cellDates: true });
+      let linhas = []; for (const n of wb.SheetNames) { try { linhas = lerLinhasExtrato(XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null })); if (linhas.length) break; } catch (e) { if (n === wb.SheetNames.at(-1)) throw e; } }
+      if (!linhas.length) throw new Error('nenhum lançamento encontrado no arquivo');
+      await revisarExtrato(conta, linhas);
+    } catch (e) { $('#ieOk').disabled = false; $('#ieOk').textContent = 'Ler extrato'; toast('Não consegui ler: ' + (/password|encrypt/i.test(e.message) ? 'o arquivo está protegido por senha; salve uma cópia sem senha' : e.message), 8000); } };
+}
+async function revisarExtrato(conta, linhas) {
+  const ds = linhas.map(l => l.d).sort(), d0 = new Date(ds[0] + 'T12:00'), d1 = new Date(ds.at(-1) + 'T12:00');
+  const [cx, rec, pag] = await Promise.all([
+    finLer(`/caixas?dataInicial=${isoDe(new Date(d0 - 3 * DIA))}&dataFinal=${isoDe(new Date(+d1 + 3 * DIA))}&idContaFinanceira=${conta}`, 20).catch(() => []),
+    finLer(`/contas/receber?dataVencimentoInicial=${isoDe(new Date(d0 - 60 * DIA))}&dataVencimentoFinal=${isoDe(new Date(+d1 + 30 * DIA))}`, 20).catch(() => []),
+    finLer(`/contas/pagar?dataVencimentoInicial=${isoDe(new Date(d0 - 60 * DIA))}&dataVencimentoFinal=${isoDe(new Date(+d1 + 30 * DIA))}`, 20).catch(() => [])]);
+  await resolverNomes([...rec, ...pag]).catch(() => { });
+  const usados = new Set(), abertas = t => (t === 'receber' ? rec : pag).filter(c => [1, 3].includes(+c.situacao));
+  linhas.forEach(l => { const dc = l.v > 0 ? 'C' : 'D', v = Math.abs(l.v), t = new Date(l.d + 'T12:00');
+    const cand = (cx || []).filter(x => String(x.contaFinanceira?.id ?? conta) === String(conta) && !usados.has(x.id) && (String(x.debCred ?? '').toUpperCase().startsWith('D') ? 'D' : 'C') === dc && Math.abs(Math.abs(+x.valor) - v) < 0.011)
+      .map(x => ({ x, dd: Math.abs(new Date(String(x.data).slice(0, 10) + 'T12:00') - t) / DIA })).filter(o => o.dd <= 3).sort((a, b) => a.dd - b.dd)[0];
+    if (cand) { usados.add(cand.x.id); l.ja = cand.x; }
+    else l.contas = abertas(l.v > 0 ? 'receber' : 'pagar').filter(c => Math.abs(saldoFin(c) - v) < 0.011).slice(0, 4); });
+  const mem = S.base.regras.ext_cat || {}, nomeConta = id => (FIN.contas || []).find(c => String(c.id) === String(id))?.descricao || 'conta';
+  const novas = linhas.filter(l => !l.ja), ja = linhas.length - novas.length;
+  const opts = l => { const tipo = l.v > 0 ? 'receber' : 'pagar', m = mem[chaveExt(l.desc)];
+    const sug = l.contas?.length === 1 ? `bx:${tipo}:${l.contas[0].id}` : (m || '');
+    const bx = (l.contas || []).map(c => `<option value="bx:${tipo}:${c.id}" ${sug === `bx:${tipo}:${c.id}` ? 'selected' : ''}>✔ Baixar: ${esc(nomeContato(c.contato))} · venc. ${c.vencimento ? dstr(c.vencimento + 'T12:00') : '—'}</option>`).join('');
+    const tr = (FIN.contas || []).filter(c => String(c.id) !== String(conta)).map(c => `<option value="tr:${c.id}" ${sug === 'tr:' + c.id ? 'selected' : ''}>↔ Transferência ${l.v > 0 ? 'vinda de' : 'para'} ${esc(c.descricao)}</option>`).join('');
+    return `<option value="">— sem categoria —</option>${bx}${tr}` + catsDo(tipo).map(c => `<option value="${c.id}" ${String(sug) === String(c.id) ? 'selected' : ''}>${esc(c.descricao)}</option>`).join(''); };
+  modal(`<h3 style="margin-top:0">Extrato de ${esc(nomeConta(conta))}: ${linhas.length} lançamentos</h3>
+   <p class="psub" style="margin-top:0">${ja} já estão no Bling (mesma conta, valor e data até 3 dias) e ficam de fora. ${novas.length} para lançar: escolha a categoria, a <b>baixa</b> de uma conta em aberto ou a <b>transferência</b>. O app lembra a escolha para descrições parecidas.</p>
+   <div style="max-height:52vh;overflow:auto"><table class="dped"><tr><th></th><th>Data</th><th>Descrição</th><th style="text-align:right">Valor</th><th>Lançar como</th></tr>
+   ${linhas.map((l, i) => l.ja ? `<tr style="opacity:.55"><td></td><td>${dstr(l.d + 'T12:00')}</td><td>${esc(l.desc)}</td><td style="text-align:right;white-space:nowrap">${brl(l.v)}</td><td><small>✓ já no Bling</small></td></tr>`
+     : `<tr><td><input type="checkbox" class="ieK" data-i="${i}" checked></td><td>${dstr(l.d + 'T12:00')}</td><td>${esc(l.desc)}</td><td style="text-align:right;white-space:nowrap;color:${l.v < 0 ? 'var(--t-bad)' : 'inherit'}">${brl(l.v)}</td><td><select class="extCat" data-i="${i}" style="max-width:260px">${opts(l)}</select></td></tr>`).join('')}</table></div>
+   <div class="row" style="margin-top:14px;justify-content:space-between;align-items:center"><small id="ieRes"></small><span class="row" style="gap:6px"><button class="btn" onclick="fecharModal()">Fechar</button><button class="btn pri" id="ieLan" ${novas.length ? '' : 'disabled'}>Lançar marcados no Bling</button></span></div>`);
+  const res = () => { const k = [...document.querySelectorAll('.ieK:checked')]; $('#ieRes').textContent = `${k.length} marcados · ${brl(k.reduce((a, e) => a + linhas[+e.dataset.i].v, 0))}`; };
+  document.querySelectorAll('.ieK').forEach(e => e.onchange = res); res();
+  $('#ieLan').onclick = async () => { const ks = [...document.querySelectorAll('.ieK:checked')].map(e => +e.dataset.i); if (!ks.length) return toast('Marque pelo menos um');
+    const b = $('#ieLan'); b.disabled = true; let ok = 0, err = []; const mem2 = { ...(S.base.regras.ext_cat || {}) }, semPort = /bling conta/i.test(nomeConta(conta));
+    for (const i of ks) { const l = linhas[i], esc0 = document.querySelector(`.extCat[data-i="${i}"]`)?.value || '', dc = l.v > 0 ? 'C' : 'D', v = Math.abs(l.v);
+      b.textContent = `Lançando ${ok + err.length + 1}/${ks.length}…`;
+      try { if (esc0.startsWith('bx:')) { const [, tipo, id] = esc0.split(':');
+          await finEsc('POST', `/contas/${tipo}/${id}/baixar`, { data: l.d, valor: v, valorPago: v, valorRecebido: v, ...(semPort ? {} : { portador: { id: +conta } }), historico: l.desc }); await marcarBaixa([id]); }
+        else if (esc0.startsWith('tr:')) { const outra = esc0.slice(3), od = dc === 'C' ? 'D' : 'C';
+          const r1 = await lancarLadoTransf(dc, conta, v, l.d, `Transferência ${dc === 'C' ? 'vinda de' : 'para'} ${nomeConta(outra)}`);
+          const ja2 = await acharLadoCx(od, outra, v, l.d); const r2 = ja2 ? { data: ja2 } : await lancarLadoTransf(od, outra, v, l.d, `Transferência ${od === 'C' ? 'vinda de' : 'para'} ${nomeConta(conta)}`);
+          if (r1?.data?.id && r2?.data?.id) await ligarParCx(r1.data.id, r2.data.id); mem2[chaveExt(l.desc)] = esc0; }
+        else { await finEsc('POST', '/caixas', { data: l.d, competencia: l.d, valor: v, debCred: dc, idContaContabil: +conta, contaFinanceira: { id: +conta }, observacoes: l.desc, ...(esc0 ? { categoria: { id: +esc0 } } : {}) }); if (esc0) mem2[chaveExt(l.desc)] = esc0; }
+        ok++; document.querySelector(`.ieK[data-i="${i}"]`)?.closest('tr')?.style.setProperty('opacity', '.45'); const k = document.querySelector(`.ieK[data-i="${i}"]`); if (k) { k.checked = false; k.disabled = true; }
+      } catch (e) { err.push(`${dstr(l.d + 'T12:00')} ${brl(l.v)}: ${msgBling(e)}`); } }
+    try { await db.salvarRegra('ext_cat', mem2); S.base.regras.ext_cat = mem2; } catch (e) { }
+    FIN.saldos = null; b.textContent = 'Lançar marcados no Bling'; b.disabled = false; res();
+    if (err.length) modal(`<h3 style="margin-top:0">${ok} lançados, ${err.length} com erro</h3><p class="psub">${err.map(esc).join('<br>')}</p><div class="row" style="justify-content:flex-end"><button class="btn pri" onclick="fecharModal()">Ok</button></div>`);
+    else { fecharModal(); toast(`${ok} lançamentos do extrato feitos no Bling`, 6000); }
+    telaCaixas._forca = true; if (S.aba === 'fcaixa') telaCaixas(); };
 }
 
 // transferência entre contas: lança os dois lados (saída na origem, entrada no destino) com a categoria de transferência; o lado que já veio do extrato não é lançado de novo
