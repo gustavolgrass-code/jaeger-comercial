@@ -5562,12 +5562,12 @@ function lerLinhasExtrato(rows) {
   const nz = x => norm(String(x ?? '')); let h = -1, col = {};
   for (let i = 0; i < Math.min(rows.length, 40); i++) { const r = rows[i].map(nz); const c = k => r.findIndex(x => k.some(y => x === y || x.startsWith(y)));
     if (c(['data']) < 0) continue; const val = c(['valor']), ent = c(['entradas', 'entrada', 'credito', 'creditos']), sai = c(['saidas', 'saida', 'debito', 'debitos']);
-    if (val < 0 && (ent < 0 || sai < 0)) continue; h = i; col = { data: c(['data']), val, ent, sai, tipo: c(['tipo', 'lancamento']), desc: c(['descricao', 'detalhes', 'historico', 'descricao do lancamento']) }; if (col.tipo === col.val) col.tipo = -1; break; }
+    if (val < 0 && (ent < 0 || sai < 0)) continue; h = i; col = { data: c(['data']), val, ent, sai, tipo: c(['tipo', 'lancamento', 'titulo']), desc: c(['descricao', 'detalhes', 'historico', 'descricao do lancamento']) }; if (col.tipo === col.val) col.tipo = -1; break; }
   if (h < 0) throw new Error('não achei as colunas de data e valor nesse arquivo');
   const out = []; rows.slice(h + 1).forEach(r => { const d = dataExt(r[col.data]); if (!d) return;
     let v = col.val >= 0 ? numBR(r[col.val]) : (numBR(r[col.ent]) || 0) - Math.abs(numBR(r[col.sai]) || 0); if (!v || isNaN(v)) return;
     const tipo = col.tipo >= 0 ? String(r[col.tipo] ?? '').trim() : '', det = col.desc >= 0 ? String(r[col.desc] ?? '').trim().replace(/^\d{2}\/\d{2}\s+\d{2}:\d{2}\s+/, '') : '';
-    const desc = [tipo, det].filter(x => x && x !== '-').join(' · '); if (/\bsaldo\b|s a l d o/.test(nz(desc)) || /^entrada$|^saida$/.test(nz(desc))) return;
+    const desc = [...new Set([tipo, det].map(x => x.replace(/\s{2,}/g, ' ').trim()).filter(x => x && x !== '-'))].join(' · '); if (/\bsaldo\b|s a l d o/.test(nz(desc)) || /^entrada$|^saida$/.test(nz(desc))) return;
     out.push({ d, v: Math.round(v * 100) / 100, desc: desc || (v > 0 ? 'Entrada' : 'Saída') }); });
   return out;
 }
