@@ -5581,7 +5581,11 @@ function importarExtrato(conta0) {
     $('#ieOk').disabled = true; $('#ieOk').textContent = 'Lendo…';
     try { const buf = new Uint8Array(await f.arrayBuffer());
       if (buf[0] === 0xD0 && buf[1] === 0xCF && /\.xlsx$/i.test(f.name)) throw new Error('o arquivo está protegido por senha. Abra no Excel, salve uma cópia sem senha (ou exporte em CSV) e envie de novo');
-      const XLSX = await import('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/+esm'); const wb = XLSX.read(buf, { type: 'array', cellDates: true });
+      const XLSX = await import('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/+esm');
+      // CSV: lê como texto (UTF-8, senão Windows-1252) e mantém os valores como texto, para "150,00" não virar 15000
+      const ehCsv = /\.(csv|txt)$/i.test(f.name) || !(buf[0] === 0x50 && buf[1] === 0x4B) && !(buf[0] === 0xD0 && buf[1] === 0xCF);
+      let txt = null; if (ehCsv) { try { txt = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { txt = new TextDecoder('windows-1252').decode(buf); } }
+      const wb = txt != null ? XLSX.read(txt.replace(/^\ufeff/, ''), { type: 'string', raw: true }) : XLSX.read(buf, { type: 'array', cellDates: true });
       let linhas = []; for (const n of wb.SheetNames) { try { linhas = lerLinhasExtrato(XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null })); if (linhas.length) break; } catch (e) { if (n === wb.SheetNames.at(-1)) throw e; } }
       if (!linhas.length) throw new Error('nenhum lançamento encontrado no arquivo');
       await revisarExtrato(conta, linhas);
