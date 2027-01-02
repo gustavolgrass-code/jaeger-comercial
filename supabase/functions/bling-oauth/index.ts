@@ -235,7 +235,7 @@ async function listarTudo(caminho: string, maxPaginas = 20) {
 }
 const ESCRITA_OK: [string, RegExp][] = [['POST', /^\/contas\/(receber|pagar)$/], ['POST', /^\/contas\/(receber|pagar)\/\d+\/baixar$/], ['DELETE', /^\/contas\/(receber|pagar)\/\d+$/], ['PUT', /^\/contas\/(receber|pagar)\/\d+$/], ['POST', /^\/caixas$/], ['PUT', /^\/caixas\/\d+$/], ['DELETE', /^\/caixas\/\d+$/],
   ['POST', /^\/estoques$/], ['POST', /^\/pedidos\/compras$/], ['PUT', /^\/pedidos\/compras\/\d+$/], ['DELETE', /^\/pedidos\/compras\/\d+$/], ['PATCH', /^\/pedidos\/compras\/\d+\/situacoes\/\d+$/],
-  ['POST', /^\/pedidos\/compras\/\d+\/(lancar|estornar)-(estoque|contas)(\/\d+)?$/], ['POST', /^\/contatos$/], ['PUT', /^\/contatos\/\d+$/]];
+  ['POST', /^\/pedidos\/compras\/\d+\/(lancar|estornar)-(estoque|contas)(\/\d+)?$/], ['POST', /^\/contatos$/], ['PUT', /^\/contatos\/\d+$/], ['POST', /^\/categorias\/receitas-despesas$/]];
 async function escreverFin(metodo: string, caminho: string, corpo: unknown) {
   if (!ESCRITA_OK.some(([m, re]) => m === metodo && re.test(caminho))) throw new Error('escrita não permitida');
   const token = await tokenValido();

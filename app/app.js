@@ -5176,6 +5176,41 @@ async function detalheConta(tipo, id) {
 const opcoes = (ls, sel, vazio) => `<option value="">${vazio}</option>` + ls.map(x => `<option value="${x.id}" ${String(sel) === String(x.id) ? 'selected' : ''}>${esc(x.descricao || x.nome || '#' + x.id)}</option>`).join('');
 // categorias do Bling: tipo 2 = receita, 1 = despesa, 3 = transferência, 4 = transferência de entrada, 5 = de saída (a subcategoria herda o tipo do pai)
 const tipoCat = c => { const pai = (c.idCategoriaPai && String(c.idCategoriaPai) !== '0') ? (FIN.cats || []).find(y => String(y.id) === String(c.idCategoriaPai)) : null; return +(c.tipo || pai?.tipo || 0); };
+// "＋ Nova categoria…" em todo seletor de categoria de receita/despesa: cria no Bling na hora e já seleciona
+const SEL_CAT = 'select#frCat,select#ecCat,select#bxCat,select#ncCat,select#lxCat,select#exCat,select.fcat,select.nfCat,select.ncItCat';
+function marcarNovaCat(raiz) { if (!ehAdmin()) return; (raiz.querySelectorAll ? raiz : document).querySelectorAll(SEL_CAT).forEach(sel => { if (!sel.querySelector('option[value="__nova"]')) { const o = document.createElement('option'); o.value = '__nova'; o.textContent = '＋ Nova categoria…'; sel.appendChild(o); } }); }
+let _ncRaf = 0; new MutationObserver(ms => { if (_ncRaf || !ms.some(m => m.addedNodes.length)) return; _ncRaf = requestAnimationFrame(() => { _ncRaf = 0; marcarNovaCat(document); }); }).observe(document.body, { childList: true, subtree: true });
+document.addEventListener('change', e => { const sel = e.target; if (!(sel instanceof HTMLSelectElement) || sel.value !== '__nova' || !sel.matches(SEL_CAT)) return; e.stopImmediatePropagation(); novaCategoria(sel); }, true);
+function novaCategoria(sel) {
+  const ant = sel.dataset.antes || '', ids = [...sel.options].map(o => o.value).filter(v => /^\d+$/.test(v));
+  const tipos = ids.map(id => tipoCat((FIN.cats || []).find(c => String(c.id) === id) || {})), rec = tipos.filter(t => t === 2).length > tipos.filter(t => t === 1).length;
+  const pais = t => (FIN.cats || []).filter(c => (!c.idCategoriaPai || String(c.idCategoriaPai) === '0') && +c.tipo === t).sort((a, b) => String(a.descricao).localeCompare(String(b.descricao)));
+  document.getElementById('novaCatOv')?.remove();
+  const ov = document.createElement('div'); ov.id = 'novaCatOv'; ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px';
+  ov.innerHTML = `<div style="background:var(--card,#fff);border-radius:14px;padding:18px;width:100%;max-width:380px;box-shadow:0 10px 30px rgba(0,0,0,.35)">
+    <b style="font-size:16px">Nova categoria no Bling</b>
+    <div class="nbol" id="ncTp" style="margin:12px 0"><button type="button" data-t="2" class="${rec ? 'on' : ''}">Receita</button><button type="button" data-t="1" class="${rec ? '' : 'on'}">Despesa</button></div>
+    <label>Nome</label><input id="ncNome" style="width:100%" placeholder="Ex.: Embalagens de papelão">
+    <label style="margin-top:8px">Dentro de (opcional)</label><select id="ncPai" style="width:100%"></select>
+    <div class="row" style="justify-content:flex-end;gap:6px;margin-top:14px"><button class="btn" id="ncX">Cancelar</button><button class="btn pri" id="ncOk">Criar e usar</button></div></div>`;
+  document.body.appendChild(ov);
+  const tp = () => +(ov.querySelector('#ncTp .on')?.dataset.t || 1);
+  const pintaPai = () => { ov.querySelector('#ncPai').innerHTML = '<option value="">— categoria principal —</option>' + pais(tp()).map(c => `<option value="${c.id}">${esc(c.descricao)}</option>`).join(''); };
+  pintaPai(); ov.querySelectorAll('#ncTp [data-t]').forEach(b => b.onclick = () => { ov.querySelectorAll('#ncTp [data-t]').forEach(y => y.classList.toggle('on', y === b)); pintaPai(); });
+  const fim = () => { ov.remove(); if (sel.value === '__nova') { sel.value = ant; } };
+  ov.querySelector('#ncX').onclick = fim; setTimeout(() => ov.querySelector('#ncNome').focus(), 50);
+  ov.querySelector('#ncOk').onclick = async () => { const nome = ov.querySelector('#ncNome').value.trim(); if (!nome) return toast('Escreva o nome');
+    const pai = ov.querySelector('#ncPai').value, t = tp(), b = ov.querySelector('#ncOk');
+    if ((FIN.cats || []).some(c => norm(c.descricao || '') === norm(nome) && String(c.idCategoriaPai || '') === String(pai || ''))) return toast('Já existe uma categoria com esse nome');
+    b.disabled = true; b.textContent = 'Criando…';
+    try { const r = await finEsc('POST', '/categorias/receitas-despesas', { descricao: nome, tipo: t, ...(pai ? { idCategoriaPai: +pai } : {}) });
+      const id = r?.data?.id; if (!id) throw new Error('o Bling não devolveu o número da categoria');
+      (FIN.cats = FIN.cats || []).push({ id, descricao: nome, tipo: t, idCategoriaPai: pai ? +pai : 0 });
+      const o = document.createElement('option'); o.value = id; o.textContent = nomeCatBling(id) || nome; sel.insertBefore(o, sel.querySelector('option[value="__nova"]'));
+      ov.remove(); sel.value = String(id); sel.dispatchEvent(new Event('change', { bubbles: true })); toast('Categoria criada no Bling: ' + nome);
+    } catch (e) { b.disabled = false; b.textContent = 'Criar e usar'; toast(/não permitida/.test(e.message) ? 'Falta publicar a função bling-oauth nova no Supabase.' : 'O Bling recusou: ' + msgBling(e)); } };
+}
+document.addEventListener('focusin', e => { if (e.target instanceof HTMLSelectElement && e.target.matches(SEL_CAT)) e.target.dataset.antes = e.target.value; });
 const catsDo = (tipo, atual) => (FIN.cats || []).filter(c => String(c.id) === String(atual) || (tipo === 'receber' ? [2, 3, 4] : [1, 3, 5]).includes(tipoCat(c)))
   .map(c => ({ id: c.id, descricao: nomeCatBling(c.id) || c.descricao })).sort((a, b) => a.descricao.localeCompare(b.descricao));
 // conta cancelada no Bling (ex.: boleto cancelado porque o cliente pagou por Pix): não aceita baixa.
