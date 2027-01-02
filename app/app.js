@@ -11,7 +11,7 @@ const dec = n => Number(n || 0).toFixed(1).replace('.', ',');
 const DIA = 864e5;
 function toast(t) { const e = $('#toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(e._t); e._t = setTimeout(() => e.style.display = 'none', 4200); }
 function erro(e) { console.error(e); const m = String(e.message || e); toast(/janela_periodo_check/.test(m) ? 'Para marcar mais de um período, rode o 029_periodos_multiplos.sql no Supabase' : /'(numero|uf|cep)' column|column pdvs\.(numero|uf|cep)|(numero|uf|cep)" of relation/.test(m) ? 'Para salvar número, UF e CEP separados, rode o 033_endereco_campos.sql no Supabase' : /consumidor_final/.test(m) ? 'Para usar consumidor final, rode o 030_consumidor_final.sql no Supabase' : 'Erro: ' + m); }
-function modal(html, largo) { $('#modalBox').classList.toggle('largo', !!largo || /^<h3[^>]*>(Novo pedido de compra|Receber pedido de compra|Registrar perda|OP |Produção ·|Nova conta a)/.test(html.trim())); $('#modalBox').innerHTML = '<button class="modalX" type="button" aria-label="Fechar" onclick="fecharModal()">✕</button>' + html; $('#modal').classList.add('on'); }
+function modal(html, largo) { $('#modalBox').classList.remove('ie-box'); $('#modalBox').classList.toggle('largo', !!largo || /^<h3[^>]*>(Novo pedido de compra|Receber pedido de compra|Registrar perda|OP |Produção ·|Nova conta a)/.test(html.trim())); $('#modalBox').innerHTML = '<button class="modalX" type="button" aria-label="Fechar" onclick="fecharModal()">✕</button>' + html; $('#modal').classList.add('on'); }
 function fecharModal() { $('#modal').classList.remove('on'); }
 window.fecharModal = fecharModal;
 
@@ -5603,35 +5603,54 @@ async function revisarExtrato(conta, linhas) {
   const mem = S.base.regras.ext_cat || {}, nomeConta = id => (FIN.contas || []).find(c => String(c.id) === String(id))?.descricao || 'conta';
   const novas = linhas.filter(l => !l.ja), ja = linhas.length - novas.length;
   const opts = l => { const tipo = l.v > 0 ? 'receber' : 'pagar', m = mem[chaveExt(l.desc)];
-    const sug = l.contas?.length === 1 ? `bx:${tipo}:${l.contas[0].id}` : (m || '');
-    const bx = (l.contas || []).map(c => `<option value="bx:${tipo}:${c.id}" ${sug === `bx:${tipo}:${c.id}` ? 'selected' : ''}>✔ Baixar: ${esc(nomeContato(c.contato))} · venc. ${c.vencimento ? dstr(c.vencimento + 'T12:00') : '—'}</option>`).join('');
-    const tr = (FIN.contas || []).filter(c => String(c.id) !== String(conta)).map(c => `<option value="tr:${c.id}" ${sug === 'tr:' + c.id ? 'selected' : ''}>↔ Transferência ${l.v > 0 ? 'vinda de' : 'para'} ${esc(c.descricao)}</option>`).join('');
-    return `<option value="">— sem categoria —</option>${bx}${tr}` + catsDo(tipo).map(c => `<option value="${c.id}" ${String(sug) === String(c.id) ? 'selected' : ''}>${esc(c.descricao)}</option>`).join(''); };
-  modal(`<h3 style="margin-top:0">Extrato de ${esc(nomeConta(conta))}: ${linhas.length} lançamentos</h3>
-   <p class="psub" style="margin-top:0">${ja} já estão no Bling (mesma conta, valor e data até 3 dias) e ficam de fora. ${novas.length} para lançar: escolha a categoria, a <b>baixa</b> de uma conta em aberto ou a <b>transferência</b>. O app lembra a escolha para descrições parecidas.</p>
-   <div style="max-height:52vh;overflow:auto"><table class="dped"><tr><th></th><th>Data</th><th>Descrição</th><th style="text-align:right">Valor</th><th>Lançar como</th></tr>
-   ${linhas.map((l, i) => l.ja ? `<tr style="opacity:.55"><td></td><td>${dstr(l.d + 'T12:00')}</td><td>${esc(l.desc)}</td><td style="text-align:right;white-space:nowrap">${brl(l.v)}</td><td><small>✓ já no Bling</small></td></tr>`
-     : `<tr><td><input type="checkbox" class="ieK" data-i="${i}" checked></td><td>${dstr(l.d + 'T12:00')}</td><td>${esc(l.desc)}</td><td style="text-align:right;white-space:nowrap;color:${l.v < 0 ? 'var(--t-bad)' : 'inherit'}">${brl(l.v)}</td><td><select class="extCat" data-i="${i}" style="max-width:260px">${opts(l)}</select></td></tr>`).join('')}</table></div>
-   <div class="row" style="margin-top:14px;justify-content:space-between;align-items:center"><small id="ieRes"></small><span class="row" style="gap:6px"><button class="btn" onclick="fecharModal()">Fechar</button><button class="btn pri" id="ieLan" ${novas.length ? '' : 'disabled'}>Lançar marcados no Bling</button></span></div>`);
-  const res = () => { const k = [...document.querySelectorAll('.ieK:checked')]; $('#ieRes').textContent = `${k.length} marcados · ${brl(k.reduce((a, e) => a + linhas[+e.dataset.i].v, 0))}`; };
-  document.querySelectorAll('.ieK').forEach(e => e.onchange = res); res();
+    const sug = l.contas?.length === 1 ? `bx:${tipo}:${l.contas[0].id}` : (m || ''); l.sug = sug;
+    const sel = v => String(sug) === String(v) ? 'selected' : '';
+    const bx = (l.contas || []).map(c => `<option value="bx:${tipo}:${c.id}" ${sel(`bx:${tipo}:${c.id}`)}>Baixar conta de ${esc(nomeContato(c.contato))} (venc. ${c.vencimento ? dstr(c.vencimento + 'T12:00') : '—'})</option>`).join('');
+    const tr = (FIN.contas || []).filter(c => String(c.id) !== String(conta)).map(c => `<option value="tr:${c.id}" ${sel('tr:' + c.id)}>${l.v > 0 ? 'Veio de' : 'Foi para'} ${esc(c.descricao)}</option>`).join('');
+    return `<option value="">Escolha a categoria…</option>${bx ? `<optgroup label="✔ Conta em aberto com esse valor">${bx}</optgroup>` : ''}<optgroup label="↔ Transferência entre contas">${tr}</optgroup><optgroup label="${l.v > 0 ? 'Receitas' : 'Despesas'}">` + catsDo(tipo).map(c => `<option value="${c.id}" ${sel(c.id)}>${esc(c.descricao)}</option>`).join('') + '</optgroup>'; };
+  const sai = linhas.filter(l => l.v < 0).reduce((a, l) => a + l.v, 0), ent = linhas.filter(l => l.v > 0).reduce((a, l) => a + l.v, 0);
+  modal(`<div class="ie-top"><div><h3 style="margin:0">📥 Extrato · ${esc(nomeConta(conta))}</h3><p class="psub" style="margin:4px 0 0">${dstr(ds[0] + 'T12:00')} a ${dstr(ds.at(-1) + 'T12:00')} · ${linhas.length} movimentações · entradas ${brl(ent)} · saídas ${brl(sai)}</p></div></div>
+   <div class="ie-kpis"><button type="button" class="ie-k on" data-f="novas"><b>${novas.length}</b><span>para lançar</span></button><button type="button" class="ie-k" data-f="ja"><b>${ja}</b><span>já no Bling</span></button><button type="button" class="ie-k" data-f="todas"><b>${linhas.length}</b><span>todas</span></button></div>
+   <div class="ie-bar"><label class="ie-all"><input type="checkbox" id="ieAll" checked> Marcar todas</label>
+     <span class="ie-bulk">Aplicar às marcadas sem escolha: <select id="ieBulk"><option value="">— categoria —</option>${catsDo('pagar').length ? `<optgroup label="Despesas">${catsDo('pagar').map(c => `<option value="d:${c.id}">${esc(c.descricao)}</option>`).join('')}</optgroup>` : ''}<optgroup label="Receitas">${catsDo('receber').map(c => `<option value="r:${c.id}">${esc(c.descricao)}</option>`).join('')}</optgroup></select></span></div>
+   <div class="ie-head"><span></span><span>Data</span><span>Descrição (vai como histórico, pode editar)</span><span style="text-align:right">Valor</span><span>Lançar como</span></div>
+   <div class="ie-list">${linhas.map((l, i) => l.ja ? `<div class="ie-row ja" data-i="${i}"><span class="ie-ok">✓</span><span class="ie-d">${dstr(l.d + 'T12:00').slice(0, 5)}</span><span class="ie-desc">${esc(l.desc)}</span><span class="ie-v ${l.v < 0 ? 'neg' : 'pos'}">${brl(l.v)}</span><span class="ie-st">Já está no Bling${l.ja.observacoes ? ': ' + esc(String(l.ja.observacoes).slice(0, 40)) : ''}</span></div>`
+     : `<div class="ie-row" data-i="${i}"><input type="checkbox" class="ieK" data-i="${i}" checked><span class="ie-d">${dstr(l.d + 'T12:00').slice(0, 5)}</span><input class="ie-desc ieH" data-i="${i}" value="${esc(l.desc)}" title="Histórico do lançamento no Bling"><span class="ie-v ${l.v < 0 ? 'neg' : 'pos'}">${brl(l.v)}</span><select class="extCat" data-i="${i}">${opts(l)}</select></div>`).join('')}</div>
+   <div class="ie-foot"><span id="ieRes"></span><span class="row" style="gap:8px"><button class="btn" onclick="fecharModal()">Fechar</button><button class="btn pri" id="ieLan" ${novas.length ? '' : 'disabled'}>Lançar marcados no Bling</button></span></div>`, true);
+  $('#modalBox').classList.add('ie-box');
+  const pinta = () => document.querySelectorAll('.ie-row:not(.ja)').forEach(r => { const v = r.querySelector('select.extCat')?.value || '', k = r.querySelector('.ieK');
+    r.classList.toggle('pronta', !!v); r.classList.toggle('falta', !v && k?.checked); r.classList.toggle('off', !k?.checked); });
+  const res = () => { const k = [...document.querySelectorAll('.ieK:checked')], sem = k.filter(e => !document.querySelector(`select.extCat[data-i="${e.dataset.i}"]`)?.value).length;
+    $('#ieRes').innerHTML = `<b>${k.length}</b> marcados · ${brl(k.reduce((a, e) => a + linhas[+e.dataset.i].v, 0))}${sem ? ` · <span style="color:var(--t-warn,#b7791f)">${sem} sem categoria</span>` : ''}`; pinta(); };
+  const filtra = f => { document.querySelectorAll('.ie-k').forEach(b => b.classList.toggle('on', b.dataset.f === f)); document.querySelectorAll('.ie-row').forEach(r => r.hidden = f === 'novas' ? r.classList.contains('ja') : f === 'ja' ? !r.classList.contains('ja') : false); };
+  document.querySelectorAll('.ie-k').forEach(b => b.onclick = () => filtra(b.dataset.f)); filtra('novas');
+  document.querySelectorAll('.ieK').forEach(e => e.onchange = res);
+  document.querySelectorAll('.ie-row select.extCat').forEach(e => e.addEventListener('change', res));
+  $('#ieAll').onchange = e => { document.querySelectorAll('.ieK').forEach(k => k.checked = e.target.checked); res(); };
+  $('#ieBulk').onchange = e => { const v = e.target.value; if (!v || v === '__nova') return; const [t, id] = v.split(':'); let n = 0;
+    document.querySelectorAll('.ieK:checked').forEach(k => { const i = +k.dataset.i, sel = document.querySelector(`select.extCat[data-i="${i}"]`); if (!sel || sel.value) return; if ((t === 'd') !== (linhas[i].v < 0)) return; sel.value = id; n++; });
+    e.target.value = ''; res(); toast(n ? `Categoria aplicada em ${n} lançamento${n > 1 ? 's' : ''}` : 'Nenhuma marcada sem categoria desse tipo (entrada/saída)'); };
+  res();
   $('#ieLan').onclick = async () => { const ks = [...document.querySelectorAll('.ieK:checked')].map(e => +e.dataset.i); if (!ks.length) return toast('Marque pelo menos um');
+    const sem = ks.filter(i => !document.querySelector(`select.extCat[data-i="${i}"]`)?.value).length;
+    if (sem && !confirm(`${sem} lançamento${sem > 1 ? 's vão' : ' vai'} sem categoria. Lançar assim mesmo?`)) return;
     const b = $('#ieLan'); b.disabled = true; let ok = 0, err = []; const mem2 = { ...(S.base.regras.ext_cat || {}) }, semPort = /bling conta/i.test(nomeConta(conta));
-    for (const i of ks) { const l = linhas[i], esc0 = document.querySelector(`.extCat[data-i="${i}"]`)?.value || '', dc = l.v > 0 ? 'C' : 'D', v = Math.abs(l.v);
+    for (const i of ks) { const l = linhas[i], esc0 = document.querySelector(`select.extCat[data-i="${i}"]`)?.value || '', dc = l.v > 0 ? 'C' : 'D', v = Math.abs(l.v);
+      const hist = (document.querySelector(`.ieH[data-i="${i}"]`)?.value || '').trim() || l.desc;
       b.textContent = `Lançando ${ok + err.length + 1}/${ks.length}…`;
       try { if (esc0.startsWith('bx:')) { const [, tipo, id] = esc0.split(':');
-          await finEsc('POST', `/contas/${tipo}/${id}/baixar`, { data: l.d, valor: v, valorPago: v, valorRecebido: v, ...(semPort ? {} : { portador: { id: +conta } }), historico: l.desc }); await marcarBaixa([id]); }
+          await finEsc('POST', `/contas/${tipo}/${id}/baixar`, { data: l.d, valor: v, valorPago: v, valorRecebido: v, ...(semPort ? {} : { portador: { id: +conta } }), historico: hist }); await marcarBaixa([id]); }
         else if (esc0.startsWith('tr:')) { const outra = esc0.slice(3), od = dc === 'C' ? 'D' : 'C';
-          const r1 = await lancarLadoTransf(dc, conta, v, l.d, `Transferência ${dc === 'C' ? 'vinda de' : 'para'} ${nomeConta(outra)}`);
+          const r1 = await lancarLadoTransf(dc, conta, v, l.d, hist !== l.desc ? hist : `Transferência ${dc === 'C' ? 'vinda de' : 'para'} ${nomeConta(outra)}`);
           const ja2 = await acharLadoCx(od, outra, v, l.d); const r2 = ja2 ? { data: ja2 } : await lancarLadoTransf(od, outra, v, l.d, `Transferência ${od === 'C' ? 'vinda de' : 'para'} ${nomeConta(conta)}`);
           if (r1?.data?.id && r2?.data?.id) await ligarParCx(r1.data.id, r2.data.id); mem2[chaveExt(l.desc)] = esc0; }
-        else { await finEsc('POST', '/caixas', { data: l.d, competencia: l.d, valor: v, debCred: dc, idContaContabil: +conta, contaFinanceira: { id: +conta }, observacoes: l.desc, ...(esc0 ? { categoria: { id: +esc0 } } : {}) }); if (esc0) mem2[chaveExt(l.desc)] = esc0; }
-        ok++; document.querySelector(`.ieK[data-i="${i}"]`)?.closest('tr')?.style.setProperty('opacity', '.45'); const k = document.querySelector(`.ieK[data-i="${i}"]`); if (k) { k.checked = false; k.disabled = true; }
-      } catch (e) { err.push(`${dstr(l.d + 'T12:00')} ${brl(l.v)}: ${msgBling(e)}`); } }
+        else { await finEsc('POST', '/caixas', { data: l.d, competencia: l.d, valor: v, debCred: dc, idContaContabil: +conta, contaFinanceira: { id: +conta }, observacoes: hist, ...(esc0 ? { categoria: { id: +esc0 } } : {}) }); if (esc0) mem2[chaveExt(l.desc)] = esc0; }
+        ok++; const row = document.querySelector(`.ie-row[data-i="${i}"]`); if (row) { row.classList.add('ja', 'feito'); row.querySelector('.ieK')?.replaceWith(Object.assign(document.createElement('span'), { className: 'ie-ok', textContent: '✓' })); row.querySelector('select.extCat')?.setAttribute('disabled', ''); row.querySelector('.ieH')?.setAttribute('disabled', ''); }
+      } catch (e) { err.push(`${dstr(l.d + 'T12:00')} ${brl(l.v)}: ${msgBling(e)}`); document.querySelector(`.ie-row[data-i="${i}"]`)?.classList.add('erro'); } }
     try { await db.salvarRegra('ext_cat', mem2); S.base.regras.ext_cat = mem2; } catch (e) { }
     FIN.saldos = null; b.textContent = 'Lançar marcados no Bling'; b.disabled = false; res();
-    if (err.length) modal(`<h3 style="margin-top:0">${ok} lançados, ${err.length} com erro</h3><p class="psub">${err.map(esc).join('<br>')}</p><div class="row" style="justify-content:flex-end"><button class="btn pri" onclick="fecharModal()">Ok</button></div>`);
-    else { fecharModal(); toast(`${ok} lançamentos do extrato feitos no Bling`, 6000); }
+    if (err.length) toast(`${ok} lançados · ${err.length} com erro (linhas em vermelho): ${err[0]}`, 10000);
+    else toast(`${ok} lançamentos do extrato feitos no Bling ✓`, 6000);
     telaCaixas._forca = true; if (S.aba === 'fcaixa') telaCaixas(); };
 }
 
