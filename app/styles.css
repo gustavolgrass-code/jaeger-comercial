@@ -1028,3 +1028,4 @@ body.trArrastando{cursor:grabbing;user-select:none}body.trArrastando .trBoard{sc
  .ie-row>:nth-child(1){grid-area:k}.ie-row>:nth-child(2){grid-area:d}.ie-row>:nth-child(3){grid-area:x}.ie-row>:nth-child(4){grid-area:v}.ie-row>:nth-child(5){grid-area:s}
  .ie-list{max-height:none}
 }
+.ie-row[hidden]{display:none}
